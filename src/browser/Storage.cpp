@@ -1,0 +1,388 @@
+#include "Storage.h"
+
+#include "Settings.h"
+
+#include <QDir>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QVariant>
+
+namespace robin {
+
+namespace {
+
+constexpr int kSchemaVersion = 1;
+
+QSqlDatabase db(const QString& name)
+{
+    return QSqlDatabase::database(name, false);
+}
+
+} // namespace
+
+Storage& Storage::instance()
+{
+    static Storage s;
+    return s;
+}
+
+bool Storage::open(const QString& path)
+{
+    if (open_) {
+        return true;
+    }
+    const QString file = path.isEmpty() ? QDir(Settings::profileDir()).filePath(QStringLiteral("robin.sqlite")) : path;
+    if (!QSqlDatabase::isDriverAvailable(QStringLiteral("QSQLITE"))) {
+        lastError_ = tr("SQLite drayveri (QSQLITE) topilmadi.");
+        return false;
+    }
+    QSqlDatabase d = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection_);
+    d.setDatabaseName(file);
+    if (!d.open()) {
+        lastError_ = d.lastError().text();
+        return false;
+    }
+    exec(QStringLiteral("PRAGMA journal_mode=WAL"));
+    exec(QStringLiteral("PRAGMA foreign_keys=ON"));
+    open_ = migrate();
+    return open_;
+}
+
+bool Storage::exec(const QString& sql)
+{
+    QSqlQuery q(db(connection_));
+    if (!q.exec(sql)) {
+        lastError_ = q.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+int Storage::schemaVersion() const
+{
+    QSqlQuery q(db(connection_));
+    if (q.exec(QStringLiteral("PRAGMA user_version")) && q.next()) {
+        return q.value(0).toInt();
+    }
+    return -1;
+}
+
+bool Storage::migrate()
+{
+    // Versiyalangan migratsiyalar: har bir qadam faqat bir marta bajariladi.
+    int v = schemaVersion();
+    QSqlDatabase d = db(connection_);
+    if (v < 1) {
+        d.transaction();
+        const bool ok =
+            exec(QStringLiteral("CREATE TABLE IF NOT EXISTS visits ("
+                                " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                                " url TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',"
+                                " visited_at INTEGER NOT NULL)"))
+            && exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_visits_time ON visits(visited_at)"))
+            && exec(QStringLiteral("CREATE TABLE IF NOT EXISTS bookmarks ("
+                                   " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                                   " title TEXT NOT NULL, url TEXT NOT NULL,"
+                                   " folder TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)"))
+            && exec(QStringLiteral("CREATE TABLE IF NOT EXISTS quick_links ("
+                                   " pos INTEGER PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL)"))
+            && exec(QStringLiteral("INSERT INTO quick_links(pos,title,url) VALUES"
+                                   " (0,'Google','https://www.google.com/'),"
+                                   " (1,'YouTube','https://www.youtube.com/'),"
+                                   " (2,'GitHub','https://github.com/'),"
+                                   " (3,'Wikipedia','https://uz.wikipedia.org/')"))
+            && exec(QStringLiteral("PRAGMA user_version = 1"));
+        if (!ok) {
+            d.rollback();
+            return false;
+        }
+        d.commit();
+        v = 1;
+    }
+    // Keyingi versiyalar shu yerga qo'shiladi: if (v < 2) { ... PRAGMA user_version = 2 }
+    return v == kSchemaVersion;
+}
+
+// ------------------------------------------------------------------ tashriflar
+
+qint64 Storage::addVisit(const QString& url, const QString& title)
+{
+    if (!open_) {
+        return 0;
+    }
+    QSqlQuery q(db(connection_));
+    q.prepare(QStringLiteral("INSERT INTO visits(url,title,visited_at) VALUES(?,?,?)"));
+    q.addBindValue(url);
+    q.addBindValue(title);
+    q.addBindValue(QDateTime::currentMSecsSinceEpoch());
+    if (!q.exec()) {
+        lastError_ = q.lastError().text();
+        return 0;
+    }
+    emit visitsChanged();
+    return q.lastInsertId().toLongLong();
+}
+
+void Storage::updateVisitTitle(qint64 id, const QString& title)
+{
+    if (!open_ || id <= 0) {
+        return;
+    }
+    QSqlQuery q(db(connection_));
+    q.prepare(QStringLiteral("UPDATE visits SET title=? WHERE id=?"));
+    q.addBindValue(title);
+    q.addBindValue(id);
+    q.exec();
+    emit visitsChanged();
+}
+
+QList<Visit> Storage::visits(const QString& filter, const QDateTime& from, const QDateTime& to, int limit) const
+{
+    QList<Visit> r;
+    if (!open_) {
+        return r;
+    }
+    QString sql = QStringLiteral("SELECT id,url,title,visited_at FROM visits WHERE 1=1");
+    if (!filter.isEmpty()) {
+        sql += QStringLiteral(" AND (url LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')");
+    }
+    if (from.isValid()) {
+        sql += QStringLiteral(" AND visited_at >= ?");
+    }
+    if (to.isValid()) {
+        sql += QStringLiteral(" AND visited_at < ?");
+    }
+    sql += QStringLiteral(" ORDER BY visited_at DESC, id DESC LIMIT ?");
+    QSqlQuery q(db(connection_));
+    q.prepare(sql);
+    if (!filter.isEmpty()) {
+        QString f = filter;
+        f.replace(QLatin1Char('\\'), QLatin1String("\\\\")).replace(QLatin1Char('%'), QLatin1String("\\%"))
+            .replace(QLatin1Char('_'), QLatin1String("\\_"));
+        const QString like = QLatin1Char('%') + f + QLatin1Char('%');
+        q.addBindValue(like);
+        q.addBindValue(like);
+    }
+    if (from.isValid()) {
+        q.addBindValue(from.toMSecsSinceEpoch());
+    }
+    if (to.isValid()) {
+        q.addBindValue(to.toMSecsSinceEpoch());
+    }
+    q.addBindValue(limit);
+    if (q.exec()) {
+        while (q.next()) {
+            r.push_back({q.value(0).toLongLong(), q.value(1).toString(), q.value(2).toString(),
+                         QDateTime::fromMSecsSinceEpoch(q.value(3).toLongLong())});
+        }
+    }
+    return r;
+}
+
+QList<Visit> Storage::suggestions(const QString& text, int limit) const
+{
+    // Eng ko'p ochilgan va so'nggi manzillar, bir URL bir marta.
+    QList<Visit> r;
+    if (!open_ || text.trimmed().isEmpty()) {
+        return r;
+    }
+    QString f = text.trimmed();
+    f.replace(QLatin1Char('\\'), QLatin1String("\\\\")).replace(QLatin1Char('%'), QLatin1String("\\%"))
+        .replace(QLatin1Char('_'), QLatin1String("\\_"));
+    QSqlQuery q(db(connection_));
+    q.prepare(QStringLiteral("SELECT MAX(id), url, title, MAX(visited_at), COUNT(*) AS n FROM visits"
+                             " WHERE url LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\'"
+                             " GROUP BY url ORDER BY n DESC, MAX(visited_at) DESC LIMIT ?"));
+    const QString like = QLatin1Char('%') + f + QLatin1Char('%');
+    q.addBindValue(like);
+    q.addBindValue(like);
+    q.addBindValue(limit);
+    if (q.exec()) {
+        while (q.next()) {
+            r.push_back({q.value(0).toLongLong(), q.value(1).toString(), q.value(2).toString(),
+                         QDateTime::fromMSecsSinceEpoch(q.value(3).toLongLong())});
+        }
+    }
+    return r;
+}
+
+void Storage::removeVisit(qint64 id)
+{
+    QSqlQuery q(db(connection_));
+    q.prepare(QStringLiteral("DELETE FROM visits WHERE id=?"));
+    q.addBindValue(id);
+    q.exec();
+    emit visitsChanged();
+}
+
+void Storage::clearVisits(const QDateTime& from, const QDateTime& to)
+{
+    QSqlQuery q(db(connection_));
+    QString sql = QStringLiteral("DELETE FROM visits WHERE 1=1");
+    if (from.isValid()) {
+        sql += QStringLiteral(" AND visited_at >= ?");
+    }
+    if (to.isValid()) {
+        sql += QStringLiteral(" AND visited_at < ?");
+    }
+    q.prepare(sql);
+    if (from.isValid()) {
+        q.addBindValue(from.toMSecsSinceEpoch());
+    }
+    if (to.isValid()) {
+        q.addBindValue(to.toMSecsSinceEpoch());
+    }
+    q.exec();
+    emit visitsChanged();
+}
+
+int Storage::visitCount() const
+{
+    QSqlQuery q(db(connection_));
+    if (q.exec(QStringLiteral("SELECT COUNT(*) FROM visits")) && q.next()) {
+        return q.value(0).toInt();
+    }
+    return 0;
+}
+
+// ------------------------------------------------------------------ xatcho'plar
+
+qint64 Storage::addBookmark(const QString& title, const QString& url, const QString& folder)
+{
+    if (!open_) {
+        return 0;
+    }
+    QSqlQuery q(db(connection_));
+    q.prepare(QStringLiteral("INSERT INTO bookmarks(title,url,folder,created_at) VALUES(?,?,?,?)"));
+    q.addBindValue(title);
+    q.addBindValue(url);
+    q.addBindValue(folder);
+    q.addBindValue(QDateTime::currentMSecsSinceEpoch());
+    if (!q.exec()) {
+        lastError_ = q.lastError().text();
+        return 0;
+    }
+    emit bookmarksChanged();
+    return q.lastInsertId().toLongLong();
+}
+
+void Storage::updateBookmark(const Bookmark& b)
+{
+    QSqlQuery q(db(connection_));
+    q.prepare(QStringLiteral("UPDATE bookmarks SET title=?, url=?, folder=? WHERE id=?"));
+    q.addBindValue(b.title);
+    q.addBindValue(b.url);
+    q.addBindValue(b.folder);
+    q.addBindValue(b.id);
+    q.exec();
+    emit bookmarksChanged();
+}
+
+void Storage::removeBookmark(qint64 id)
+{
+    QSqlQuery q(db(connection_));
+    q.prepare(QStringLiteral("DELETE FROM bookmarks WHERE id=?"));
+    q.addBindValue(id);
+    q.exec();
+    emit bookmarksChanged();
+}
+
+QList<Bookmark> Storage::bookmarks(const QString& filter) const
+{
+    QList<Bookmark> r;
+    if (!open_) {
+        return r;
+    }
+    QSqlQuery q(db(connection_));
+    if (filter.isEmpty()) {
+        q.prepare(QStringLiteral("SELECT id,title,url,folder,created_at FROM bookmarks ORDER BY folder, title COLLATE NOCASE"));
+    } else {
+        QString f = filter;
+        f.replace(QLatin1Char('\\'), QLatin1String("\\\\")).replace(QLatin1Char('%'), QLatin1String("\\%"))
+            .replace(QLatin1Char('_'), QLatin1String("\\_"));
+        q.prepare(QStringLiteral("SELECT id,title,url,folder,created_at FROM bookmarks"
+                                 " WHERE title LIKE ? ESCAPE '\\' OR url LIKE ? ESCAPE '\\' OR folder LIKE ? ESCAPE '\\'"
+                                 " ORDER BY folder, title COLLATE NOCASE"));
+        const QString like = QLatin1Char('%') + f + QLatin1Char('%');
+        q.addBindValue(like);
+        q.addBindValue(like);
+        q.addBindValue(like);
+    }
+    if (q.exec()) {
+        while (q.next()) {
+            r.push_back({q.value(0).toLongLong(), q.value(1).toString(), q.value(2).toString(), q.value(3).toString(),
+                         QDateTime::fromMSecsSinceEpoch(q.value(4).toLongLong())});
+        }
+    }
+    return r;
+}
+
+std::optional<Bookmark> Storage::bookmarkForUrl(const QString& url) const
+{
+    if (!open_) {
+        return std::nullopt;
+    }
+    QSqlQuery q(db(connection_));
+    q.prepare(QStringLiteral("SELECT id,title,url,folder,created_at FROM bookmarks WHERE url=? LIMIT 1"));
+    q.addBindValue(url);
+    if (q.exec() && q.next()) {
+        return Bookmark{q.value(0).toLongLong(), q.value(1).toString(), q.value(2).toString(), q.value(3).toString(),
+                        QDateTime::fromMSecsSinceEpoch(q.value(4).toLongLong())};
+    }
+    return std::nullopt;
+}
+
+QStringList Storage::folders() const
+{
+    QStringList r;
+    QSqlQuery q(db(connection_));
+    if (q.exec(QStringLiteral("SELECT DISTINCT folder FROM bookmarks WHERE folder<>'' ORDER BY folder COLLATE NOCASE"))) {
+        while (q.next()) {
+            r << q.value(0).toString();
+        }
+    }
+    return r;
+}
+
+// ------------------------------------------------------------------ tezkor havolalar
+
+QList<QuickLink> Storage::quickLinks() const
+{
+    QList<QuickLink> r;
+    if (!open_) {
+        return {{QStringLiteral("Google"), QStringLiteral("https://www.google.com/")},
+                {QStringLiteral("YouTube"), QStringLiteral("https://www.youtube.com/")},
+                {QStringLiteral("GitHub"), QStringLiteral("https://github.com/")},
+                {QStringLiteral("Wikipedia"), QStringLiteral("https://uz.wikipedia.org/")}};
+    }
+    QSqlQuery q(db(connection_));
+    if (q.exec(QStringLiteral("SELECT title,url FROM quick_links ORDER BY pos"))) {
+        while (q.next()) {
+            r.push_back({q.value(0).toString(), q.value(1).toString()});
+        }
+    }
+    return r;
+}
+
+void Storage::setQuickLinks(const QList<QuickLink>& links)
+{
+    if (!open_) {
+        return;
+    }
+    QSqlDatabase d = db(connection_);
+    d.transaction();
+    exec(QStringLiteral("DELETE FROM quick_links"));
+    QSqlQuery q(d);
+    q.prepare(QStringLiteral("INSERT INTO quick_links(pos,title,url) VALUES(?,?,?)"));
+    for (int i = 0; i < links.size(); ++i) {
+        q.addBindValue(i);
+        q.addBindValue(links[i].title);
+        q.addBindValue(links[i].url);
+        q.exec();
+    }
+    d.commit();
+    emit quickLinksChanged();
+}
+
+} // namespace robin

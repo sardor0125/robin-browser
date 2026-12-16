@@ -1,0 +1,391 @@
+// Brauzer integratsiya sinovlari: haqiqiy WebEngine sahifalari bilan.
+// Internetga chiqilmaydi: sinov ichidagi kichik HTTP server (proksi sifatida) tests/gui/pages
+// papkasidagi sahifalarni beradi. Profil — vaqtinchalik papka.
+#include "AppInit.h"
+#include "BrowserTab.h"
+#include "BrowserWindow.h"
+#include "NavigationController.h"
+#include "SessionStore.h"
+#include "Settings.h"
+#include "Storage.h"
+#include "TestSupport.h"
+#include "CommandPalette.h"
+#include "Sidebar.h"
+#include "Theme.h"
+#include "Toolbar.h"
+
+#include <QAbstractButton>
+#include <QApplication>
+#include <QTimer>
+#include <QDir>
+#include <QFile>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTest>
+#include <QWebEnginePage>
+
+using namespace robin;
+
+namespace {
+
+// Juda oddiy HTTP javob beruvchi: so'rov qatoridagi yo'l bo'yicha fayl qaytaradi.
+// Brauzer proksi orqali yuborgani uchun so'rov qatorida to'liq manzil keladi.
+class PageServer : public QTcpServer {
+public:
+    explicit PageServer(const QString& dir) : dir_(dir)
+    {
+        connect(this, &QTcpServer::newConnection, this, [this] {
+            while (QTcpSocket* s = nextPendingConnection()) {
+                connect(s, &QTcpSocket::readyRead, s, [this, s] { handle(s); });
+                connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+            }
+        });
+    }
+
+private:
+    void handle(QTcpSocket* s)
+    {
+        buf_[s] += s->readAll();
+        const QByteArray& b = buf_[s];
+        const int end = b.indexOf("\r\n\r\n");
+        if (end < 0) {
+            return;
+        }
+        const QList<QByteArray> line = b.left(b.indexOf("\r\n")).split(' ');
+        const QByteArray method = line.value(0);
+        QUrl url(QString::fromLatin1(line.value(1)));
+        QString path = url.path();
+        if (path.isEmpty() || path == QLatin1String("/")) {
+            path = url.host().endsWith(QLatin1String("youtube.com")) ? QStringLiteral("/youtube.html")
+                                                                     : QStringLiteral("/article.html");
+        }
+        QByteArray body;
+        QByteArray status = "200 OK";
+        if (method == "POST") {
+            body = "<!doctype html><meta charset=utf-8><title>Forma yuborildi</title><h1>Forma qabul qilindi</h1>";
+        } else {
+            QFile f(dir_ + path);
+            if (path.contains(QLatin1String("..")) || !f.open(QIODevice::ReadOnly)) {
+                status = "404 Not Found";
+                body = "<!doctype html><title>404</title>yo'q";
+            } else {
+                body = f.readAll();
+            }
+        }
+        s->write("HTTP/1.1 " + status + "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: "
+                 + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+        s->disconnectFromHost();
+        buf_.remove(s);
+    }
+
+    QString dir_;
+    QHash<QTcpSocket*, QByteArray> buf_;
+};
+
+PageServer* g_server = nullptr;
+
+QUrl page(const QString& file, const QString& host = QStringLiteral("ensiklopediya.test"))
+{
+    return QUrl(QStringLiteral("http://%1/%2").arg(host, file));
+}
+
+bool loaded(BrowserTab* t, const QString& title)
+{
+    return test::waitFor([&] { return !t->isLoading() && t->view() && t->view()->page()->title() == title; });
+}
+
+QVariant js(BrowserTab* t, const QString& code)
+{
+    QVariant out;
+    bool done = false;
+    t->view()->page()->runJavaScript(code, [&](const QVariant& v) {
+        out = v;
+        done = true;
+    });
+    test::waitFor([&] { return done; }, 5000);
+    return out;
+}
+
+int indexOf(const BrowserWindow& w, const BrowserTab* t)
+{
+    for (int i = 0; i < w.tabCount(); ++i) {
+        if (w.tabAt(i) == t) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+QStringList urls(const NavigationController* nav)
+{
+    QStringList l;
+    for (const auto& e : nav->entries()) {
+        l << QUrl(e.url).path();
+    }
+    return l;
+}
+
+} // namespace
+
+class BrowserTest : public QObject {
+    Q_OBJECT
+private slots:
+    void initTestCase()
+    {
+        QVERIFY(g_server && g_server->isListening());
+        Settings::instance().setSaveSession(false);
+    }
+
+    void yangiVaraqYozuvQoshmaydi()
+    {
+        BrowserWindow w(false);
+        BrowserTab* t = w.addTab();
+        QVERIFY(t->isNewTab());
+        QVERIFY(t->nav()->isEmpty());
+        QVERIFY(!t->nav()->canBack());
+        w.show();
+        t->load(page(QStringLiteral("nav_a.html")));
+        QVERIFY(loaded(t, QStringLiteral("Sahifa A")));
+        QCOMPARE(t->nav()->entries().size(), 1);   // yangi varaq tarixga kirmadi
+        QVERIFY(!t->nav()->canBack());
+    }
+
+    // Talabdagi asosiy integratsiya: A→B→C, orqaga B, D ochiladi ⇒ A↔B↔D, oldinga yo'q,
+    // tashriflar jurnalida C qoladi, ikkinchi varaq tarixi o'zgarmaydi.
+    void abcOrqagaD()
+    {
+        Storage::instance().clearVisits();
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("nav_a.html")));
+        QVERIFY(loaded(t, QStringLiteral("Sahifa A")));
+        BrowserTab* ikkinchi = w.addTab(page(QStringLiteral("page2.html")), false);
+        w.setCurrent(indexOf(w, t));
+
+        t->load(page(QStringLiteral("nav_b.html")));
+        QVERIFY(loaded(t, QStringLiteral("Sahifa B")));
+        t->load(page(QStringLiteral("nav_c.html")));
+        QVERIFY(loaded(t, QStringLiteral("Sahifa C")));
+        QCOMPARE(urls(t->nav()), QStringList({"/nav_a.html", "/nav_b.html", "/nav_c.html"}));
+
+        t->back();
+        QVERIFY(loaded(t, QStringLiteral("Sahifa B")));
+        QVERIFY(t->nav()->canForward());
+        t->load(page(QStringLiteral("nav_d.html")));
+        QVERIFY(loaded(t, QStringLiteral("Sahifa D")));
+
+        QCOMPARE(urls(t->nav()), QStringList({"/nav_a.html", "/nav_b.html", "/nav_d.html"}));
+        QCOMPARE(t->nav()->currentIndex(), 2);
+        QVERIFY(!t->nav()->canForward());
+        QVERIFY(t->nav()->canBack());
+
+        // Jurnal: C tashrifi saqlanib qoladi (u varaq tarixidan chiqdi, lekin tashrif bo'lgan).
+        bool cBor = false;
+        for (const auto& v : Storage::instance().visits()) {
+            cBor = cBor || v.url.endsWith(QLatin1String("/nav_c.html"));
+        }
+        QVERIFY(cBor);
+
+        // Ikkinchi varaq — alohida tarix, o'zgarmagan.
+        QVERIFY(test::waitFor([&] { return !ikkinchi->isDormant(); }, 2000) || true);
+        QVERIFY(ikkinchi->nav()->entries().size() <= 1);
+        QVERIFY(!ikkinchi->nav()->canBack());
+
+        // Ikki marta orqaga, keyin oldinga — model va dvigatel mos.
+        t->back();
+        QVERIFY(loaded(t, QStringLiteral("Sahifa B")));
+        t->back();
+        QVERIFY(loaded(t, QStringLiteral("Sahifa A")));
+        QVERIFY(!t->nav()->canBack());
+        t->forward();
+        QVERIFY(loaded(t, QStringLiteral("Sahifa B")));
+        QCOMPARE(t->nav()->currentIndex(), 1);
+    }
+
+    void royxatdanTanlash()
+    {
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("nav_a.html")));
+        QVERIFY(loaded(t, QStringLiteral("Sahifa A")));
+        t->load(page(QStringLiteral("nav_b.html")));
+        QVERIFY(loaded(t, QStringLiteral("Sahifa B")));
+        t->load(page(QStringLiteral("nav_c.html")));
+        QVERIFY(loaded(t, QStringLiteral("Sahifa C")));
+        const auto orqa = t->nav()->backEntries(10);
+        QCOMPARE(orqa.size(), 2);
+        QCOMPARE(orqa.first().title, QStringLiteral("Sahifa B"));   // eng yaqini birinchi
+        t->goToEntry(orqa.last().id);
+        QVERIFY(loaded(t, QStringLiteral("Sahifa A")));
+        QCOMPARE(t->nav()->forwardEntries(10).size(), 2);
+    }
+
+    void faqatKeraklisiIkkiMarta()
+    {
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* t = w.addTab(page(QString(), QStringLiteral("www.youtube.com")));
+        QVERIFY(loaded(t, QStringLiteral("YouTube (mahalliy sinov nusxasi)")));
+        const QString ko = QStringLiteral(
+            "(function(){var e=document.querySelector('ytd-rich-grid-renderer');"
+            "return e ? getComputedStyle(e).display : 'yoq';})()");
+        const QString shorts = QStringLiteral(
+            "getComputedStyle(document.querySelector('ytd-rich-shelf-renderer[is-shorts]')).display");
+        const QString soni = QStringLiteral("document.querySelectorAll('*').length");
+        const QString asl = js(t, ko).toString();
+        const int aslSoni = js(t, soni).toInt();
+        QVERIFY(asl != QLatin1String("none") && asl != QLatin1String("yoq"));
+
+        for (int i = 0; i < 2; ++i) {
+            w.toggleFocusMode();
+            QVERIFY(test::waitFor([&] { return js(t, ko).toString() == QLatin1String("none"); }, 5000));
+            QCOMPARE(js(t, shorts).toString(), QStringLiteral("none"));
+            // Hech narsa o'chirilmaydi — faqat yashiriladi.
+            QVERIFY(js(t, QStringLiteral("!!document.querySelector('ytd-rich-grid-renderer')")).toBool());
+            w.toggleFocusMode();
+            QVERIFY(test::waitFor([&] { return js(t, ko).toString() == asl; }, 5000));
+            QVERIFY(js(t, shorts).toString() != QLatin1String("none"));
+        }
+        // Sahifa qayta yuklanmagan: tarixda bitta yozuv, elementlar soni o'zgarmagan (uslub tegi bundan mustasno).
+        QCOMPARE(t->nav()->entries().size(), 1);
+        QVERIFY(std::abs(js(t, soni).toInt() - aslSoni) <= 2);
+    }
+
+    void qoidasizSaytdaSahifaOzgarmaydi()
+    {
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("article.html")));
+        QVERIFY(loaded(t, QStringLiteral("Robin qushi — Ensiklopediya (sinov sahifasi)")));
+        const int oldin = js(t, QStringLiteral("document.querySelectorAll('*').length")).toInt();
+        w.toggleFocusMode();   // qoida yo'q: oyna sozlash oynasini ko'rsatadi, sahifaga tegmaydi
+        QTest::qWait(300);
+        if (QWidget* p = QApplication::activePopupWidget()) {
+            p->close();
+        }
+        QCOMPARE(js(t, QStringLiteral("document.querySelectorAll('*').length")).toInt(), oldin);
+    }
+
+    void varaqAmallari()
+    {
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* a = w.addTab(page(QStringLiteral("nav_a.html")));
+        QVERIFY(loaded(a, QStringLiteral("Sahifa A")));
+        BrowserTab* b = w.addTab(page(QStringLiteral("nav_b.html")));
+        QVERIFY(loaded(b, QStringLiteral("Sahifa B")));
+        QCOMPARE(w.tabCount(), 2);
+
+        // Yopish va qayta ochish
+        w.closeTab(indexOf(w, b));
+        QCOMPARE(w.tabCount(), 1);
+        w.reopenClosedTab();
+        QCOMPARE(w.tabCount(), 2);
+        BrowserTab* qaytgan = w.currentTab();
+        QVERIFY(loaded(qaytgan, QStringLiteral("Sahifa B")));
+
+        // Ko'chirish
+        w.moveTab(1, 0);
+        QCOMPARE(w.tabAt(0), qaytgan);
+
+        // Oxirgi varaq yopilsa — bo'sh yangi varaq qoladi
+        w.closeTab(1);
+        w.closeTab(0);
+        QCOMPARE(w.tabCount(), 1);
+        QVERIFY(w.tabAt(0)->isNewTab());
+    }
+
+    void xatoSahifasi()
+    {
+        BrowserWindow w(false);
+        w.show();
+        // Hech kim tinglamaydigan mahalliy port — ulanish rad etiladi.
+        BrowserTab* t = w.addTab(QUrl(QStringLiteral("http://127.0.0.1:8799/")));
+        QVERIFY(test::waitFor([&] { return t->hasError(); }));
+        QCOMPARE(t->url(), QUrl(QStringLiteral("http://127.0.0.1:8799/")));
+    }
+
+    void mavzuAlmashadi()
+    {
+        Settings::instance().setTheme(QStringLiteral("light"));
+        QVERIFY(!Theme::instance().palette().qorongi);
+        Settings::instance().setTheme(QStringLiteral("dark"));
+        QVERIFY(Theme::instance().palette().qorongi);
+        Settings::instance().setTheme(QStringLiteral("system"));
+    }
+
+    // Talab: har bir tugma bosib ko'riladi. Menyu yoki dialog ochilsa, taymer uni yopadi.
+    void barchaTugmalarniBosish()
+    {
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("nav_a.html")));
+        QVERIFY(loaded(t, QStringLiteral("Sahifa A")));
+        QTimer yopuvchi;
+        yopuvchi.setInterval(150);
+        connect(&yopuvchi, &QTimer::timeout, [] {
+            if (QWidget* p = QApplication::activePopupWidget()) {
+                p->close();
+            }
+            if (QWidget* m = QApplication::activeModalWidget()) {
+                m->close();
+            }
+        });
+        yopuvchi.start();
+        int bosildi = 0;
+        const QList<QWidget*> joylar = {w.sidebar(), w.toolbar()};
+        for (QWidget* joy : joylar) {
+            for (QAbstractButton* b : joy->findChildren<QAbstractButton*>()) {
+                if (!b->isVisible() || !b->isEnabled()) {
+                    continue;
+                }
+                QVERIFY2(!b->accessibleName().isEmpty() || !b->text().isEmpty() || !b->toolTip().isEmpty(),
+                         qPrintable(QStringLiteral("nomsiz tugma: %1").arg(b->objectName())));
+                QTest::mouseClick(b, Qt::LeftButton);
+                QTest::qWait(60);
+                ++bosildi;
+                if (w.palette()->isVisible()) {
+                    w.palette()->close();
+                }
+            }
+        }
+        yopuvchi.stop();
+        QVERIFY(bosildi >= 10);
+        QVERIFY(w.tabCount() >= 1);
+    }
+
+    void maxfiyOynaTarixYozmaydi()
+    {
+        Storage::instance().clearVisits();
+        BrowserWindow w(true);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("nav_a.html")));
+        QVERIFY(loaded(t, QStringLiteral("Sahifa A")));
+        QCOMPARE(Storage::instance().visitCount(), 0);
+    }
+};
+
+int main(int argc, char* argv[])
+{
+    test::tempProfile();
+    PageServer* server = nullptr;
+    // Sinov sahifalari proksi orqali keladi (127.0.0.1 o'zi to'g'ridan-to'g'ri qoladi).
+    QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
+    prepareApplication();
+    QApplication app(argc, argv);
+    server = new PageServer(QStringLiteral(ROBIN_TEST_PAGES));
+    if (!server->listen(QHostAddress::LocalHost, 0)) {
+        qFatal("Sinov serveri ishga tushmadi");
+    }
+    g_server = server;
+    flags += " --proxy-server=http://127.0.0.1:" + QByteArray::number(server->serverPort());
+    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags.trimmed());
+    initApplication(app);
+    BrowserTest t;
+    const int r = QTest::qExec(&t, argc, argv);
+    shutdownApplication();
+    delete server;
+    return r;
+}
+
+#include "test_browser.moc"

@@ -1,0 +1,103 @@
+#include "ProfileManager.h"
+
+#include "DownloadManager.h"
+#include "FocusController.h"
+#include "Settings.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QWebEngineCookieStore>
+#include <QWebEngineProfile>
+#include <QWebEngineSettings>
+
+namespace robin {
+
+ProfileManager& ProfileManager::instance()
+{
+    static ProfileManager* pm = new ProfileManager();   // ilova bilan birga yashaydi
+    return *pm;
+}
+
+ProfileManager::ProfileManager()
+    : QObject(QCoreApplication::instance())
+{
+}
+
+void ProfileManager::configure(QWebEngineProfile* p, bool maxfiy)
+{
+    QWebEngineSettings* s = p->settings();
+    s->setAttribute(QWebEngineSettings::FullScreenSupportEnabled, true);
+    s->setAttribute(QWebEngineSettings::PluginsEnabled, true);          // ichki PDF ko'rish uchun
+    s->setAttribute(QWebEngineSettings::PdfViewerEnabled, true);
+    s->setAttribute(QWebEngineSettings::ScrollAnimatorEnabled, true);
+    s->setAttribute(QWebEngineSettings::FocusOnNavigationEnabled, true);
+    s->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, true);  // qalqib chiquvchilarni o'zimiz nazorat qilamiz
+    s->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, false);
+    s->setAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls, true);
+    s->setAttribute(QWebEngineSettings::DnsPrefetchEnabled, !maxfiy);
+    s->setAttribute(QWebEngineSettings::ErrorPageEnabled, false);       // xatoni o'zimizning sahifada ko'rsatamiz
+    p->setHttpAcceptLanguage(QStringLiteral("uz-UZ,uz;q=0.9,en;q=0.8,ru;q=0.7"));
+    p->setSpellCheckEnabled(false);
+}
+
+QWebEngineProfile* ProfileManager::profile(bool maxfiy)
+{
+    if (maxfiy) {
+        if (!maxfiy_) {
+            // Nomsiz profil — off-the-record: hech narsa diskka yozilmaydi.
+            maxfiy_ = new QWebEngineProfile(this);
+            configure(maxfiy_, true);
+        }
+        return maxfiy_;
+    }
+    if (!doimiy_) {
+        doimiy_ = new QWebEngineProfile(QStringLiteral("Robin"), this);
+        const QString web = QDir(Settings::profileDir()).filePath(QStringLiteral("web"));
+        doimiy_->setPersistentStoragePath(web);
+        doimiy_->setCachePath(QDir(web).filePath(QStringLiteral("cache")));
+        doimiy_->setPersistentCookiesPolicy(QWebEngineProfile::AllowPersistentCookies);
+        doimiy_->setHttpCacheType(QWebEngineProfile::DiskHttpCache);
+        configure(doimiy_, false);
+    }
+    return doimiy_;
+}
+
+FocusController* ProfileManager::focus(bool maxfiy)
+{
+    FocusController*& f = maxfiy ? focusMaxfiy_ : focusDoimiy_;
+    if (!f) {
+        f = new FocusController(profile(maxfiy), maxfiy, this);
+    }
+    return f;
+}
+
+DownloadManager* ProfileManager::downloads(bool maxfiy)
+{
+    DownloadManager*& d = maxfiy ? dlMaxfiy_ : dlDoimiy_;
+    if (!d) {
+        d = new DownloadManager(profile(maxfiy), maxfiy, this);
+    }
+    return d;
+}
+
+void ProfileManager::clearCache()
+{
+    profile(false)->clearHttpCache();
+}
+
+void ProfileManager::clearCookies()
+{
+    profile(false)->cookieStore()->deleteAllCookies();
+}
+
+void ProfileManager::shutdown()
+{
+    if (dlMaxfiy_) {
+        dlMaxfiy_->cancelActive();
+    }
+    if (dlDoimiy_) {
+        dlDoimiy_->cancelActive();
+    }
+}
+
+} // namespace robin

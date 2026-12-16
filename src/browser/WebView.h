@@ -1,0 +1,26 @@
+// WebView — QWebEngineView: o'zbekcha kontekst menyusi va sichqonchaning
+// yon tugmalari (orqaga/oldinga) NavigationController orqali.
+#pragma once
+
+#include <QWebEngineView>
+
+namespace robin {
+
+class WebView : public QWebEngineView {
+    Q_OBJECT
+public:
+    explicit WebView(QWidget* parent = nullptr);
+
+    void localizeActions();
+
+signals:
+    void backRequested();
+    void forwardRequested();
+
+protected:
+    void contextMenuEvent(QContextMenuEvent* e) override;
+    bool eventFilter(QObject* obj, QEvent* e) override;
+    void childEvent(QChildEvent* e) override;
+};
+
+} // namespace robin

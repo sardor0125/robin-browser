@@ -1,0 +1,23 @@
+// Windows: EXE ikonasi va versiya ma'lumoti
+IDI_ICON1 ICON "../assets/Robin.ico"
+
+1 VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Robin"
+      VALUE "FileDescription", "Robin Browser (ishlab chiqish versiyasi)"
+      VALUE "FileVersion", "0.1.0"
+      VALUE "ProductName", "Robin"
+      VALUE "ProductVersion", "0.1.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

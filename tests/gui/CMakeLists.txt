@@ -1,0 +1,23 @@
+# GUI sinovlari (Qt Test). Vaqtinchalik profil ishlatiladi — haqiqiy ma'lumotlaringizga tegmaydi.
+find_package(Qt6 REQUIRED COMPONENTS Test)
+set(CMAKE_AUTOMOC ON)
+
+function(robin_gui_test name)
+    add_executable(${name} ${name}.cpp)
+    target_link_libraries(${name} PRIVATE robin_browser Qt6::Test)
+    target_compile_definitions(${name} PRIVATE ROBIN_TEST_PAGES="${CMAKE_CURRENT_SOURCE_DIR}/pages")
+    add_test(NAME ${name} COMMAND ${name} -platform offscreen)
+    set_tests_properties(${name} PROPERTIES
+        LABELS "gui"
+        ENVIRONMENT "QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu;ROBIN_TEST=1"
+        TIMEOUT 180)
+endfunction()
+
+robin_gui_test(test_urlinput)
+robin_gui_test(test_storage_session)
+robin_gui_test(test_palette)
+robin_gui_test(test_browser)
+
+# Skrinshotlar uchun yordamchi dastur (ctest'ga kirmaydi)
+add_executable(robin_shots shots.cpp)
+target_link_libraries(robin_shots PRIVATE robin_browser)

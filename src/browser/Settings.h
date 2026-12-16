@@ -1,0 +1,82 @@
+// Settings — foydalanuvchi sozlamalari (QSettings, INI fayl).
+// Fayl joyi: <profil papkasi>/robin.ini. Sinovlarda ROBIN_PROFILE_DIR muhit
+// o'zgaruvchisi bilan vaqtinchalik papka berish mumkin.
+#pragma once
+
+#include <QObject>
+#include <QSettings>
+#include <QString>
+#include <QStringList>
+
+namespace robin {
+
+struct SearchEngine {
+    QString key;
+    QString name;
+    QString urlTemplate;   // %1 o'rniga UTF-8 bo'yicha kodlangan so'rov qo'yiladi
+};
+
+class Settings : public QObject {
+    Q_OBJECT
+public:
+    static Settings& instance();
+
+    // Profil papkasi (SQLite, sessiya, INI shu yerda).
+    static QString profileDir();
+
+    // Qidiruv tizimlari
+    static QList<SearchEngine> searchEngines();
+    SearchEngine searchEngine() const;
+    void setSearchEngine(const QString& key);
+
+    // Boshlanish: "newtab" yoki "restore"
+    QString startup() const;
+    void setStartup(const QString& v);
+    bool saveSession() const;
+    void setSaveSession(bool on);
+
+    QString theme() const;          // system / light / dark
+    void setTheme(const QString& v);
+    bool reduceMotion() const;
+    void setReduceMotion(bool on);
+
+    double defaultZoom() const;     // 1.0 = 100%
+    void setDefaultZoom(double z);
+
+    QString language() const;       // "uz" (boshqalari tarjima tayyor bo'lganda)
+    void setLanguage(const QString& v);
+
+    QString downloadDir() const;
+    void setDownloadDir(const QString& v);
+
+    bool sidebarCollapsed() const;
+    void setSidebarCollapsed(bool on);
+
+    QString ntpBackground() const;  // "wallpaper" yoki "gradient"
+    void setNtpBackground(const QString& v);
+
+    bool compactTitleBar() const;   // tajribaviy: o'z sarlavha paneli
+    void setCompactTitleBar(bool on);
+
+    // «Faqat keraklisi»
+    bool focusDefaultOn() const;    // yangi saytlarda avtomatik yoqish
+    void setFocusDefaultOn(bool on);
+    QStringList focusEnabledDomains() const;
+    void setFocusEnabledDomains(const QStringList& d);
+    QStringList focusDisabledDomains() const;   // standart yoqilgan bo'lsa ham o'chirilganlar
+    void setFocusDisabledDomains(const QStringList& d);
+    bool focusOption(const QString& key, bool def = true) const;   // masalan "youtube/recommendations"
+    void setFocusOption(const QString& key, bool on);
+
+    QSettings& raw() { return s_; }
+
+signals:
+    void changed(const QString& key);
+
+private:
+    Settings();
+    void set(const QString& key, const QVariant& v);
+    QSettings s_;
+};
+
+} // namespace robin

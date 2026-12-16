@@ -1,0 +1,345 @@
+#include "Theme.h"
+
+#include <QApplication>
+#include <QFontDatabase>
+#include <QGuiApplication>
+#include <QPalette>
+#include <QStyleHints>
+
+namespace robin {
+
+namespace {
+
+// Topshiriqdagi rang jadvali.
+Palette darkPalette()
+{
+    Palette p;
+    p.qorongi = true;
+    p.asosiySirt = QColor("#0B0E16");
+    p.ikkinchiSirt = QColor("#171D2C");
+    p.uchinchiSirt = QColor("#1F2638");
+    p.bosilgan = QColor("#262F45");
+    p.matn = QColor("#F4F7FF");
+    p.yordamchiMatn = QColor("#AAB5CB");
+    p.ochiqMatn = QColor("#6B768C");
+    p.urgu = QColor("#669EFF");
+    p.faolVaraq = QColor("#1F55D6");
+    p.faolVaraqMatn = QColor("#FFFFFF");
+    p.chegara = QColor("#30394C");
+    p.iliq = QColor("#FF6B2C");
+    p.xato = QColor("#FF7A7A");
+    p.muvaffaqiyat = QColor("#5BD69A");
+    p.maxfiy = QColor("#B58CFF");
+    return p;
+}
+
+Palette lightPalette()
+{
+    Palette p;
+    p.qorongi = false;
+    p.asosiySirt = QColor("#F6F8FC");
+    p.ikkinchiSirt = QColor("#FFFFFF");
+    p.uchinchiSirt = QColor("#E9EEF7");
+    p.bosilgan = QColor("#DCE4F2");
+    p.matn = QColor("#14223A");
+    p.yordamchiMatn = QColor("#52627A");
+    p.ochiqMatn = QColor("#8A97AC");
+    p.urgu = QColor("#1754D1");
+    p.faolVaraq = QColor("#1754D1");
+    p.faolVaraqMatn = QColor("#FFFFFF");
+    p.chegara = QColor("#D8E0ED");
+    p.iliq = QColor("#E2531A");
+    p.xato = QColor("#C62828");
+    p.muvaffaqiyat = QColor("#1B7F4B");
+    p.maxfiy = QColor("#6B3FD1");
+    return p;
+}
+
+QColor mix(const QColor& a, const QColor& b, double t)
+{
+    return QColor::fromRgbF(a.redF() * (1 - t) + b.redF() * t, a.greenF() * (1 - t) + b.greenF() * t,
+                            a.blueF() * (1 - t) + b.blueF() * t, 1.0);
+}
+
+} // namespace
+
+Theme& Theme::instance()
+{
+    static Theme t;
+    return t;
+}
+
+Theme::Theme()
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
+        if (mode_ == ThemeMode::Tizim) {
+            rebuild();
+        }
+    });
+#endif
+    rebuild();
+}
+
+QString Theme::modeKey(ThemeMode m)
+{
+    switch (m) {
+    case ThemeMode::Tizim: return QStringLiteral("system");
+    case ThemeMode::Yorug: return QStringLiteral("light");
+    case ThemeMode::Qorongi: return QStringLiteral("dark");
+    }
+    return QStringLiteral("dark");
+}
+
+ThemeMode Theme::modeFromKey(const QString& key)
+{
+    if (key == QLatin1String("system")) {
+        return ThemeMode::Tizim;
+    }
+    if (key == QLatin1String("light")) {
+        return ThemeMode::Yorug;
+    }
+    return ThemeMode::Qorongi;
+}
+
+void Theme::setMode(ThemeMode mode)
+{
+    if (mode_ == mode) {
+        return;
+    }
+    mode_ = mode;
+    rebuild();
+}
+
+void Theme::setReduceMotion(bool on)
+{
+    if (reduceMotion_ == on) {
+        return;
+    }
+    reduceMotion_ = on;
+    emit changed();
+}
+
+bool Theme::systemIsDark() const
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    const auto scheme = QGuiApplication::styleHints()->colorScheme();
+    if (scheme != Qt::ColorScheme::Unknown) {
+        return scheme == Qt::ColorScheme::Dark;
+    }
+#endif
+    // Eski Qt: tizim palitrasining yorqinligiga qaraymiz.
+    const QColor win = QGuiApplication::palette().color(QPalette::Window);
+    return win.lightness() < 128;
+}
+
+bool Theme::isDark() const
+{
+    switch (mode_) {
+    case ThemeMode::Tizim: return systemIsDark();
+    case ThemeMode::Yorug: return false;
+    case ThemeMode::Qorongi: return true;
+    }
+    return true;
+}
+
+void Theme::rebuild()
+{
+    palette_ = isDark() ? darkPalette() : lightPalette();
+    if (qApp) {
+        QPalette pal;
+        pal.setColor(QPalette::Window, palette_.asosiySirt);
+        pal.setColor(QPalette::WindowText, palette_.matn);
+        pal.setColor(QPalette::Base, palette_.ikkinchiSirt);
+        pal.setColor(QPalette::AlternateBase, palette_.uchinchiSirt);
+        pal.setColor(QPalette::Text, palette_.matn);
+        pal.setColor(QPalette::PlaceholderText, palette_.yordamchiMatn);
+        pal.setColor(QPalette::Button, palette_.ikkinchiSirt);
+        pal.setColor(QPalette::ButtonText, palette_.matn);
+        pal.setColor(QPalette::Highlight, palette_.faolVaraq);
+        pal.setColor(QPalette::HighlightedText, palette_.faolVaraqMatn);
+        pal.setColor(QPalette::ToolTipBase, palette_.ikkinchiSirt);
+        pal.setColor(QPalette::ToolTipText, palette_.matn);
+        pal.setColor(QPalette::Link, palette_.urgu);
+        pal.setColor(QPalette::Disabled, QPalette::Text, palette_.ochiqMatn);
+        pal.setColor(QPalette::Disabled, QPalette::ButtonText, palette_.ochiqMatn);
+        pal.setColor(QPalette::Disabled, QPalette::WindowText, palette_.ochiqMatn);
+        QApplication::setPalette(pal);
+    }
+    emit changed();
+}
+
+QFont Theme::uiFont(int pixelSize, int weight) const
+{
+    static const QStringList oilalar = [] {
+        QStringList natija;
+        const QStringList mavjud = QFontDatabase::families();
+        for (const QString& nom : {QStringLiteral("Segoe UI Variable Text"), QStringLiteral("Segoe UI Variable"),
+                                   QStringLiteral("Segoe UI"), QStringLiteral("Noto Sans"),
+                                   QStringLiteral("Inter"), QStringLiteral("DejaVu Sans")}) {
+            if (mavjud.contains(nom)) {
+                natija << nom;
+            }
+        }
+        return natija;
+    }();
+    QFont f;
+    if (!oilalar.isEmpty()) {
+        f.setFamilies(oilalar);
+    }
+    f.setPixelSize(pixelSize);
+    f.setWeight(static_cast<QFont::Weight>(weight));
+    f.setHintingPreference(QFont::PreferVerticalHinting);
+    return f;
+}
+
+QString Theme::styleSheet(bool maxfiy) const
+{
+    const Palette& p = palette_;
+    const QColor urgu = maxfiy ? p.maxfiy : p.urgu;
+    const QColor faol = maxfiy ? mix(p.maxfiy, p.asosiySirt, p.qorongi ? 0.35 : 0.05) : p.faolVaraq;
+    const QColor urguYumshoq = mix(urgu, p.asosiySirt, p.qorongi ? 0.78 : 0.86);
+    const QColor urguChegara = mix(urgu, p.asosiySirt, p.qorongi ? 0.35 : 0.25);
+
+    QString s = QStringLiteral(R"(
+* { outline: none; }
+QWidget { color: %matn%; }
+QWidget#RobinRoot, QWidget#Sidebar, QWidget#Toolbar { background: %sirt%; }
+QWidget#Sidebar { border-right: 1px solid %chegara%; }
+QWidget#Toolbar { border-bottom: 1px solid %chegara%; }
+QWidget#ContentArea { background: %sirt%; }
+
+QToolTip { background: %sirt2%; color: %matn%; border: 1px solid %chegara%; border-radius: 6px; padding: 4px 8px; }
+
+/* Ikonka tugmalari */
+QToolButton { background: transparent; border: none; border-radius: 10px; padding: 6px; color: %matn%; }
+QToolButton:hover { background: %sirt3%; }
+QToolButton:pressed { background: %bosilgan%; }
+QToolButton:focus { border: 2px solid %urgu%; }
+QToolButton:disabled { color: %ochiq%; }
+QToolButton::menu-indicator { image: none; width: 0; }
+
+/* «+ Yangi varaq» */
+QPushButton#NewTabButton { background: %sirt2%; border: 1px solid %chegara%; border-radius: 12px; padding: 0 12px;
+    text-align: left; font-size: 15px; color: %matn%; min-height: 38px; max-height: 38px; }
+QPushButton#NewTabButton:hover { background: %sirt3%; }
+QPushButton#NewTabButton:pressed { background: %bosilgan%; }
+QPushButton#NewTabButton:focus { border: 2px solid %urgu%; }
+
+/* Pastki menyu */
+QPushButton#NavButton { background: transparent; border: none; border-radius: 10px; padding: 0 10px; text-align: left;
+    font-size: 15px; color: %matn%; min-height: 40px; max-height: 40px; }
+QPushButton#NavButton:hover { background: %sirt3%; }
+QPushButton#NavButton:checked { background: %urguYumshoq%; color: %matn%; }
+QPushButton#NavButton:focus { border: 2px solid %urgu%; }
+
+/* Manzil satri */
+QFrame#AddressFrame { background: %sirt2%; border: 1px solid %chegara%; border-radius: 19px; }
+QFrame#AddressFrame[focused="true"] { border: 2px solid %urgu%; }
+QLineEdit#AddressEdit { background: transparent; border: none; font-size: 15px; color: %matn%; selection-background-color: %faol%; }
+
+/* «Faqat keraklisi» */
+QToolButton#FocusButton { border: 1px solid %urguChegara%; border-radius: 10px; padding: 6px 12px; font-size: 14px; font-weight: 600; }
+QToolButton#FocusButton:hover { background: %sirt3%; }
+QToolButton#FocusButton[active="true"] { background: %urguYumshoq%; border: 2px solid %urgu%; color: %matn%; font-weight: 600; }
+QToolButton#FocusButton:focus { border: 2px solid %urgu%; }
+
+/* Yangi varaq sahifasi */
+QFrame#NtpSearch { background: rgba(%qidiruvRgb%); border: 1px solid %ntpChegara%; border-radius: 28px; }
+QFrame#NtpSearch[focused="true"] { border: 2px solid %urgu%; }
+QLineEdit#NtpSearchEdit { background: transparent; border: none; font-size: 18px; color: %ntpMatn%; selection-background-color: %faol%; }
+QLabel#NtpHint { color: %ntpYordamchi%; font-size: 14px; }
+QToolButton#QuickLink { background: transparent; border: none; border-radius: 14px; padding: 4px; color: %ntpMatn%; font-size: 14px; }
+QToolButton#QuickLink:hover { background: rgba(%hoverRgb%); }
+QToolButton#QuickLink:focus { border: 2px solid %urgu%; }
+QToolButton#NtpCustomize { background: rgba(%qidiruvRgb%); border: 1px solid %ntpChegara%; border-radius: 12px; color: %ntpMatn%; }
+QFrame#ResumeBar { background: rgba(%qidiruvRgb%); border: 1px solid %ntpChegara%; border-radius: 14px; }
+QLabel#ResumeText { color: %ntpMatn%; font-size: 14px; }
+QPushButton#ResumeButton { background: %faol%; color: %faolMatn%; border: none; border-radius: 10px; padding: 0 14px; font-weight: 600; min-height: 32px; max-height: 32px; }
+QPushButton#ResumeButton:focus { border: 2px solid %matn%; }
+QToolButton#ResumeClose { color: %ntpYordamchi%; }
+
+/* Yordamchi panel, palitra, qidiruv qatori */
+QFrame#SidePanel, QFrame#Palette, QFrame#FindBar, QFrame#PermissionBar, QFrame#Toast {
+    background: %sirt2%; border: 1px solid %chegara%; border-radius: 14px; }
+QLabel#PanelTitle { font-size: 18px; font-weight: 600; }
+QLabel#Muted, QLabel#SectionLabel { color: %yordamchi%; }
+QLabel#SectionLabel { font-size: 12px; font-weight: 600; letter-spacing: 0.4px; }
+QLabel#ErrorTitle { font-size: 22px; font-weight: 600; }
+QLabel#ErrorText { color: %yordamchi%; font-size: 15px; }
+
+QLineEdit { background: %sirt%; border: 1px solid %chegara%; border-radius: 10px; padding: 7px 10px; color: %matn%;
+    selection-background-color: %faol%; }
+QLineEdit:focus { border: 2px solid %urgu%; }
+QLineEdit#PaletteEdit { font-size: 16px; padding: 10px 12px; border-radius: 12px; }
+
+QPushButton { background: %sirt3%; border: 1px solid %chegara%; border-radius: 10px; padding: 7px 14px; color: %matn%; }
+QPushButton:hover { background: %bosilgan%; }
+QPushButton:focus { border: 2px solid %urgu%; }
+QPushButton:disabled { color: %ochiq%; }
+QPushButton#Primary { background: %faol%; color: %faolMatn%; border: none; font-weight: 600; }
+QPushButton#Primary:hover { background: %faolHover%; }
+QPushButton#Danger { color: %xato%; }
+
+QListWidget, QListView, QTreeWidget { background: transparent; border: none; color: %matn%; }
+QListWidget::item, QTreeWidget::item { border-radius: 8px; padding: 6px 8px; }
+QListWidget::item:hover, QTreeWidget::item:hover { background: %sirt3%; }
+QListWidget::item:selected, QTreeWidget::item:selected { background: %urguYumshoq%; color: %matn%; }
+
+QComboBox { background: %sirt%; border: 1px solid %chegara%; border-radius: 10px; padding: 6px 10px; color: %matn%; }
+QComboBox:focus { border: 2px solid %urgu%; }
+QComboBox QAbstractItemView { background: %sirt2%; border: 1px solid %chegara%; selection-background-color: %urguYumshoq%; color: %matn%; }
+QCheckBox { spacing: 8px; }
+QCheckBox:disabled { color: %ochiq%; }
+QSpinBox { background: %sirt%; border: 1px solid %chegara%; border-radius: 10px; padding: 5px 8px; color: %matn%; }
+
+QMenu { background: %sirt2%; border: 1px solid %chegara%; border-radius: 12px; padding: 6px; }
+QMenu::item { padding: 7px 28px 7px 12px; border-radius: 8px; }
+QMenu::item:selected { background: %sirt3%; }
+QMenu::item:disabled { color: %ochiq%; }
+QMenu::separator { height: 1px; background: %chegara%; margin: 6px 8px; }
+
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
+QScrollBar::handle:vertical { background: %chegara%; border-radius: 4px; min-height: 24px; }
+QScrollBar::handle:vertical:hover { background: %ochiq%; }
+QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QScrollBar:horizontal { height: 0; }
+
+QDialog { background: %sirt2%; }
+QProgressBar { background: %sirt3%; border: none; border-radius: 3px; height: 6px; text-align: center; }
+QProgressBar::chunk { background: %urgu%; border-radius: 3px; }
+)");
+
+    const bool d = p.qorongi;
+    // Yangi varaq foni doim to'q (fon rasmi) yoki yorug' rejimda och gradient.
+    const QString ntpMatn = d ? QStringLiteral("#F4F7FF") : p.matn.name();
+    const QString ntpYordamchi = d ? QStringLiteral("#C3CCDD") : p.yordamchiMatn.name();
+    const QString qidiruvRgb = d ? QStringLiteral("23,29,44,222") : QStringLiteral("255,255,255,236");
+    const QString hoverRgb = d ? QStringLiteral("255,255,255,20") : QStringLiteral("20,34,58,16");
+    const QString ntpChegara = d ? QStringLiteral("#3A4560") : p.chegara.name();
+
+    s.replace(QLatin1String("%matn%"), p.matn.name());
+    s.replace(QLatin1String("%sirt%"), p.asosiySirt.name());
+    s.replace(QLatin1String("%sirt2%"), p.ikkinchiSirt.name());
+    s.replace(QLatin1String("%sirt3%"), p.uchinchiSirt.name());
+    s.replace(QLatin1String("%bosilgan%"), p.bosilgan.name());
+    s.replace(QLatin1String("%chegara%"), p.chegara.name());
+    s.replace(QLatin1String("%yordamchi%"), p.yordamchiMatn.name());
+    s.replace(QLatin1String("%ochiq%"), p.ochiqMatn.name());
+    s.replace(QLatin1String("%urguYumshoq%"), urguYumshoq.name());
+    s.replace(QLatin1String("%urguChegara%"), urguChegara.name());
+    s.replace(QLatin1String("%urgu%"), urgu.name());
+    s.replace(QLatin1String("%faolHover%"), faol.lighter(112).name());
+    s.replace(QLatin1String("%faolMatn%"), p.faolVaraqMatn.name());
+    s.replace(QLatin1String("%faol%"), faol.name());
+    s.replace(QLatin1String("%xato%"), p.xato.name());
+    s.replace(QLatin1String("%ntpMatn%"), ntpMatn);
+    s.replace(QLatin1String("%ntpYordamchi%"), ntpYordamchi);
+    s.replace(QLatin1String("%qidiruvRgb%"), qidiruvRgb);
+    s.replace(QLatin1String("%hoverRgb%"), hoverRgb);
+    s.replace(QLatin1String("%ntpChegara%"), ntpChegara);
+    return s;
+}
+
+} // namespace robin

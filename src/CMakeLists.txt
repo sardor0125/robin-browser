@@ -1,0 +1,70 @@
+# Robin brauzer oynasi — Qt 6 Widgets + WebEngine
+# Qt 6.8+ tavsiya etiladi (Windows). Kod Qt 6.4+ bilan ham yig'iladi (konteyner sinovlari uchun).
+
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Network Sql Svg WebEngineCore WebEngineWidgets)
+find_package(Qt6 QUIET COMPONENTS LinguistTools)
+
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+
+# Brauzer mantiqi va interfeys — bitta statik kutubxona (sinovlar ham shuni ishlatadi)
+add_library(robin_browser STATIC
+    browser/BrowserTab.h            browser/BrowserTab.cpp
+    browser/DownloadManager.h       browser/DownloadManager.cpp
+    browser/FocusController.h       browser/FocusController.cpp
+    browser/NavigationController.h  browser/NavigationController.cpp
+    browser/ProfileManager.h        browser/ProfileManager.cpp
+    browser/SessionStore.h          browser/SessionStore.cpp
+    browser/Settings.h              browser/Settings.cpp
+    browser/Storage.h               browser/Storage.cpp
+    browser/UrlInput.h              browser/UrlInput.cpp
+    browser/WebPage.h               browser/WebPage.cpp
+    browser/WebView.h               browser/WebView.cpp
+    ui/BrowserWindow.h              ui/BrowserWindow.cpp
+    ui/CommandPalette.h             ui/CommandPalette.cpp
+    ui/ErrorView.h                  ui/ErrorView.cpp
+    ui/FocusPopup.h                 ui/FocusPopup.cpp
+    ui/Icons.h                      ui/Icons.cpp
+    ui/NewTabPage.h                 ui/NewTabPage.cpp
+    ui/Overlays.h                   ui/Overlays.cpp
+    ui/Panels.h                     ui/Panels.cpp
+    ui/Sidebar.h                    ui/Sidebar.cpp
+    ui/Suggestions.h                ui/Suggestions.cpp
+    ui/Theme.h                      ui/Theme.cpp
+    ui/Toolbar.h                    ui/Toolbar.cpp
+    app/AppInit.h                   app/AppInit.cpp
+    ${CMAKE_SOURCE_DIR}/resources/robin.qrc
+)
+target_include_directories(robin_browser PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/core
+    ${CMAKE_CURRENT_SOURCE_DIR}/browser
+    ${CMAKE_CURRENT_SOURCE_DIR}/ui
+    ${CMAKE_CURRENT_SOURCE_DIR}/app
+)
+target_compile_definitions(robin_browser PUBLIC ROBIN_VERSION="${PROJECT_VERSION}")
+target_link_libraries(robin_browser PUBLIC
+    robin_core
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Sql Qt6::Svg
+    Qt6::WebEngineCore Qt6::WebEngineWidgets
+)
+if(WIN32)
+    target_link_libraries(robin_browser PUBLIC dwmapi)
+endif()
+
+# Dastur
+add_executable(Robin app/main.cpp)
+if(WIN32)
+    target_sources(Robin PRIVATE ${CMAKE_SOURCE_DIR}/resources/robin.rc)
+    set_target_properties(Robin PROPERTIES WIN32_EXECUTABLE ON)
+endif()
+target_link_libraries(Robin PRIVATE robin_browser)
+
+# Tarjimalar: manba til — o'zbekcha. ru/en fayllari hozircha bo'sh (tarjima tayyor emas).
+if(TARGET Qt6::lupdate)
+    qt_add_translations(Robin
+        TS_FILES
+            ${CMAKE_SOURCE_DIR}/translations/robin_ru.ts
+            ${CMAKE_SOURCE_DIR}/translations/robin_en.ts
+        RESOURCE_PREFIX /robin/i18n
+        LUPDATE_OPTIONS -no-obsolete)
+endif()

@@ -1,0 +1,1330 @@
+#include "BrowserWindow.h"
+
+#include "CommandPalette.h"
+#include "DownloadManager.h"
+#include "FocusController.h"
+#include "FocusPopup.h"
+#include "Icons.h"
+#include "NewTabPage.h"
+#include "Overlays.h"
+#include "Panels.h"
+#include "ProfileManager.h"
+#include "Settings.h"
+#include "Sidebar.h"
+#include "Storage.h"
+#include "Suggestions.h"
+#include "Theme.h"
+#include "Toolbar.h"
+#include "UrlInput.h"
+#include "WebPage.h"
+#include "WebView.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QCloseEvent>
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QHBoxLayout>
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMouseEvent>
+#include <QScreen>
+#include <QStackedLayout>
+#include <QTimer>
+#include <QToolButton>
+#include <QVBoxLayout>
+#include <QWebEngineFindTextResult>
+#include <QWebEngineFullScreenRequest>
+#include <QWebEngineNewWindowRequest>
+#include <QWebEngineProfile>
+#include <QWidgetAction>
+#include <QWindow>
+
+#ifdef Q_OS_WIN
+#include <dwmapi.h>
+#include <windows.h>
+#endif
+
+namespace robin {
+
+namespace {
+
+QList<BrowserWindow*>& allWindows()
+{
+    static QList<BrowserWindow*> w;
+    return w;
+}
+
+constexpr int kResizeMargin = 6;
+
+} // namespace
+
+QList<BrowserWindow*> BrowserWindow::windows()
+{
+    return allWindows();
+}
+
+BrowserWindow::BrowserWindow(bool maxfiy, QWidget* parent)
+    : QMainWindow(parent), maxfiy_(maxfiy)
+{
+    allWindows().append(this);
+    setAttribute(Qt::WA_DeleteOnClose);
+    setWindowIcon(QIcon(QStringLiteral(":/robin/assets/Robin.ico")));
+    setMinimumSize(800, 560);
+    focus_ = ProfileManager::instance().focus(maxfiy_);
+    downloads_ = ProfileManager::instance().downloads(maxfiy_);
+    compact_ = Settings::instance().compactTitleBar();
+    if (compact_) {
+        setWindowFlags(windowFlags() | Qt::FramelessWindowHint);
+    }
+    buildUi();
+    buildActions();
+    updateFrameMode();
+
+    connect(focus_, &FocusController::changed, this, [this] {
+        for (BrowserTab* t : std::as_const(tabs_)) {
+            if (t->page()) {
+                focus_->applyTo(t->page());
+            }
+        }
+        refreshChrome();
+    });
+    connect(downloads_, &DownloadManager::started, this, [this](const QString& name) {
+        if (!isActiveWindow() && !isVisible()) {
+            return;
+        }
+        toast_->show(tr("Yuklanmoqda: %1").arg(name), tr("Ko'rsatish"), [this] { openPanel(QStringLiteral("downloads")); });
+    });
+    connect(downloads_, &DownloadManager::finished, this, [this](const QString& name, bool ok) {
+        if (!isActiveWindow()) {
+            return;
+        }
+        toast_->show(ok ? tr("Yuklab olindi: %1").arg(name) : tr("Yuklab bo'lmadi: %1").arg(name), tr("Ko'rsatish"),
+                     [this] { openPanel(QStringLiteral("downloads")); });
+    });
+    connect(&Storage::instance(), &Storage::bookmarksChanged, this, &BrowserWindow::refreshChrome);
+    connect(&Theme::instance(), &Theme::changed, this, [this] {
+        root_->setStyleSheet(maxfiy_ ? Theme::instance().styleSheet(true) : QString());
+        applyDarkCaption();
+        // Uslub almashgach butun oyna qayta chiziladi (aks holda ba'zi joylar eski rangda qolishi mumkin).
+        QTimer::singleShot(0, root_, [r = root_] { r->update(); });
+        refreshTabs();
+        refreshChrome();
+    });
+
+    resize(1440, 900);
+    if (QScreen* s = QGuiApplication::primaryScreen()) {
+        const QRect g = s->availableGeometry();
+        if (g.width() < 1480 || g.height() < 940) {
+            resize(std::min(1440, g.width() - 40), std::min(900, g.height() - 40));
+        }
+        move(g.center() - rect().center());
+    }
+}
+
+BrowserWindow::~BrowserWindow()
+{
+    allWindows().removeAll(this);
+    // Sahifalar profildan oldin o'chishi kerak: varaqlarni hozir o'chiramiz.
+    for (BrowserTab* t : std::as_const(tabs_)) {
+        delete t;
+    }
+    tabs_.clear();
+}
+
+// ------------------------------------------------------------------ qurilish
+
+void BrowserWindow::buildUi()
+{
+    root_ = new QWidget(this);
+    root_->setObjectName(QStringLiteral("RobinRoot"));
+    root_->setAttribute(Qt::WA_StyledBackground);
+    root_->setMouseTracking(true);
+    root_->installEventFilter(this);
+    if (maxfiy_) {
+        root_->setStyleSheet(Theme::instance().styleSheet(true));
+    }
+    auto* h = new QHBoxLayout(root_);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(0);
+
+    sidebar_ = new Sidebar(maxfiy_, root_);
+    sidebar_->setCollapsed(!maxfiy_ && Settings::instance().sidebarCollapsed(), false);
+    h->addWidget(sidebar_);
+
+    auto* right = new QWidget(root_);
+    auto* v = new QVBoxLayout(right);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(0);
+    toolbar_ = new Toolbar(maxfiy_, right);
+    v->addWidget(toolbar_);
+    content_ = new QWidget(right);
+    content_->setObjectName(QStringLiteral("ContentArea"));
+    content_->setAttribute(Qt::WA_StyledBackground);
+    content_->installEventFilter(this);
+    stack_ = new QStackedLayout(content_);
+    stack_->setContentsMargins(0, 0, 0, 0);
+    v->addWidget(content_, 1);
+    h->addWidget(right, 1);
+    setCentralWidget(root_);
+
+    loading_ = new LoadingBar(content_);
+    findBar_ = new FindBar(content_);
+    panel_ = new SidePanel(maxfiy_, downloads_, content_);
+    palette_ = new CommandPalette(content_);
+    toast_ = new Toast(content_);
+    permission_ = new PermissionBar(content_);
+    status_ = new StatusBubble(content_);
+
+    // Yon panel
+    connect(sidebar_, &Sidebar::newTabRequested, this, [this] { addTab(); });
+    connect(sidebar_, &Sidebar::panelRequested, this, [this](const QString& key) {
+        if (panel_->current() == key && panel_->isVisible()) {
+            panel_->closePanel();
+        } else {
+            openPanel(key);
+        }
+    });
+    connect(sidebar_, &Sidebar::collapsedChanged, this, [this](bool c) {
+        if (!maxfiy_) {
+            Settings::instance().setSidebarCollapsed(c);
+        }
+    });
+    TabList* list = sidebar_->tabs();
+    connect(list, &TabList::activated, this, &BrowserWindow::setCurrent);
+    connect(list, &TabList::closeRequested, this, &BrowserWindow::closeTab);
+    connect(list, &TabList::moveRequested, this, &BrowserWindow::moveTab);
+    connect(list, &TabList::contextMenuRequested, this, &BrowserWindow::showTabMenu);
+    connect(list, &TabList::muteToggled, this, [this](int i) {
+        if (BrowserTab* t = tabAt(i)) {
+            t->setMuted(!t->isMuted());
+        }
+    });
+
+    // Asboblar qatori
+    connect(toolbar_, &Toolbar::backClicked, this, [this] {
+        if (auto* t = currentTab()) {
+            t->back();
+        }
+    });
+    connect(toolbar_, &Toolbar::forwardClicked, this, [this] {
+        if (auto* t = currentTab()) {
+            t->forward();
+        }
+    });
+    connect(toolbar_, &Toolbar::reloadClicked, this, [this] {
+        if (auto* t = currentTab()) {
+            t->reload();
+        }
+    });
+    connect(toolbar_, &Toolbar::stopClicked, this, [this] {
+        if (auto* t = currentTab()) {
+            t->stop();
+        }
+    });
+    connect(toolbar_, &Toolbar::historyMenuAboutToShow, this, &BrowserWindow::fillHistoryMenu);
+    connect(toolbar_, &Toolbar::starClicked, this, [this] {
+        if (auto* t = currentTab()) {
+            BookmarkDialog::editForPage(t->title(), t->url(), this);
+        }
+    });
+    connect(toolbar_, &Toolbar::focusClicked, this, &BrowserWindow::toggleFocusMode);
+    toolbar_->focusButton()->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(toolbar_->focusButton(), &QWidget::customContextMenuRequested, this, [this] {
+        if (auto* t = currentTab()) {
+            (new FocusPopup(focus_, t->url(), this))->popupUnder(toolbar_->focusButton());
+        }
+    });
+    connect(toolbar_, &Toolbar::moreClicked, this, &BrowserWindow::showMoreMenu);
+    connect(toolbar_, &Toolbar::siteInfoClicked, this, &BrowserWindow::showSiteInfo);
+    connect(toolbar_, &Toolbar::zoomClicked, this, [this] { zoomBy(0); });
+    connect(toolbar_, &Toolbar::escapePressed, this, [this] {
+        if (auto* t = currentTab()) {
+            t->focusContent();
+        }
+    });
+    connect(toolbar_, &Toolbar::minimizeClicked, this, &QWidget::showMinimized);
+    connect(toolbar_, &Toolbar::maximizeClicked, this, [this] { isMaximized() ? showNormal() : showMaximized(); });
+    connect(toolbar_, &Toolbar::closeClicked, this, &QWidget::close);
+    toolbar_->suggestions()->setTabProvider([this] { return tabSuggestions(); });
+    connect(toolbar_->suggestions(), &Suggestions::committed, this, &BrowserWindow::onSuggestion);
+
+    // Qatlamlar
+    connect(panel_, &SidePanel::openUrl, this, [this](const QUrl& u, bool newTab) {
+        if (newTab) {
+            addTab(u, false);
+        } else if (auto* t = currentTab()) {
+            t->load(u);
+        }
+    });
+    connect(panel_, &SidePanel::closed, this, [this] {
+        sidebar_->setActivePanel(QString());
+        if (auto* t = currentTab()) {
+            t->focusContent();
+        }
+    });
+    connect(panel_, &SidePanel::message, this, &BrowserWindow::showToast);
+    palette_->setSource([this] { return paletteItems(); });
+    connect(findBar_, &FindBar::findRequested, this, &BrowserWindow::find);
+    connect(findBar_, &FindBar::closed, this, [this] {
+        if (auto* t = currentTab(); t && t->page()) {
+            t->page()->findText(QString());
+            t->focusContent();
+        }
+    });
+    connect(permission_, &PermissionBar::answered, this, [this](bool grant) {
+        if (auto* t = currentTab()) {
+            t->answerPermission(grant);
+        }
+    });
+}
+
+void BrowserWindow::buildActions()
+{
+    auto add = [this](const QList<QKeySequence>& keys, auto fn) {
+        auto* a = new QAction(this);
+        a->setShortcuts(keys);
+        a->setShortcutContext(Qt::WindowShortcut);
+        connect(a, &QAction::triggered, this, fn);
+        addAction(a);
+        return a;
+    };
+    add({QKeySequence(QStringLiteral("Ctrl+T"))}, [this] { addTab(); });
+    add({QKeySequence(QStringLiteral("Ctrl+W")), QKeySequence(QStringLiteral("Ctrl+F4"))}, [this] { closeTab(current_); });
+    add({QKeySequence(QStringLiteral("Ctrl+Shift+T"))}, [this] { reopenClosedTab(); });
+    add({QKeySequence(QStringLiteral("Ctrl+Tab")), QKeySequence(QStringLiteral("Ctrl+PgDown"))}, [this] {
+        if (!tabs_.isEmpty()) {
+            setCurrent((current_ + 1) % tabs_.size());
+        }
+    });
+    add({QKeySequence(QStringLiteral("Ctrl+Shift+Tab")), QKeySequence(QStringLiteral("Ctrl+PgUp"))}, [this] {
+        if (!tabs_.isEmpty()) {
+            setCurrent((current_ - 1 + tabs_.size()) % tabs_.size());
+        }
+    });
+    for (int i = 1; i <= 9; ++i) {
+        add({QKeySequence(QStringLiteral("Ctrl+%1").arg(i))}, [this, i] {
+            if (tabs_.isEmpty()) {
+                return;
+            }
+            setCurrent(i == 9 ? int(tabs_.size()) - 1 : std::min<int>(i - 1, int(tabs_.size()) - 1));
+        });
+    }
+    add({QKeySequence(QStringLiteral("Ctrl+N"))}, [] {
+        auto* w = new BrowserWindow(false);
+        w->addTab();
+        w->show();
+    });
+    add({QKeySequence(QStringLiteral("Ctrl+Shift+N"))}, [] {
+        auto* w = new BrowserWindow(true);
+        w->addTab();
+        w->show();
+    });
+    add({QKeySequence(QStringLiteral("Ctrl+L")), QKeySequence(QStringLiteral("Alt+D")), QKeySequence(QStringLiteral("F6"))},
+        [this] {
+            BrowserTab* t = currentTab();
+            if (t && t->isNewTab() && t->newTabPage()) {
+                t->newTabPage()->focusSearch();
+            } else {
+                toolbar_->focusAddress();
+            }
+        });
+    add({QKeySequence(QStringLiteral("Ctrl+K")), QKeySequence(QStringLiteral("Ctrl+Shift+A"))}, [this] {
+        if (palette_->isVisible()) {
+            palette_->close();
+        } else {
+            palette_->open();
+        }
+    });
+    add({QKeySequence(QStringLiteral("Alt+Left"))}, [this] {
+        if (auto* t = currentTab()) {
+            t->back();
+        }
+    });
+    add({QKeySequence(QStringLiteral("Alt+Right"))}, [this] {
+        if (auto* t = currentTab()) {
+            t->forward();
+        }
+    });
+    add({QKeySequence(QStringLiteral("Ctrl+R")), QKeySequence(QStringLiteral("F5"))}, [this] {
+        if (auto* t = currentTab()) {
+            t->reload();
+        }
+    });
+    add({QKeySequence(Qt::Key_Escape)}, [this] {
+        if (palette_->isVisible()) {
+            palette_->close();
+        } else if (findBar_->isVisible()) {
+            findBar_->hide();
+            emit findBar_->closed();
+        } else if (panel_->isVisible()) {
+            panel_->closePanel();
+        } else if (webFullScreen_ || isFullScreen()) {
+            if (webFullScreen_ && currentTab() && currentTab()->page()) {
+                currentTab()->page()->triggerAction(QWebEnginePage::ExitFullScreen);
+            } else {
+                toggleFullScreen();
+            }
+        } else if (auto* t = currentTab(); t && t->isLoading()) {
+            t->stop();
+        }
+    });
+    add({QKeySequence(QStringLiteral("Ctrl+D"))}, [this] {
+        if (auto* t = currentTab(); t && !t->url().isEmpty()) {
+            BookmarkDialog::editForPage(t->title(), t->url(), this);
+        }
+    });
+    add({QKeySequence(QStringLiteral("Ctrl+H"))}, [this] { openPanel(QStringLiteral("history")); });
+    add({QKeySequence(QStringLiteral("Ctrl+J"))}, [this] { openPanel(QStringLiteral("downloads")); });
+    add({QKeySequence(QStringLiteral("Ctrl+Shift+O"))}, [this] { openPanel(QStringLiteral("bookmarks")); });
+    add({QKeySequence(QStringLiteral("Ctrl+F")), QKeySequence(QStringLiteral("F3"))}, [this] {
+        if (auto* t = currentTab(); t && t->page() && !t->isNewTab()) {
+            findBar_->open();
+            layoutOverlays();
+        }
+    });
+    add({QKeySequence(QStringLiteral("Ctrl+=")), QKeySequence(QStringLiteral("Ctrl++")), QKeySequence(QStringLiteral("Ctrl+Shift+="))},
+        [this] { zoomBy(1); });
+    add({QKeySequence(QStringLiteral("Ctrl+-"))}, [this] { zoomBy(-1); });
+    add({QKeySequence(QStringLiteral("Ctrl+0"))}, [this] { zoomBy(0); });
+    add({QKeySequence(QStringLiteral("F11"))}, [this] { toggleFullScreen(); });
+    add({QKeySequence(QStringLiteral("Ctrl+Shift+F"))}, [this] { toggleFocusMode(); });
+    add({QKeySequence(QStringLiteral("Ctrl+B"))}, [this] { sidebar_->setCollapsed(!sidebar_->isCollapsed()); });
+}
+
+void BrowserWindow::updateFrameMode()
+{
+    toolbar_->setWindowControlsVisible(compact_);
+    if (compact_) {
+        root_->layout()->setContentsMargins(1, 1, 1, 1);
+    }
+}
+
+// ------------------------------------------------------------------ varaqlar
+
+BrowserTab* BrowserWindow::addTab(const QUrl& url, bool activate, bool afterCurrent)
+{
+    auto* tab = new BrowserTab(maxfiy_, content_);
+    tab->setTabProvider([this] { return tabSuggestions(); });
+    int pos = tabs_.size();
+    if (afterCurrent && current_ >= 0 && !url.isEmpty()) {
+        pos = current_ + 1;
+        while (pos < tabs_.size() && tabs_[pos]->isPinned()) {
+            ++pos;
+        }
+    }
+    tabs_.insert(pos, tab);
+    stack_->addWidget(tab);
+    if (pos <= current_) {
+        ++current_;
+    }
+    connectTab(tab);
+    if (!url.isEmpty()) {
+        tab->load(url);
+    }
+    if (activate || current_ < 0) {
+        setCurrent(pos);
+        if (url.isEmpty()) {
+            QTimer::singleShot(0, tab, [tab] { tab->focusContent(); });
+        }
+    } else {
+        refreshTabs();
+    }
+    return tab;
+}
+
+void BrowserWindow::connectTab(BrowserTab* tab)
+{
+    connect(tab, &BrowserTab::changed, this, [this, tab] {
+        refreshTabs();
+        if (tab == currentTab()) {
+            refreshChrome();
+        }
+    });
+    connect(tab, &BrowserTab::loadProgress, this, [this, tab](int p) {
+        if (tab == currentTab()) {
+            loading_->setProgress(p, tab->isLoading());
+        }
+    });
+    connect(tab, &BrowserTab::linkHovered, this, [this, tab](const QString& u) {
+        if (tab == currentTab()) {
+            status_->showUrl(u);
+        }
+    });
+    connect(tab, &BrowserTab::message, this, &BrowserWindow::showToast);
+    connect(tab, &BrowserTab::permissionChanged, this, [this, tab] {
+        if (tab == currentTab()) {
+            onPermission();
+        }
+    });
+    connect(tab, &BrowserTab::closeRequested, this, [this, tab] { closeTab(tabs_.indexOf(tab)); });
+    connect(tab, &BrowserTab::tabSwitchRequested, this, &BrowserWindow::setCurrent);
+    connect(tab, &BrowserTab::ntpResumeDismissed, this, [] { NewTabPage::clearResumeInfo(); });
+    connect(tab, &BrowserTab::ntpResumeRequested, this, [this] {
+        const QList<WindowState> s = SessionStore::load();
+        NewTabPage::clearResumeInfo();
+        if (!s.isEmpty()) {
+            restoreSession(s.first());
+        }
+    });
+    connect(tab, &BrowserTab::newWindowRequested, this, [this, tab](QWebEngineNewWindowRequest& req) {
+        using D = QWebEngineNewWindowRequest::DestinationType;
+        const bool background = req.destination() == D::InNewBackgroundTab;
+        const bool user = req.isUserInitiated();
+        if (!user && (req.destination() == D::InNewWindow || req.destination() == D::InNewDialog)) {
+            // Foydalanuvchi bosmagan qalqib chiquvchi oyna — to'siladi.
+            const QUrl u = req.requestedUrl();
+            const QString host = tab->url().host();
+            toast_->show(tr("%1 qalqib chiquvchi oyna ochmoqchi edi — to'sildi.").arg(host.isEmpty() ? tr("Sayt") : host),
+                         u.isValid() && !u.isEmpty() ? tr("Baribir ochish") : QString(),
+                         [this, u] { addTab(u, true); }, 7000);
+            return;
+        }
+        BrowserTab* nt = addTab({}, !background, true);
+        // Yangi varaq joriy varaqdan keyin turishi kerak.
+        const int from = tabs_.indexOf(nt);
+        const int want = std::min(int(tabs_.indexOf(tab)) + 1, int(tabs_.size()) - 1);
+        if (from != want) {
+            moveTab(from, want);
+        }
+        req.openIn(nt->ensurePage());
+    });
+    connect(tab, &BrowserTab::fullScreenRequested, this, [this, tab](QWebEngineFullScreenRequest req) {
+        if (tab != currentTab()) {
+            req.reject();
+            return;
+        }
+        req.accept();
+        webFullScreen_ = req.toggleOn();
+        sidebar_->setVisible(!webFullScreen_);
+        toolbar_->setVisible(!webFullScreen_);
+        if (webFullScreen_) {
+            showFullScreen();
+            showToast(tr("To'liq ekran. Chiqish uchun Esc tugmasini bosing."));
+        } else {
+            showNormal();
+        }
+    });
+}
+
+void BrowserWindow::setCurrent(int index)
+{
+    if (index < 0 || index >= tabs_.size()) {
+        return;
+    }
+    if (webFullScreen_ && index != current_ && currentTab() && currentTab()->page()) {
+        currentTab()->page()->triggerAction(QWebEnginePage::ExitFullScreen);
+    }
+    current_ = index;
+    BrowserTab* t = tabs_[index];
+    if (t->isDormant()) {
+        t->wake();
+    }
+    stack_->setCurrentWidget(t);
+    if (findBar_->isVisible()) {
+        findBar_->hide();
+    }
+    status_->hide();
+    loading_->setProgress(t->progress(), t->isLoading());
+    refreshTabs();
+    refreshChrome();
+    onPermission();
+    sidebar_->ensureVisible(index);
+    if (!toolbar_->addressEdit()->hasFocus()) {
+        t->focusContent();
+    }
+}
+
+void BrowserWindow::closeTab(int index)
+{
+    if (index < 0 || index >= tabs_.size()) {
+        return;
+    }
+    BrowserTab* t = tabs_[index];
+    const TabState st = t->state();
+    if (!st.url.isEmpty() || !st.entries.isEmpty()) {
+        closed_.append(st);
+        if (closed_.size() > 25) {
+            closed_.removeFirst();
+        }
+    }
+    if (tabs_.size() == 1) {
+        // Oxirgi varaq yopilsa — oyna yopilmaydi, yangi bo'sh varaq ochiladi.
+        addTab({}, true, false);
+    }
+    const int idx = tabs_.indexOf(t);
+    tabs_.removeAt(idx);
+    stack_->removeWidget(t);
+    t->hide();
+    t->deleteLater();
+    if (current_ > idx || current_ >= tabs_.size()) {
+        current_ = std::max(0, current_ - 1);
+    } else if (current_ == idx) {
+        current_ = std::min(idx, int(tabs_.size()) - 1);
+    }
+    setCurrent(current_);
+}
+
+void BrowserWindow::moveTab(int from, int to)
+{
+    if (from < 0 || from >= tabs_.size() || to < 0 || to >= tabs_.size() || from == to) {
+        return;
+    }
+    BrowserTab* cur = currentTab();
+    tabs_.move(from, to);
+    current_ = tabs_.indexOf(cur);
+    refreshTabs();
+}
+
+void BrowserWindow::reopenClosedTab()
+{
+    if (closed_.isEmpty()) {
+        showToast(tr("Yaqinda yopilgan varaq yo'q"));
+        return;
+    }
+    const TabState st = closed_.takeLast();
+    BrowserTab* t = addTab({}, false, false);
+    t->restore(st, true);
+    setCurrent(tabs_.indexOf(t));
+}
+
+void BrowserWindow::restoreSession(const WindowState& st)
+{
+    if (st.tabs.isEmpty()) {
+        return;
+    }
+    // Joriy oynada faqat bitta bo'sh yangi varaq bo'lsa — uning o'rniga tiklanadi.
+    BrowserTab* blank = (tabs_.size() == 1 && tabs_[0]->isNewTab()) ? tabs_[0] : nullptr;
+    QList<BrowserTab*> created;
+    for (const TabState& ts : st.tabs) {
+        BrowserTab* t = addTab({}, false, false);
+        t->restore(ts, true);   // hammasi «uxlab» turadi
+        created.append(t);
+    }
+    const int active = std::clamp(st.current, 0, int(created.size()) - 1);
+    // Avval faol varaq uyg'otiladi (setCurrent ichida).
+    setCurrent(tabs_.indexOf(created[active]));
+    if (blank) {
+        closeTab(tabs_.indexOf(blank));
+    }
+}
+
+WindowState BrowserWindow::sessionState() const
+{
+    WindowState w;
+    for (const BrowserTab* t : tabs_) {
+        w.tabs.append(t->state());
+    }
+    w.current = std::max(0, current_);
+    w.geometry = saveGeometry();
+    return w;
+}
+
+void BrowserWindow::refreshTabs()
+{
+    QList<TabRow> rows;
+    rows.reserve(tabs_.size());
+    for (const BrowserTab* t : std::as_const(tabs_)) {
+        TabRow r;
+        r.title = t->title();
+        r.url = t->url().toDisplayString();
+        r.icon = t->icon();
+        r.loading = t->isLoading();
+        r.audible = t->isAudible();
+        r.muted = t->isMuted();
+        r.pinned = t->isPinned();
+        r.dormant = t->isDormant();
+        r.group = t->group();
+        rows.append(r);
+    }
+    sidebar_->tabs()->setRows(rows, current_);
+}
+
+void BrowserWindow::refreshChrome()
+{
+    BrowserTab* t = currentTab();
+    if (!t) {
+        return;
+    }
+    const QUrl u = t->url();
+    const QString scheme = u.scheme().toLower();
+    SiteState st = SiteState::Ichki;
+    if (t->isNewTab() || u.isEmpty()) {
+        st = SiteState::Ichki;
+    } else if (t->hasError() && scheme == QLatin1String("https")) {
+        st = SiteState::Ogohlantirish;
+    } else if (scheme == QLatin1String("https")) {
+        st = SiteState::Xavfsiz;
+    } else if (scheme == QLatin1String("file")) {
+        st = SiteState::Fayl;
+    } else {
+        st = SiteState::Oddiy;
+    }
+    toolbar_->setAddress(u, st);
+    toolbar_->setNavState(t->nav()->canBack(), t->nav()->canForward(), t->isLoading());
+    toolbar_->setStarEnabled(!u.isEmpty() && (scheme == QLatin1String("http") || scheme == QLatin1String("https")
+                                              || scheme == QLatin1String("file")));
+    toolbar_->setBookmarked(!u.isEmpty() && Storage::instance().bookmarkForUrl(u.toString()).has_value());
+    toolbar_->setZoom(t->isNewTab() ? 1.0 : t->zoom());
+    if (focus_->siteFor(u)) {
+        toolbar_->setFocusState(focus_->isEnabled(u) ? FocusState::Yoqilgan : FocusState::Ochiq);
+    } else {
+        toolbar_->setFocusState(FocusState::QoidaYoq);
+    }
+    const QString base = maxfiy_ ? tr("Robin — maxfiy oyna") : QStringLiteral("Robin");
+    setWindowTitle(t->isNewTab() ? base : QStringLiteral("%1 — %2").arg(t->title(), base));
+}
+
+// ------------------------------------------------------------------ menyular
+
+void BrowserWindow::showTabMenu(int index, const QPoint& globalPos)
+{
+    BrowserTab* t = tabAt(index);
+    if (!t) {
+        return;
+    }
+    const Palette& pal = Theme::instance().palette();
+    QMenu m(this);
+    QAction* reload = m.addAction(Icons::get(Ic::Reload, pal.matn), tr("Qayta yuklash"));
+    QAction* dup = m.addAction(Icons::get(Ic::Duplicate, pal.matn), tr("Nusxa ochish"));
+    QAction* pin = m.addAction(Icons::get(Ic::Pin, pal.matn), t->isPinned() ? tr("Mahkamlashni bekor qilish") : tr("Mahkamlash"));
+    QAction* mute = m.addAction(Icons::get(t->isMuted() ? Ic::Speaker : Ic::SpeakerMuted, pal.matn),
+                                t->isMuted() ? tr("Ovozni yoqish") : tr("Ovozni o'chirish"));
+    QAction* group = m.addAction(t->group().isEmpty() ? tr("Guruhga qo'shish…") : tr("Guruh: %1 — o'zgartirish…").arg(t->group()));
+    QAction* ungroup = nullptr;
+    if (!t->group().isEmpty()) {
+        ungroup = m.addAction(tr("Guruhdan chiqarish"));
+    }
+    m.addSeparator();
+    QAction* close = m.addAction(Icons::get(Ic::Close, pal.matn), tr("Yopish"));
+    close->setShortcut(QKeySequence(QStringLiteral("Ctrl+W")));
+    QAction* others = m.addAction(tr("Boshqa varaqlarni yopish"));
+    others->setEnabled(tabs_.size() > 1);
+    QAction* reopen = m.addAction(Icons::get(Ic::Reopen, pal.matn), tr("Yopilgan varaqni qayta ochish"));
+    reopen->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+T")));
+    reopen->setEnabled(!closed_.isEmpty());
+    reload->setEnabled(!t->isNewTab());
+    dup->setEnabled(!t->isNewTab());
+    QAction* a = m.exec(globalPos);
+    if (!a || !tabs_.contains(t)) {
+        return;
+    }
+    index = tabs_.indexOf(t);
+    if (a == reload) {
+        t->reload();
+    } else if (a == dup) {
+        BrowserTab* n = addTab({}, false, false);
+        n->restore(t->state(), false);
+        moveTab(tabs_.indexOf(n), index + 1);
+        setCurrent(index + 1);
+    } else if (a == pin) {
+        t->setPinned(!t->isPinned());
+        // Mahkamlangan varaqlar ro'yxat boshida turadi.
+        int firstUnpinned = 0;
+        for (BrowserTab* x : std::as_const(tabs_)) {
+            if (x != t && x->isPinned()) {
+                ++firstUnpinned;
+            }
+        }
+        moveTab(index, t->isPinned() ? firstUnpinned - (index < firstUnpinned ? 1 : 0) : firstUnpinned);
+    } else if (a == mute) {
+        t->setMuted(!t->isMuted());
+    } else if (a == group) {
+        bool ok = false;
+        QStringList existing;
+        for (BrowserTab* x : std::as_const(tabs_)) {
+            if (!x->group().isEmpty() && !existing.contains(x->group())) {
+                existing << x->group();
+            }
+        }
+        const QString g = QInputDialog::getItem(this, tr("Varaqlar guruhi"), tr("Guruh nomi (masalan: Dizayn)"), existing,
+                                                std::max(0, int(existing.indexOf(t->group()))), true, &ok);
+        if (ok && !g.trimmed().isEmpty()) {
+            t->setGroup(g.trimmed());
+            // Guruh varaqlari yonma-yon turadi.
+            int last = -1;
+            for (int i = 0; i < tabs_.size(); ++i) {
+                if (tabs_[i] != t && tabs_[i]->group() == t->group()) {
+                    last = i;
+                }
+            }
+            if (last >= 0) {
+                const int from = tabs_.indexOf(t);
+                moveTab(from, from < last ? last : last + 1);
+            }
+        }
+    } else if (a == ungroup) {
+        t->setGroup(QString());
+    } else if (a == close) {
+        closeTab(index);
+    } else if (a == others) {
+        for (int i = tabs_.size() - 1; i >= 0; --i) {
+            if (tabs_[i] != t && !tabs_[i]->isPinned()) {
+                closeTab(i);
+            }
+        }
+    } else if (a == reopen) {
+        reopenClosedTab();
+    }
+}
+
+void BrowserWindow::showMoreMenu()
+{
+    const Palette& pal = Theme::instance().palette();
+    BrowserTab* t = currentTab();
+    QMenu m(this);
+    m.addAction(Icons::get(Ic::Plus, pal.matn), tr("Yangi varaq"), QKeySequence(QStringLiteral("Ctrl+T")), this, [this] { addTab(); });
+    m.addAction(tr("Yangi oyna"), QKeySequence(QStringLiteral("Ctrl+N")), this, [] {
+        auto* w = new BrowserWindow(false);
+        w->addTab();
+        w->show();
+    });
+    m.addAction(Icons::get(Ic::Private, pal.maxfiy), tr("Yangi maxfiy oyna"), QKeySequence(QStringLiteral("Ctrl+Shift+N")), this, [] {
+        auto* w = new BrowserWindow(true);
+        w->addTab();
+        w->show();
+    });
+    m.addSeparator();
+    if (toolbar_->focusInMenu() && t) {
+        QAction* f = m.addAction(Icons::get(Ic::Filter, pal.matn), tr("Faqat keraklisi"), this, &BrowserWindow::toggleFocusMode);
+        f->setCheckable(true);
+        f->setChecked(focus_->siteFor(t->url()) && focus_->isEnabled(t->url()));
+    }
+    if (t) {
+        m.addAction(tr("«Faqat keraklisi» sozlamalari…"), this, [this, t] {
+            (new FocusPopup(focus_, t->url(), this))->popupUnder(toolbar_->moreButton());
+        });
+    }
+    m.addAction(Icons::get(Ic::Search, pal.matn), tr("Buyruqlar paneli"), QKeySequence(QStringLiteral("Ctrl+K")), this, [this] { palette_->open(); });
+    QAction* findA = m.addAction(tr("Sahifadan qidirish"), QKeySequence(QStringLiteral("Ctrl+F")), this, [this] {
+        findBar_->open();
+        layoutOverlays();
+    });
+    findA->setEnabled(t && !t->isNewTab() && t->page());
+
+    // Masshtab qatori
+    auto* zoomW = new QWidget(&m);
+    auto* zl = new QHBoxLayout(zoomW);
+    zl->setContentsMargins(28, 2, 8, 2);
+    auto* zlab = new QLabel(tr("Masshtab"), zoomW);
+    auto mk = [zoomW](const QString& text, const QString& tip) {
+        auto* b = new QToolButton(zoomW);
+        b->setText(text);
+        b->setToolTip(tip);
+        b->setAccessibleName(tip);
+        b->setFixedSize(32, 28);
+        return b;
+    };
+    auto* minus = mk(QStringLiteral("−"), tr("Kichiklashtirish (Ctrl+−)"));
+    auto* val = mk(QStringLiteral("%1%").arg(qRound((t ? t->zoom() : 1.0) * 100)), tr("100% ga qaytarish (Ctrl+0)"));
+    val->setFixedWidth(56);
+    auto* plus = mk(QStringLiteral("+"), tr("Kattalashtirish (Ctrl++)"));
+    auto* fs = mk(QString(), tr("To'liq ekran (F11)"));
+    fs->setIcon(Icons::get(Ic::Fullscreen, pal.matn));
+    zl->addWidget(zlab, 1);
+    zl->addWidget(minus);
+    zl->addWidget(val);
+    zl->addWidget(plus);
+    zl->addSpacing(6);
+    zl->addWidget(fs);
+    auto refreshVal = [this, val] {
+        if (auto* c = currentTab()) {
+            val->setText(QStringLiteral("%1%").arg(qRound(c->zoom() * 100)));
+        }
+    };
+    connect(minus, &QToolButton::clicked, this, [this, refreshVal] {
+        zoomBy(-1);
+        refreshVal();
+    });
+    connect(plus, &QToolButton::clicked, this, [this, refreshVal] {
+        zoomBy(1);
+        refreshVal();
+    });
+    connect(val, &QToolButton::clicked, this, [this, refreshVal] {
+        zoomBy(0);
+        refreshVal();
+    });
+    connect(fs, &QToolButton::clicked, &m, [this, &m] {
+        m.close();
+        toggleFullScreen();
+    });
+    auto* wa = new QWidgetAction(&m);
+    wa->setDefaultWidget(zoomW);
+    m.addAction(wa);
+    m.addSeparator();
+    m.addAction(Icons::get(Ic::History, pal.matn), tr("Tarix"), QKeySequence(QStringLiteral("Ctrl+H")), this,
+                [this] { openPanel(QStringLiteral("history")); });
+    m.addAction(Icons::get(Ic::Bookmark, pal.matn), tr("Xatcho'plar"), QKeySequence(QStringLiteral("Ctrl+Shift+O")), this,
+                [this] { openPanel(QStringLiteral("bookmarks")); });
+    m.addAction(Icons::get(Ic::Download, pal.matn), tr("Yuklamalar"), QKeySequence(QStringLiteral("Ctrl+J")), this,
+                [this] { openPanel(QStringLiteral("downloads")); });
+    QAction* reopen = m.addAction(Icons::get(Ic::Reopen, pal.matn), tr("Yopilgan varaqni qayta ochish"),
+                                  QKeySequence(QStringLiteral("Ctrl+Shift+T")), this, &BrowserWindow::reopenClosedTab);
+    reopen->setEnabled(!closed_.isEmpty());
+    m.addSeparator();
+    m.addAction(Icons::get(Ic::Settings, pal.matn), tr("Sozlamalar"), this, [this] { openPanel(QStringLiteral("settings")); });
+    m.addAction(Icons::get(Ic::Info, pal.matn), tr("Robin haqida"), this, [this] {
+        QMessageBox::about(this, tr("Robin haqida"),
+                           tr("<b>Robin</b> — A bosqichi (ishlab chiqish versiyasi)<br>Qt %1 · Chromium dvigateli<br><br>"
+                              "Telemetriya yo'q. Ma'lumotlaringiz faqat shu kompyuterda saqlanadi.")
+                               .arg(QString::fromLatin1(qVersion())));
+    });
+    QToolButton* b = toolbar_->moreButton();
+    m.exec(b->mapToGlobal(QPoint(b->width() - m.sizeHint().width(), b->height() + 4)));
+}
+
+void BrowserWindow::showSiteInfo()
+{
+    BrowserTab* t = currentTab();
+    if (!t) {
+        return;
+    }
+    const QUrl u = t->url();
+    QMenu m(this);
+    m.setMinimumWidth(320);
+    auto addText = [&m](const QString& text, bool bold = false) {
+        auto* l = new QLabel(text, &m);
+        l->setWordWrap(true);
+        l->setContentsMargins(14, 6, 14, 6);
+        l->setMaximumWidth(360);
+        if (bold) {
+            l->setStyleSheet(QStringLiteral("font-weight: 600; font-size: 15px;"));
+        }
+        auto* wa = new QWidgetAction(&m);
+        wa->setDefaultWidget(l);
+        m.addAction(wa);
+    };
+    if (u.isEmpty()) {
+        addText(maxfiy_ ? tr("Maxfiy oynadagi yangi varaq") : tr("Robin yangi varaq sahifasi"), true);
+    } else {
+        // Haqiqiy domen ko'rsatiladi (punycode bo'lsa ham asl ko'rinishda).
+        addText(u.host(QUrl::FullyEncoded).isEmpty() ? u.toDisplayString() : u.host(QUrl::FullyEncoded), true);
+        const QString scheme = u.scheme().toLower();
+        if (scheme == QLatin1String("https")) {
+            addText(tr("Ulanish shifrlangan (HTTPS). Bu faqat ma'lumot yo'lda o'qilmasligini bildiradi — "
+                       "sayt ishonchli ekanini kafolatlamaydi."));
+        } else if (scheme == QLatin1String("http")) {
+            addText(tr("Ulanish shifrlanmagan. Bu saytga parol yoki karta ma'lumotlarini kiritmang."));
+        } else if (scheme == QLatin1String("file")) {
+            addText(tr("Bu fayl kompyuteringizda joylashgan."));
+        }
+        if (t->zoom() != 1.0) {
+            addText(tr("Masshtab: %1%").arg(qRound(t->zoom() * 100)));
+        }
+        m.addSeparator();
+        m.addAction(tr("Manzilni nusxalash"), this, [u] { QGuiApplication::clipboard()->setText(u.toString()); });
+    }
+    QToolButton* b = toolbar_->siteButton();
+    m.exec(b->mapToGlobal(QPoint(0, b->height() + 8)));
+}
+
+void BrowserWindow::fillHistoryMenu(QMenu* menu, bool forward)
+{
+    menu->clear();
+    BrowserTab* t = currentTab();
+    if (!t) {
+        return;
+    }
+    const QVector<NavEntry> es = forward ? t->nav()->forwardEntries(12) : t->nav()->backEntries(12);
+    for (const NavEntry& e : es) {
+        const QUrl u(e.url);
+        const QString title = e.title.isEmpty() ? u.toDisplayString() : e.title;
+        // Bir xil sarlavhali yozuvlar ID bo'yicha farqlanadi (har biri o'z joyiga olib boradi).
+        QAction* a = menu->addAction(QStringLiteral("%1  —  %2").arg(title, u.host().isEmpty() ? u.scheme() : u.host()));
+        a->setToolTip(e.url);
+        const quint64 id = e.id;
+        connect(a, &QAction::triggered, this, [this, id] {
+            if (auto* c = currentTab()) {
+                c->goToEntry(id);
+            }
+        });
+    }
+    if (es.isEmpty()) {
+        menu->addAction(tr("Bo'sh"))->setEnabled(false);
+    }
+}
+
+// ------------------------------------------------------------------ boshqalar
+
+QList<Suggestion> BrowserWindow::tabSuggestions() const
+{
+    QList<Suggestion> out;
+    for (int i = 0; i < tabs_.size(); ++i) {
+        if (i == current_ || tabs_[i]->url().isEmpty()) {
+            continue;
+        }
+        Suggestion s;
+        s.kind = Suggestion::Kind::Varaq;
+        s.title = tabs_[i]->title();
+        s.url = tabs_[i]->url().toString();
+        s.tabIndex = i;
+        out.append(s);
+    }
+    return out;
+}
+
+void BrowserWindow::onSuggestion(const Suggestion& s)
+{
+    if (s.kind == Suggestion::Kind::Varaq && s.tabIndex >= 0) {
+        setCurrent(s.tabIndex);
+        return;
+    }
+    BrowserTab* t = currentTab();
+    if (!t) {
+        t = addTab();
+    }
+    t->load(QUrl(s.url));
+    t->focusContent();
+}
+
+QList<PaletteItem> BrowserWindow::paletteItems()
+{
+    QList<PaletteItem> items;
+    const Palette& pal = Theme::instance().palette();
+    for (int i = 0; i < tabs_.size(); ++i) {
+        BrowserTab* t = tabs_[i];
+        PaletteItem it;
+        it.kind = PaletteItem::Kind::Varaq;
+        it.title = t->title();
+        it.subtitle = t->url().toDisplayString();
+        it.icon = t->icon().isNull() ? Icons::get(Ic::Globe, pal.yordamchiMatn) : t->icon();
+        it.run = [this, t] {
+            const int idx = tabs_.indexOf(t);
+            if (idx >= 0) {
+                setCurrent(idx);
+            }
+        };
+        items.append(it);
+    }
+    const QIcon star = Icons::get(Ic::Star, pal.yordamchiMatn);
+    for (const Bookmark& b : Storage::instance().bookmarks()) {
+        PaletteItem it;
+        it.kind = PaletteItem::Kind::Xatchop;
+        it.title = b.title;
+        it.subtitle = b.url;
+        it.icon = star;
+        const QUrl u(b.url);
+        it.run = [this, u] {
+            // Sayt allaqachon ochiq bo'lsa — o'sha varaqqa o'tiladi.
+            for (int i = 0; i < tabs_.size(); ++i) {
+                if (tabs_[i]->url().adjusted(QUrl::StripTrailingSlash) == u.adjusted(QUrl::StripTrailingSlash)) {
+                    setCurrent(i);
+                    return;
+                }
+            }
+            BrowserTab* c = currentTab();
+            if (c && c->isNewTab()) {
+                c->load(u);
+            } else {
+                addTab(u, true);
+            }
+        };
+        items.append(it);
+    }
+    auto action = [&](Ic ic, const QString& title, const QString& keys, std::function<void()> f) {
+        PaletteItem it;
+        it.kind = PaletteItem::Kind::Amal;
+        it.title = title;
+        it.subtitle = keys;
+        it.icon = Icons::get(ic, pal.yordamchiMatn);
+        it.run = std::move(f);
+        items.append(it);
+    };
+    action(Ic::Plus, tr("Yangi varaq"), QStringLiteral("Ctrl+T"), [this] { addTab(); });
+    action(Ic::Private, tr("Yangi maxfiy oyna"), QStringLiteral("Ctrl+Shift+N"), [] {
+        auto* w = new BrowserWindow(true);
+        w->addTab();
+        w->show();
+    });
+    action(Ic::Reopen, tr("Yopilgan varaqni qayta ochish"), QStringLiteral("Ctrl+Shift+T"), [this] { reopenClosedTab(); });
+    action(Ic::Filter, tr("«Faqat keraklisi»ni almashtirish"), QStringLiteral("Ctrl+Shift+F"), [this] { toggleFocusMode(); });
+    action(Ic::History, tr("Tarix"), QStringLiteral("Ctrl+H"), [this] { openPanel(QStringLiteral("history")); });
+    action(Ic::Bookmark, tr("Xatcho'plar"), QStringLiteral("Ctrl+Shift+O"), [this] { openPanel(QStringLiteral("bookmarks")); });
+    action(Ic::Download, tr("Yuklamalar"), QStringLiteral("Ctrl+J"), [this] { openPanel(QStringLiteral("downloads")); });
+    action(Ic::Settings, tr("Sozlamalar"), QString(), [this] { openPanel(QStringLiteral("settings")); });
+    action(Ic::Star, tr("Sahifani xatcho'pga qo'shish"), QStringLiteral("Ctrl+D"), [this] {
+        if (auto* t = currentTab(); t && !t->url().isEmpty()) {
+            BookmarkDialog::editForPage(t->title(), t->url(), this);
+        }
+    });
+    action(Ic::Search, tr("Sahifadan qidirish"), QStringLiteral("Ctrl+F"), [this] {
+        if (auto* t = currentTab(); t && !t->isNewTab()) {
+            findBar_->open();
+            layoutOverlays();
+        }
+    });
+    action(Ic::Fullscreen, tr("To'liq ekran"), QStringLiteral("F11"), [this] { toggleFullScreen(); });
+    action(Ic::SidebarCollapse, tr("Yon panelni yig'ish / ochish"), QStringLiteral("Ctrl+B"),
+           [this] { sidebar_->setCollapsed(!sidebar_->isCollapsed()); });
+    action(Ic::Settings, tr("Mavzu: yorug'"), QString(), [] { Settings::instance().setTheme(QStringLiteral("light")); });
+    action(Ic::Settings, tr("Mavzu: qorong'i"), QString(), [] { Settings::instance().setTheme(QStringLiteral("dark")); });
+    action(Ic::Settings, tr("Mavzu: tizim bo'yicha"), QString(), [] { Settings::instance().setTheme(QStringLiteral("system")); });
+    return items;
+}
+
+void BrowserWindow::openPanel(const QString& key)
+{
+    palette_->hide();
+    panel_->showPage(key);
+    sidebar_->setActivePanel(panel_->current());
+    layoutOverlays();
+}
+
+void BrowserWindow::toggleFocusMode()
+{
+    BrowserTab* t = currentTab();
+    if (!t) {
+        return;
+    }
+    const QUrl u = t->url();
+    if (!focus_->siteFor(u)) {
+        (new FocusPopup(focus_, u, this))->popupUnder(toolbar_->focusInMenu() ? toolbar_->moreButton() : toolbar_->focusButton());
+        return;
+    }
+    const bool on = !focus_->isEnabled(u);
+    focus_->setEnabled(u, on);   // changed() -> barcha sahifalarga qayta yuklamasdan qo'llanadi
+    toast_->show(on ? tr("«Faqat keraklisi» yoqildi: %1").arg(focus_->ruleDomain(u))
+                    : tr("«Faqat keraklisi» o'chirildi — sahifa asl holida"),
+                 tr("Sozlash"), [this, u] {
+                     (new FocusPopup(focus_, u, this))->popupUnder(toolbar_->focusInMenu() ? toolbar_->moreButton()
+                                                                                           : toolbar_->focusButton());
+                 });
+}
+
+void BrowserWindow::showToast(const QString& text)
+{
+    toast_->show(text);
+}
+
+void BrowserWindow::find(const QString& text, bool backward, bool caseSensitive)
+{
+    BrowserTab* t = currentTab();
+    if (!t || !t->page()) {
+        return;
+    }
+    QWebEnginePage::FindFlags flags;
+    if (backward) {
+        flags |= QWebEnginePage::FindBackward;
+    }
+    if (caseSensitive) {
+        flags |= QWebEnginePage::FindCaseSensitively;
+    }
+    QPointer<FindBar> fb = findBar_;
+    t->page()->findText(text, flags, [fb](const QWebEngineFindTextResult& r) {
+        if (fb) {
+            fb->setResult(r.activeMatch(), r.numberOfMatches());
+        }
+    });
+}
+
+void BrowserWindow::zoomBy(int step)
+{
+    BrowserTab* t = currentTab();
+    if (!t || t->isNewTab()) {
+        return;
+    }
+    static const double levels[] = {0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0};
+    const double z = t->zoom();
+    double nz = Settings::instance().defaultZoom();
+    if (step > 0) {
+        nz = levels[std::size(levels) - 1];
+        for (double l : levels) {
+            if (l > z + 0.001) {
+                nz = l;
+                break;
+            }
+        }
+    } else if (step < 0) {
+        nz = levels[0];
+        for (int i = int(std::size(levels)) - 1; i >= 0; --i) {
+            if (levels[i] < z - 0.001) {
+                nz = levels[i];
+                break;
+            }
+        }
+    }
+    t->setZoom(nz);
+    refreshChrome();
+}
+
+void BrowserWindow::toggleFullScreen()
+{
+    if (isFullScreen()) {
+        sidebar_->setVisible(true);
+        toolbar_->setVisible(true);
+        showNormal();
+        if (windowState() & Qt::WindowMaximized) {
+            showMaximized();
+        }
+    } else {
+        sidebar_->setVisible(false);
+        toolbar_->setVisible(false);
+        showFullScreen();
+        showToast(tr("To'liq ekran. Chiqish uchun F11 yoki Esc."));
+    }
+}
+
+void BrowserWindow::onPermission()
+{
+    BrowserTab* t = currentTab();
+    const PermissionRequest* r = t ? t->pendingPermission() : nullptr;
+    if (!r) {
+        permission_->hide();
+        return;
+    }
+    permission_->ask(r->origin.host().isEmpty() ? r->origin.toString() : r->origin.host(), r->what);
+    layoutOverlays();
+}
+
+void BrowserWindow::layoutOverlays()
+{
+    const int w = content_->width();
+    const int h = content_->height();
+    loading_->setGeometry(0, 0, w, 3);
+    loading_->raise();
+    if (findBar_->isVisible()) {
+        findBar_->adjustSize();
+        const int fw = std::min(520, w - 24);
+        findBar_->setGeometry(w - fw - 12, 10, fw, findBar_->sizeHint().height());
+        findBar_->raise();
+    }
+    if (permission_->isVisible()) {
+        const int pw = std::min(720, w - 24);
+        permission_->setGeometry((w - pw) / 2, 10, pw, permission_->sizeHint().height());
+        permission_->raise();
+    }
+    if (panel_->isVisible()) {
+        panel_->reposition();
+        panel_->raise();
+    }
+    if (palette_->isVisible()) {
+        palette_->reposition();
+        palette_->raise();
+    }
+    if (toast_->isVisible()) {
+        toast_->reposition();
+        toast_->raise();
+    }
+    Q_UNUSED(h);
+}
+
+// ------------------------------------------------------------------ oyna hodisalari
+
+bool BrowserWindow::eventFilter(QObject* obj, QEvent* e)
+{
+    if (obj == content_ && e->type() == QEvent::Resize) {
+        layoutOverlays();
+    }
+    if (compact_ && obj == root_ && !isMaximized() && !isFullScreen()) {
+        // Ixcham rejim: oyna chetidan o'lchamni o'zgartirish.
+        if (e->type() == QEvent::MouseMove || e->type() == QEvent::MouseButtonPress) {
+            auto* me = static_cast<QMouseEvent*>(e);
+            const QPoint p = me->position().toPoint();
+            Qt::Edges edges;
+            if (p.x() <= kResizeMargin) {
+                edges |= Qt::LeftEdge;
+            }
+            if (p.x() >= root_->width() - kResizeMargin) {
+                edges |= Qt::RightEdge;
+            }
+            if (p.y() <= kResizeMargin) {
+                edges |= Qt::TopEdge;
+            }
+            if (p.y() >= root_->height() - kResizeMargin) {
+                edges |= Qt::BottomEdge;
+            }
+            if (e->type() == QEvent::MouseMove) {
+                Qt::CursorShape c = Qt::ArrowCursor;
+                if ((edges & Qt::LeftEdge && edges & Qt::TopEdge) || (edges & Qt::RightEdge && edges & Qt::BottomEdge)) {
+                    c = Qt::SizeFDiagCursor;
+                } else if ((edges & Qt::RightEdge && edges & Qt::TopEdge) || (edges & Qt::LeftEdge && edges & Qt::BottomEdge)) {
+                    c = Qt::SizeBDiagCursor;
+                } else if (edges & (Qt::LeftEdge | Qt::RightEdge)) {
+                    c = Qt::SizeHorCursor;
+                } else if (edges & (Qt::TopEdge | Qt::BottomEdge)) {
+                    c = Qt::SizeVerCursor;
+                }
+                root_->setCursor(c);
+            } else if (edges && me->button() == Qt::LeftButton && windowHandle()) {
+                windowHandle()->startSystemResize(edges);
+                return true;
+            }
+        }
+    }
+    return QMainWindow::eventFilter(obj, e);
+}
+
+void BrowserWindow::changeEvent(QEvent* e)
+{
+    if (e->type() == QEvent::WindowStateChange) {
+        toolbar_->updateMaximizeIcon(isMaximized());
+        if (compact_) {
+            root_->layout()->setContentsMargins(isMaximized() ? QMargins() : QMargins(1, 1, 1, 1));
+        }
+    }
+    QMainWindow::changeEvent(e);
+}
+
+void BrowserWindow::showEvent(QShowEvent* e)
+{
+    QMainWindow::showEvent(e);
+    applyDarkCaption();
+}
+
+void BrowserWindow::applyDarkCaption()
+{
+#ifdef Q_OS_WIN
+    // Windows 10 1809+/11: tizim sarlavhasini qorong'i rangda chizish.
+    const BOOL dark = (Theme::instance().isDark() || maxfiy_) ? TRUE : FALSE;
+    const HWND hwnd = reinterpret_cast<HWND>(winId());
+    constexpr DWORD kDarkMode = 20;          // DWMWA_USE_IMMERSIVE_DARK_MODE
+    constexpr DWORD kDarkModeOld = 19;       // eski Windows 10 qurilmalari
+    if (FAILED(DwmSetWindowAttribute(hwnd, kDarkMode, &dark, sizeof(dark)))) {
+        DwmSetWindowAttribute(hwnd, kDarkModeOld, &dark, sizeof(dark));
+    }
+#endif
+}
+
+void BrowserWindow::saveSessionIfLast()
+{
+    if (maxfiy_ || !Settings::instance().saveSession()) {
+        return;
+    }
+    // Faqat oxirgi oddiy oyna yopilganda yoziladi.
+    for (BrowserWindow* w : allWindows()) {
+        if (w != this && !w->isPrivate() && !w->closing_) {
+            return;
+        }
+    }
+    SessionStore::save({sessionState()});
+}
+
+void BrowserWindow::closeEvent(QCloseEvent* e)
+{
+    if (!maxfiy_ && downloads_->activeCount() > 0) {
+        bool lastNormal = true;
+        for (BrowserWindow* w : allWindows()) {
+            if (w != this && !w->isPrivate()) {
+                lastNormal = false;
+            }
+        }
+        if (lastNormal) {
+            const auto r = QMessageBox::question(this, tr("Yuklamalar davom etmoqda"),
+                                                 tr("%1 ta yuklama hali tugamagan. Oyna yopilsa, ular to'xtaydi. Baribir yopilsinmi?")
+                                                     .arg(downloads_->activeCount()),
+                                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+            if (r != QMessageBox::Yes) {
+                e->ignore();
+                return;
+            }
+        }
+    }
+    saveSessionIfLast();
+    closing_ = true;
+    QMainWindow::closeEvent(e);
+}
+
+} // namespace robin
