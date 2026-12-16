@@ -38,8 +38,8 @@ int xatolar = 0;
 
 #define TENG(a, b)                                                                           \
     do {                                                                                     \
-        const auto& _a = (a);                                                                \
-        const auto& _b = (b);                                                                \
+        const auto _a = (a);                                                                \
+        const auto _b = (b);                                                                \
         if (!(_a == _b)) {                                                                   \
             std::cerr << "  XATO: " << __FILE__ << ":" << __LINE__ << "  " #a " == " #b     \
                       << "  (" << _a << " != " << _b << ")\n";                              \
