@@ -2,11 +2,15 @@
 find_package(Qt6 REQUIRED COMPONENTS Test)
 set(CMAKE_AUTOMOC ON)
 
+# Sinov oynalari qaysi platformada ochiladi. offscreen — ekranda oyna ko'rinmaydi.
+# Windows'da WebEngine offscreen rejimda chizmasa: -DROBIN_GUI_TEST_PLATFORM=windows
+set(ROBIN_GUI_TEST_PLATFORM "offscreen" CACHE STRING "GUI sinovlari uchun Qt platforma plagini (offscreen yoki windows/xcb)")
+
 function(robin_gui_test name)
     add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE robin_browser Qt6::Test)
     target_compile_definitions(${name} PRIVATE ROBIN_TEST_PAGES="${CMAKE_CURRENT_SOURCE_DIR}/pages")
-    add_test(NAME ${name} COMMAND ${name} -platform offscreen)
+    add_test(NAME ${name} COMMAND ${name} -platform ${ROBIN_GUI_TEST_PLATFORM})
     set_tests_properties(${name} PROPERTIES
         LABELS "gui"
         ENVIRONMENT "QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu;ROBIN_TEST=1"

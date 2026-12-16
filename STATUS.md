@@ -1,0 +1,269 @@
+# Robin Browser — holat (A bosqichi)
+
+**Sana:** 2026-12-16 · **Versiya:** 0.1.0 (Debug) · **Bosqich:** A tayyor, sizning tekshiruvingiz kutilmoqda.
+
+**Keyingi qadam:** siz Windows’da yig‘ib tekshirasiz (pastdagi 6-bo‘lim). Tasdiqlaganingizdan keyingina B bosqichi boshlanadi. Release paket, `windeployqt`, `Robin-Windows-x64.zip` va installer ham faqat ruxsatingiz bilan tayyorlanadi.
+
+Belgilar: **O‘tdi** — ishlaydi va dalil bor. **Qisman** — ishlaydi, lekin cheklov bor. **Sinab bo‘lmadi** — kod yozilgan, lekin bu muhitda tekshirib bo‘lmaydi (Windows ro‘yxatiga qo‘shilgan). **Xato** — ishlamaydi.
+
+---
+
+## 1. Qayerda va qanday tekshirildi
+
+| | |
+|---|---|
+| Muhit | Linux konteyner: Ubuntu 24.04, GCC 13.3, CMake 3.28, Ninja 1.11, **Qt 6.4.2** (Chromium 102), xvfb |
+| Windows | Bu muhitda Windows, MSVC va Qt 6.8 yo‘q. MSVC yig‘ishi va Windows’ga xos qismlar **Sinab bo‘lmadi** |
+| Internet | Konteyner tashqi saytlarga chiqa olmaydi. Haqiqiy saytlar (YouTube, kun.uz va boshqalar) **Sinab bo‘lmadi**. Sinovlar o‘sha saytlarni taqlid qiladigan lokal sahifalarda o‘tdi |
+| Qt versiyasi | Kod Qt 6.8 uchun yozilgan. 6.5+ va 6.8+ API’lari `QT_VERSION_CHECK` bilan ajratilgan, shuning uchun 6.4 da ham yig‘iladi |
+
+Bajarilgan buyruqlar va natijalar:
+
+```
+cmake -S . -B /tmp/build-core -DROBIN_BUILD_GUI=OFF -G Ninja   # Qt qidirilmaydi
+cmake --build /tmp/build-core && ctest                           # 25/25 o'tdi
+cmake -S . -B /tmp/build-gui -DROBIN_BUILD_GUI=ON -G Ninja
+cmake --build /tmp/build-gui                                     # ogohlantirishsiz (-Wall -Wextra -Wpedantic)
+QTWEBENGINE_DISABLE_SANDBOX=1 ctest                              # 29/29 o'tdi (3 marta ketma-ket)
+tools/make_screenshots.sh /tmp/build-gui docs/screenshots        # 20 ta skrinshot
+```
+
+`QTWEBENGINE_DISABLE_SANDBOX=1` faqat konteynerda kerak (u yerda hamma narsa root nomidan ishlaydi). Dastur kodida va CMake’da sandbox o‘chirilmaydi.
+
+Yadro AddressSanitizer bilan ham tekshirilgan: bitta xato topilib tuzatildi (commit `0febc04`).
+
+---
+
+## 2. Sinovlar (CTest)
+
+| Guruh | Soni | Nima tekshiriladi |
+|---|---|---|
+| `core` | 25 | `HistoryCases.json` dagi 6 holat (har biri alohida) + 19 chegaraviy holat: bo‘sh tarix, bitta element, chap/o‘ng chegara, bitta va ikkita yozuvni kesish, takroriy URL, yangilash, redirect, xato/bekor qilish, SPA, tiklash, varaqlar mustaqilligi, iterator umri |
+| `test_urlinput` | 1 dastur | Domen → https, localhost/127.0.0.1/192.168.x/10.x/.local/`nas:5000`/`[::1]:8000` → http; `C++ ro‘yxat & iterator` UTF-8 kodlash; kirill; ichki manzillar qidiruvga ketmaydi; `javascript:` va `data:` sxemalari |
+| `test_storage_session` | 1 dastur | Vaqtinchalik profil, SQLite migratsiya versiyasi, tashriflar, SQL in’ektsiyaga chidamlilik, davr bo‘yicha tozalash, xatcho‘p papkalari, tezkor havolalar tartibi, sessiya JSON, buzilgan JSON, maxfiy oyna sessiya yozmaydi, mavzu saqlanadi |
+| `test_palette` | 1 dastur | Ctrl+K tartibi (varaqlar → xatcho‘plar → amallar), manzil va bir nechta so‘z bo‘yicha qidiruv |
+| `test_browser` | 1 dastur, 15 holat | Haqiqiy WebEngine sahifalari bilan, pastda batafsil |
+
+`test_browser` holatlari: yangi varaq tarixga kirmaydi · **A→B→C, B ga qaytish, D: A↔B↔D, «Oldinga» o‘chiq, tashriflar jurnalida C qoladi, ikkinchi varaq o‘zgarmaydi** · ro‘yxatdan yozuv tanlash · **«Faqat keraklisi» ikki marta yoqib-o‘chirish** (bloklar yashirinadi va qaytadi, element soni o‘zgarmaydi, qayta yuklanmaydi) · qoidasiz saytda sahifaga tegilmaydi · varaq amallari (yopish, qaytarish, ko‘chirish, oxirgi varaq) · xato sahifasi · mavzu almashishi · **barcha ko‘rinadigan tugmalarni bosish** (har birida nom yoki yordam matni bor) · **qisqa tugmalar veb-sahifa fokusda turganda** (Alt+←/→, Ctrl+T/W/H/L/K, Esc) · **yuklamani bekor qilish** (tarix buzilmaydi, fayl qolmaydi) · **25 varaq** · maxfiy oyna tarix yozmaydi.
+
+Barcha sinovlar vaqtinchalik profilda ishlaydi va internetga chiqmaydi: sinov ichidagi kichik HTTP server `tests/gui/pages/` sahifalarini beradi. Sinov sahifalari dasturga kirmaydi.
+
+---
+
+## 3. A bosqichi talablari
+
+### 3.1. Texnologiya va tuzilish (topshiriq 3-bo‘lim)
+
+| Talab | Holat | Dalil |
+|---|---|---|
+| C++20, Qt Widgets + WebEngine, CMake | O‘tdi | `CMakeLists.txt`, `src/CMakeLists.txt` |
+| MSVC 2022 x64 bilan yig‘ish | Sinab bo‘lmadi | `/utf-8 /W4 /permissive-` sozlangan; Windows’da `build.ps1` bilan tekshiriladi |
+| Modullar ajratilgan: HistoryModel, NavigationController, BrowserTab, BrowserWindow, ProfileManager, Storage, FocusController, Theme | O‘tdi | `src/core`, `src/browser`, `src/ui` |
+| `-DROBIN_BUILD_GUI=OFF` da Qt qidirilmaydi, yadro alohida sinaladi | O‘tdi | 25/25, Qt’siz yig‘ish |
+| AUTOMOC, resurslar, UTF-8, versiya, Windows `.rc` ikonasi | O‘tdi / ikona Sinab bo‘lmadi | `resources/robin.qrc`, `resources/robin.rc.in` |
+| Pulli API, akkaunt, AI, tashqi server yo‘q; telemetriya yo‘q | O‘tdi | Kodda tarmoqqa faqat WebEngine sahifalari chiqadi |
+
+### 3.2. Oyna va interfeys (4-bo‘lim)
+
+| Talab | Holat | Dalil |
+|---|---|---|
+| 1440×900 standart oyna | O‘tdi | `01_yangi_varaq.png` |
+| 1366×768 va 1024×640 da moslashish; torda ikkilamchi amallar menyuga o‘tadi | O‘tdi | `15_oyna_1366x768.png`, `16_oyna_1024x640.png` (filtr tugmasi faqat ikonka bo‘lib qoladi) |
+| 100/125/150/200% ekran masshtabi | Sinab bo‘lmadi | Layout va mantiqiy o‘lchovlar ishlatilgan, ikonkalar vektor (SVG). Windows ro‘yxatida |
+| Yon panel 240 px, yig‘ilganda 56 px, tooltiplar, holati saqlanadi | O‘tdi | `18_yigilgan_panel.png`, `Sidebar::kKeng/kTor`, `robin.ini` |
+| Logo, «Robin», yig‘ish tugmasi, «+ Yangi varaq», varaqlar ro‘yxati, pastda Tarix/Xatcho‘plar/Yuklamalar/Sozlamalar | O‘tdi | `01`, `02` skrinshotlar |
+| Faol varaq kobalt, favicon, nom, yopish; ovoz, yuklanish, mahkamlangan belgilari | O‘tdi | `02`, `17` skrinshotlar; ovoz belgisi audio bo‘lgan saytda chiqadi (Windows’da YouTube’da tekshiring) |
+| 25 varaqda ham pastki menyu ko‘rinadi, uzun nom qisqartiriladi, tooltip | O‘tdi | `17_25_varaq.png`, `yigirmaBeshVaraq` sinovi |
+| Birinchi ishga tushishda bitta yangi varaq | O‘tdi | `01_yangi_varaq.png` |
+| Bitta 52–60 px asboblar qatori: orqaga, oldinga, yangilash/to‘xtatish, sayt ma’lumoti, manzil, yulduz, «Faqat keraklisi», menyu | O‘tdi | `02_sayt.png` (balandlik 56 px) |
+| Windows oyna boshqaruvi, Snap, Alt+F4, chetidan tortish | Qisman / Sinab bo‘lmadi | **Qaror:** tizim ramkasi ishlatiladi (qorong‘i sarlavha DWM orqali). Shuning uchun boshqaruv tugmalari bitta to‘plam bo‘ladi va Snap, Alt+F4 o‘z-o‘zidan ishlaydi. Maketdagi kabi ixcham sarlavha `robin.ini` → `ui/compactTitleBar=true` bilan yoqiladi, lekin u ikkinchi darajali |
+| Bitta yordamchi panel, Esc bilan yopiladi, kontent ezilmaydi | O‘tdi | Panel kontent ustida ochiladi (392 px). `07`, `08`, `09` skrinshotlar, `klaviaturaVebFokusda` sinovi |
+| Ctrl+K: varaqlar → xatcho‘plar → amallar, Enter ochiq varaqqa o‘tadi, ↑↓, Esc fokusni qaytaradi | O‘tdi | `10_ctrl_k.png`, `test_palette` |
+| «Ishga qaytish» satri: «Dizayn · 4 ta varaq» + «Davom etish»; ma’lumot bo‘lmasa ko‘rinmaydi; maxfiyda yo‘q; avval faol varaq yuklanadi | O‘tdi | `01_yangi_varaq.png`, `sessiyaJson` sinovi. Nom: faol varaq guruhining nomi, bo‘lmasa domeni |
+| Yangi varaq: fon rasmi nisbat saqlanib to‘ldiradi (cover), yorug‘ mavzuda och fon | O‘tdi | `01`, `13_yorug_yangi_varaq.png` |
+| Logo + «Robin», 560–720 × 52–60 px qidiruv satri, lupa, «Qidiruv yoki manzil kiriting», Ctrl+L ishorasi; ikki satr bitta mantiq | O‘tdi | `01_yangi_varaq.png`; ikkalasi `UrlInput` dan foydalanadi |
+| Tezkor havolalar (Google, YouTube, GitHub, Wikipedia, Qo‘shish), harfli belgilar, qo‘shish/tahrirlash/tartiblash/o‘chirish | O‘tdi | `01`; `tezkorHavolalar` sinovi. Brend logotiplari ataylab ishlatilmadi (savdo belgilari) |
+| O‘ng pastda «Sozlash», soat/statistika/reklama yo‘q | O‘tdi | `01_yangi_varaq.png` |
+| Ranglar jadvali (qorong‘i va yorug‘) | O‘tdi | `src/ui/Theme.cpp` jadval bilan bir xil |
+| Matn kontrasti ≥ 4.5:1 | O‘tdi | Hisoblandi: asosiy matn 18.0 / 15.0, yordamchi 8.2–9.4 / 5.8–6.2, urg‘u 7.3 / 6.5, faol varaq matni 6.3 / 6.5. Xira rang faqat o‘chirilgan tugmalarda (WCAG bundan istisno) |
+| Segoe UI 14–16 px, 18–20 px vektor ikonkalar, kamida 32×32 bosish sohasi, emoji yo‘q | O‘tdi / shrift Sinab bo‘lmadi | Konteynerda Segoe UI yo‘q, o‘rniga boshqa shrift chizildi. Windows’da ko‘ring |
+| accessibleName va yordam matni har bir ikonka tugmasida | O‘tdi | `barchaTugmalarniBosish` har tugmani tekshiradi |
+| Hover/bosilgan/fokus/faol/o‘chirilgan/yuklanish/xato holatlari | O‘tdi | `Theme.cpp` QSS, `19_xato_sahifasi.png` |
+| 120–180 ms o‘tishlar va «harakatni kamaytirish» | O‘tdi | Panel yig‘ilishi 160 ms; Sozlamalar → Ko‘rinish → «Harakatni kamaytirish» |
+| Robin qanoti rangidagi ingichka yuklanish chizig‘i | O‘tdi | Asboblar qatori ostida |
+| Tab / Shift+Tab fokus tartibi | Qisman | Qt standart tartibi; Windows’da klaviatura bilan bir aylanib chiqing |
+
+### 3.3. Tarix modeli (5-bo‘lim)
+
+| Talab | Holat | Dalil |
+|---|---|---|
+| `std::list<Entry> sahifalar` + `iterator joriy`, bo‘shda `joriy == end()` | O‘tdi | `src/core/HistoryModel.h` |
+| `ochish`: `erase(next(joriy), end())`, `push_back`, `prev(end())` | O‘tdi | `HistoryModel.cpp`, izohlar bilan |
+| `orqaga/oldinga` chegarada false; `hozir/tarix/canBack/canForward` | O‘tdi | `tarix_chap_chegara`, `tarix_ong_chegara` |
+| Nusxalash taqiqlangan, ko‘chirish xavfsiz, indeks uchun ro‘yxat aylanmaydi | O‘tdi | `tarix_iterator_umri` |
+| Yangi varaq tarixga kirmaydi | O‘tdi | `yangiVaraqYozuvQoshmaydi` |
+| Barcha kirish yo‘llari bitta kontroller orqali; tasdiqlangan navigatsiya bir marta yoziladi; redirect = bitta yozuv | O‘tdi | `NavigationController`, `tarix_redirect_bitta_yozuv`, `abcOrqagaD` |
+| Xato, bekor qilish, iframe, yuklama tarixni buzmaydi; SPA | O‘tdi | `tarix_xato_va_bekor`, `tarix_spa_tarixi`, `yuklamaBekorQilinadi` |
+| POST o‘zboshimchalik bilan qayta yuborilmaydi | O‘tdi | Qayta yuborish so‘ralsa «Forma qayta yuborilmaydi» xabari chiqadi |
+| Uch xil tarix: varaq Back/Forward, SQLite tashriflar jurnali, kontent xotirasi | Qisman | Birinchi ikkitasi tayyor va ajratilgan. Kontent xotirasi — B bosqichidagi «Brauzer xotirasi» moduli |
+| Orqaga/Oldinga ustida o‘ng tugma — yaqin sahifalar ro‘yxati, ID bo‘yicha o‘tish | O‘tdi | `royxatdanTanlash` sinovi |
+| HistoryCases.json oltita holat | O‘tdi | `tarix_json_1` … `tarix_json_6` |
+
+### 3.4. Kundalik brauzer (6-bo‘lim)
+
+| Talab | Holat | Dalil |
+|---|---|---|
+| Haqiqiy HTTP/HTTPS saytlar, havolalar, yangilash, to‘xtatish, scroll | Qisman | Lokal sahifalarda O‘tdi. Ochiq internet saytlari — Sinab bo‘lmadi (Windows ro‘yxati) |
+| Sahifadan qidirish, zoom | O‘tdi | Ctrl+F, Ctrl+±/0 |
+| Internet/DNS/sertifikat xatosida tushunarli sahifa va «Qayta urinish» | O‘tdi | `19_xato_sahifasi.png`, `xatoSahifasi` sinovi |
+| «Sayt xavfsiz» degan kafolat berilmaydi | O‘tdi | Sayt ma’lumoti faqat «aloqa shifrlangan / shifrlanmagan» deydi |
+| UTF-8 qidiruv, domen → https, localhost/port → http, ichki manzillar qidiruvga ketmaydi | O‘tdi | `test_urlinput` |
+| Takliflar faqat mahalliy (varaqlar, tarix, xatcho‘plar), har harf tashqariga yuborilmaydi | O‘tdi | `src/ui/Suggestions.cpp` — tarmoqqa so‘rov yo‘q |
+| Varaq: yaratish, tanlash, yopish, ko‘chirish, mahkamlash, dublikat, ovozsiz, boshqalarini yopish, qaytarish, oxirgi varaq → bo‘sh varaq | O‘tdi | Varaq menyusi; `varaqAmallari` sinovi |
+| O‘rta tugma / Ctrl+Click — yangi varaq; popup boshqaruvi | O‘tdi | Foydalanuvchi bosmagan popup bloklanadi, «Baribir ochish» taklifi chiqadi |
+| Xatcho‘p: qo‘shish, papka, tahrirlash, o‘chirish, qidirish | O‘tdi | `08_xatchoplar.png`, `xatchoplar` sinovi |
+| Tarix: sana va matn bo‘yicha qidirish, bittasini yoki davrni tozalash | O‘tdi | `07_tarix_paneli.png`, `davrBoyichaTozalash` |
+| Varaq guruhlari | Qisman | Nom berish va guruh varaqlarini yonma-yon qo‘yish bor. Guruhni yig‘ish va rangli chiziq — yo‘q |
+| Oxirgi sessiyani tiklash, fon varaqlari talab bo‘yicha yuklanadi | O‘tdi | `sessiyaJson`; fon varaqlari bosilganda yuklanadi |
+| Yuklamalar: joy, progress, bekor qilish, xato, tugash, papkani ochish; pauza faqat dvigatel ruxsat bersa; avtomatik ishga tushirilmaydi | O‘tdi | `yuklamaBekorQilinadi`; yuklamalar ro‘yxati faqat xotirada |
+| PDF ichki ko‘ruvchi | Sinab bo‘lmadi | `PdfViewerEnabled` yoqilgan; Windows ro‘yxatida |
+| Sozlamalar: qidiruv tizimi, boshlanish, mavzu, zoom, til, ruxsatlar, yuklash papkasi, ma’lumotlarni tozalash | O‘tdi | `09_sozlamalar.png`, `sozlamalarSaqlanadi` |
+| O‘zbekcha asosiy til; ru/en «tarjima tayyor emas» deb ko‘rsatiladi | O‘tdi | `translations/` fayllari tayyor, lekin bo‘sh |
+| Qisqa tugmalar (Ctrl+T/W/Shift+T, Ctrl+Tab, Ctrl+N/Shift+N, Ctrl+L, Alt+←/→, Ctrl+R, Esc, Ctrl+D/H/J/F, Ctrl+±/0, F11) veb fokusda ham | O‘tdi | `klaviaturaVebFokusda` sinovi |
+
+### 3.5. «Faqat keraklisi» (7-bo‘lim)
+
+| Talab | Holat | Dalil |
+|---|---|---|
+| Bir bosishda yashirish, yana bosishda qaytarish, sahifa siljimaydi va qayta yuklanmaydi | O‘tdi | `03` → `04` → `06` skrinshotlar, `faqatKeraklisiIkkiMarta` |
+| YouTube: tavsiyalar, Shorts, izohlar alohida; video, tugmalar va subtitr saqlanadi | Qisman | Lokal YouTube nusxasida O‘tdi. Haqiqiy youtube.com — Sinab bo‘lmadi. **Avtomatik ijro** sozlamasi o‘chiq holda «keyingi bosqichda» deb ko‘rsatiladi |
+| Qo‘llab-quvvatlanadigan saytlar | O‘tdi | YouTube, X (x.com, twitter.com), Reddit — `resources/focus/rules.json` |
+| Domen bo‘yicha yoqish/o‘chirish, «Asliga qaytarish», umumiy standart sozlamalarda | O‘tdi | `05_faqat_keraklisi_sozlash.png` |
+| Qoida yo‘q bo‘lsa «Bu sahifa uchun qoida yo‘q», sahifaga tegilmaydi | O‘tdi | `qoidasizSaytdaSahifaOzgarmaydi` |
+| Soxta statistika yo‘q | O‘tdi | Hech qanday hisoblagich ko‘rsatilmaydi |
+| Izolyatsiyalangan skript muhiti, faqat CSS bilan yashirish, element o‘chirilmaydi, o‘chganda hammasi tozalanadi | O‘tdi | `ApplicationWorld`, `display:none` qoidalari; element soni sinovda tekshiriladi |
+| `:has()` tanlovchilari | Qisman | Qt 6.4 (Chromium 102) `:has()` ni tushunmaydi: YouTube chap menyusidagi «Shorts» bandi konteynerda yashirinmaydi. Qt 6.8 da (Chromium 122) ishlashi kerak. Har tanlovchi alohida qoida, shuning uchun qolganlari buzilmaydi |
+| Maxfiy oynada filtr holati faqat xotirada | O‘tdi | Diskka yozilmaydi |
+
+### 3.6. Maxfiylik va ishonchlilik (8-bo‘lim)
+
+| Talab | Holat | Dalil |
+|---|---|---|
+| Doimiy nomli profil + alohida off-the-record maxfiy profil | O‘tdi | `ProfileManager` |
+| Maxfiy oyna aniq ajralib turadi, tashrif/sessiya/yopilgan varaq yozilmaydi; fayllar diskda qolishi va IP yashirilmasligi tushuntiriladi | O‘tdi | `20_maxfiy_oyna.png`, `maxfiyOynaTarixYozmaydi`, `maxfiyOynaSessiyagaYozilmaydi` |
+| Sertifikat xatolari avtomatik qabul qilinmaydi | O‘tdi | Xato hech qachon qabul qilinmaydi — xato sahifasi chiqadi |
+| Sandbox va jarayon izolyatsiyasi o‘chirilmaydi | O‘tdi | Kodda sandbox flag yo‘q |
+| Kamera, mikrofon, joylashuv, bildirishnoma, ekran ulashish — sayt nomi bilan so‘rov, noaniqda rad | O‘tdi / Sinab bo‘lmadi | Qt 6.8 `permissionRequested` bilan; Qt 6.4 da so‘rov avtomatik rad etiladi. Windows’da tekshiring |
+| Xavfli sxemalar tekshiriladi, manzil satrida haqiqiy domen | O‘tdi | `sxemalar` sinovi |
+| SQLite: foydalanuvchi papkasida, parametrli so‘rovlar, versiyali migratsiyalar | O‘tdi | `sqlInyeksiyaXavfsiz`, `profilVaqtinchalik` |
+| Parol va tokenlar ochiq faylga yozilmaydi; telemetriya, sinxronlash yo‘q | O‘tdi | — |
+
+### 3.7. Qabul mezonlari (11-bo‘lim)
+
+| Talab | Holat |
+|---|---|
+| HistoryCases.json 6 holat + chegaraviy sinovlar | O‘tdi |
+| Integratsiya: A→B→C, B, D; ikkinchi varaq; «Faqat keraklisi» ikki marta | O‘tdi |
+| Vaqtinchalik profil: xatcho‘p va mavzu saqlanishi, maxfiy sessiya yozilmasligi, yuklamani bekor qilish, klaviatura, xato oynasi, 25 varaq | O‘tdi |
+| Tarmoq talab qiladigan sinovlar oflayn CTest’dan ajratilgan | O‘tdi (barcha sinovlar oflayn) |
+| Ochiq HTTPS saytlarida tekshirish | Sinab bo‘lmadi |
+| Barcha ko‘rinadigan tugmalar bosildi, bo‘sh menyu yo‘q | O‘tdi |
+| Haqiqiy skrinshotlar va maket bilan solishtirish | O‘tdi | 
+
+---
+
+## 4. Skrinshotlar va maket bilan solishtirish
+
+Hammasi `docs/screenshots/` da, ishlayotgan dasturdan olingan (xvfb, 1440×900). Maket rasmi dasturda ishlatilmaydi.
+
+| Fayl | Nima |
+|---|---|
+| `01_yangi_varaq.png` | Yangi varaq, qorong‘i mavzu |
+| `02_sayt.png` | Oddiy sayt (lokal nusxa) |
+| `03`/`04`/`06` | «Faqat keraklisi» oldin / keyin / qaytarilgandan keyin |
+| `05_faqat_keraklisi_sozlash.png` | Sayt bo‘yicha sozlash oynasi |
+| `07`, `08`, `09` | Tarix, xatcho‘plar, sozlamalar paneli |
+| `10_ctrl_k.png`, `11_menyu.png` | Buyruqlar paneli, qo‘shimcha menyu |
+| `12`, `13`, `14` | Yorug‘ mavzu: sayt, yangi varaq, tarix |
+| `15`, `16` | 1366×768 va 1024×640 |
+| `17_25_varaq.png`, `18_yigilgan_panel.png` | 25 varaq, yig‘ilgan yon panel |
+| `19_xato_sahifasi.png`, `20_maxfiy_oyna.png` | Xato sahifasi, maxfiy oyna |
+
+Maket (`materials/design/Robin_UI.png`) bilan solishtirib tuzatilganlar: yon panel tugmalari balandligi va uslubi, logo va «Robin» yozuvi o‘lchami (maketdagidek yonma-yon, katta), «Ishga qaytish» satri joyi, «Faqat keraklisi» tugmasining urg‘u chegarasi, yorug‘ mavzuga o‘tganda butun oynaning qayta chizilishi.
+
+Maketdan ongli farqlar:
+
+- **Oyna boshqaruvi** — tizim ramkasi (yuqoriga qarang). Maketdagi o‘z tugmalari ixcham sarlavha rejimida bor.
+- **Yangi varaqda manzil satri** «Yangi varaq» va globus o‘rniga qidiruv ishorasini ko‘rsatadi: foydalanuvchi qayerga yozishni darhol ko‘radi.
+- **Tezkor havolalar** — brend logotiplari o‘rniga harfli belgilar.
+- **Maketdagi ochiq saytlar** (kun.uz, GitHub va h.k.) — faqat misol, dastur bitta yangi varaq bilan ochiladi.
+
+---
+
+## 5. Men tanlagan standartlar (siz uxlayotganingizda)
+
+Siz «so‘ramasdan tayyorlab qo‘y» deganingiz uchun quyidagilarni o‘zim tanladim. Har birini keyin osongina o‘zgartirish mumkin.
+
+| Mavzu | Tanlov |
+|---|---|
+| Oyna ramkasi | Tizim ramkasi + qorong‘i sarlavha (Snap va Alt+F4 kafolatli). Ixcham sarlavha — `ui/compactTitleBar` |
+| Yon panellar | Kontent ustida, 392 px, bir vaqtda bittasi |
+| Mavzu | «Tizim» (Windows sozlamasiga ergashadi) |
+| Qidiruv tizimi | Google (sozlamalarda almashtiriladi) |
+| Boshlanish | Yangi varaq; sessiyani tiklash satri yangi varaqda taklif qilinadi |
+| «Faqat keraklisi» tugmasi | Qoidasi bor saytda — bir bosishda yoqadi/o‘chiradi. Qoidasiz saytda — sozlash oynasi. O‘ng tugma yoki xabardagi «Sozlash» — har doim sozlash oynasi |
+| YouTube avtomatik ijro | O‘chiq va «keyingi bosqichda» deb belgilangan (ishonchli qoida hali yo‘q) |
+| Xato sahifasi | Chromium’ning ichki xato sahifasi o‘rniga Robin’ning o‘z oynasi |
+| Tashrif yozish | Har bir tarix yozuvi uchun bir marta; maxfiy oynada hech qachon |
+| Popup | Foydalanuvchi bosmagan popup bloklanadi, «Baribir ochish» taklif qilinadi |
+| Yuklamalar ro‘yxati | Faqat xotirada (fayllar o‘zi diskda qoladi) |
+| Sessiya | Faqat oxirgi oddiy oyna yopilganda saqlanadi |
+| Qo‘shimcha tugmalar | Ctrl+1…9, Ctrl+Shift+A, Ctrl+Shift+F, Ctrl+B, Ctrl+Shift+O, Alt+D, F6, F3, F5 |
+| Esc tartibi | Buyruqlar paneli → qidiruv → yon panel → to‘liq ekran → yuklashni to‘xtatish |
+| Yopishda | Faol yuklama bo‘lsa ogohlantiradi |
+
+---
+
+## 6. Windows’da tekshirish ro‘yxati
+
+Bu bandlarni konteynerda tekshirib bo‘lmadi. Iltimos, `README_UZ.md` bo‘yicha yig‘ib, ko‘rib chiqing:
+
+1. `.\build.ps1` xatosiz yig‘iladimi (MSVC 2022, Qt 6.8). Ogohlantirishlar bo‘lsa, ro‘yxatini yuboring.
+2. `.\test.ps1` — 29/29. GUI sinovlari offscreen’da o‘tmasa: `.\build.ps1 -GuiTestPlatform windows`, keyin `.\test.ps1 -Label gui`.
+3. Haqiqiy saytlar: google.com, kun.uz, github.com, wikipedia.org — ochilishi, havolalar, orqaga/oldinga.
+4. **YouTube**: «Faqat keraklisi» bosilganda tavsiyalar, Shorts javoni va chap menyudagi Shorts yashirinsinmi; video, tugmalar, subtitr qolsinmi; qayta bosganda hammasi qaytsinmi. Ovoz belgisi varaqda chiqsinmi.
+5. Oyna: Win+← / Win+→ (Snap), Alt+F4, chetidan tortish, sarlavhani ikki marta bosish, sarlavha qorong‘i bo‘lishi.
+6. Ekran masshtabi: Sozlamalar → Displey → 125%, 150%, 200% — matn kesilmasin, ikonkalar xira bo‘lmasin.
+7. Segoe UI shrifti va o‘, g‘ harflari to‘g‘ri chizilishi.
+8. PDF fayl ochilishi (ichki ko‘ruvchi) va yuklab olish.
+9. Yuklama: biror fayl yuklab olish, bekor qilish, «Papkada ko‘rsatish».
+10. Sertifikat xatosi: `https://expired.badssl.com` — xato sahifasi chiqib, sahifa ochilmasligi kerak.
+11. Ruxsatlar: `https://permission.site` da kamera/joylashuv so‘rovi sayt nomi bilan chiqishi, «Rad etish» ishlashi.
+12. Maxfiy oyna: tarixga hech narsa yozilmasligi, yopilgandan keyin sessiyada yo‘qligi.
+13. Tab / Shift+Tab bilan butun oynani aylanib chiqish.
+
+---
+
+## 7. Qolgan ishlar va cheklovlar
+
+**A bosqichida qilinmaganlar:**
+
+- HTTP autentifikatsiya oynasi (login/parol so‘raydigan eski uslubdagi saytlar) — hozir sahifa ochilmaydi.
+- Varaq guruhlari asosiy darajada: guruhni yig‘ish va rangli belgi yo‘q.
+- YouTube avtomatik ijroni o‘chirish — ishonchli usul haqiqiy saytda sinovdan keyin qo‘shiladi.
+- Ruscha va inglizcha tarjimalar — fayllar tayyor, matnlar tarjima qilinmagan.
+- Uch xil tarixning uchinchisi (kontent xotirasi) — B bosqichida.
+
+**Ruxsatingizni kutayotganlar:** Release yig‘ish, `package.ps1` (`windeployqt` bilan paket), `Robin-Windows-x64.zip`, installer, B va C bosqichlari.
+
+---
+
+## 8. Git tarixi
+
+| Commit | Mazmuni |
+|---|---|
+| `dd5d1e6` | Tarix yadrosi: HistoryModel, HistorySync va 25 ta CTest sinovi |
+| `0febc04` | Test makrosidagi xato (ASan topdi) tuzatildi |
+| `80634be` | Qt interfeysi, WebEngine varaqlari, «Faqat keraklisi», panellar, GUI sinovlari |
+| `d606c7b` | Klaviatura, yuklama, 25 varaq sinovlari; Windows ikona yo‘li |
+| keyingisi | README_UZ.md, STATUS.md, build.ps1, test.ps1 |
