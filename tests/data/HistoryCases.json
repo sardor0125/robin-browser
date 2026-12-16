@@ -1,0 +1,159 @@
+{
+  "schema": 1,
+  "index_base": 0,
+  "cases": [
+    {
+      "id": 1,
+      "commands": [
+        "tarix",
+        "hozir",
+        "orqaga",
+        "oldinga"
+      ],
+      "expected": {
+        "entries": [],
+        "currentIndex": null,
+        "currentUrl": null,
+        "canBack": false,
+        "canForward": false,
+        "moves": [
+          false,
+          false
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "commands": [
+        "ochish google.com",
+        "orqaga",
+        "oldinga",
+        "tarix"
+      ],
+      "expected": {
+        "entries": [
+          "google.com"
+        ],
+        "currentIndex": 0,
+        "currentUrl": "google.com",
+        "canBack": false,
+        "canForward": false,
+        "moves": [
+          false,
+          false
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "commands": [
+        "ochish a",
+        "ochish b",
+        "ochish c",
+        "orqaga",
+        "orqaga",
+        "orqaga",
+        "hozir"
+      ],
+      "expected": {
+        "entries": [
+          "a",
+          "b",
+          "c"
+        ],
+        "currentIndex": 0,
+        "currentUrl": "a",
+        "canBack": false,
+        "canForward": true,
+        "moves": [
+          true,
+          true,
+          false
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "commands": [
+        "ochish a",
+        "ochish b",
+        "ochish c",
+        "orqaga",
+        "orqaga",
+        "oldinga",
+        "oldinga",
+        "hozir"
+      ],
+      "expected": {
+        "entries": [
+          "a",
+          "b",
+          "c"
+        ],
+        "currentIndex": 2,
+        "currentUrl": "c",
+        "canBack": true,
+        "canForward": false,
+        "moves": [
+          true,
+          true,
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "commands": [
+        "ochish google.com",
+        "ochish uz.wikipedia.org",
+        "ochish github.com",
+        "orqaga",
+        "ochish youtube.com",
+        "tarix",
+        "oldinga"
+      ],
+      "expected": {
+        "entries": [
+          "google.com",
+          "uz.wikipedia.org",
+          "youtube.com"
+        ],
+        "currentIndex": 2,
+        "currentUrl": "youtube.com",
+        "canBack": true,
+        "canForward": false,
+        "moves": [
+          true,
+          false
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "commands": [
+        "ochish a",
+        "ochish b",
+        "ochish c",
+        "orqaga",
+        "orqaga",
+        "ochish d",
+        "tarix"
+      ],
+      "expected": {
+        "entries": [
+          "a",
+          "d"
+        ],
+        "currentIndex": 1,
+        "currentUrl": "d",
+        "canBack": true,
+        "canForward": false,
+        "moves": [
+          true,
+          true
+        ]
+      }
+    }
+  ]
+}

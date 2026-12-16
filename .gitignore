@@ -1,0 +1,13 @@
+# Yig'ish papkalari
+build/
+build-*/
+out/
+cmake-build-*/
+CMakeLists.txt.user*
+.qtc_clangd/
+.vs/
+*.user
+# Paketlar (faqat ruxsat bilan yaratiladi)
+dist/
+Robin-Windows-x64.zip
+Robin-Source.zip

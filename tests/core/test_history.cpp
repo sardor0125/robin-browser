@@ -1,0 +1,559 @@
+// Tarix yadrosi sinovlari (Qt talab qilinmaydi).
+//
+// Ishlatish:
+//   robin_core_tests case <id> <HistoryCases.json yo'li>   — JSON dagi bitta holat
+//   robin_core_tests <sinov_nomi>                          — qo'shimcha sinov
+//   robin_core_tests list                                  — sinovlar ro'yxati
+#include "HistoryModel.h"
+#include "HistorySync.h"
+#include "MiniJson.h"
+
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using robin::Entry;
+using robin::EngineSnapshot;
+using robin::HistoryModel;
+using robin::HistorySync;
+using robin::NavHint;
+using robin::SyncNatija;
+
+namespace {
+
+int xatolar = 0;
+
+#define TEKSHIR(shart)                                                                       \
+    do {                                                                                     \
+        if (!(shart)) {                                                                      \
+            std::cerr << "  XATO: " << __FILE__ << ":" << __LINE__ << "  " #shart << "\n";   \
+            ++xatolar;                                                                       \
+        }                                                                                    \
+    } while (0)
+
+#define TENG(a, b)                                                                           \
+    do {                                                                                     \
+        const auto& _a = (a);                                                                \
+        const auto& _b = (b);                                                                \
+        if (!(_a == _b)) {                                                                   \
+            std::cerr << "  XATO: " << __FILE__ << ":" << __LINE__ << "  " #a " == " #b     \
+                      << "  (" << _a << " != " << _b << ")\n";                              \
+            ++xatolar;                                                                       \
+        }                                                                                    \
+    } while (0)
+
+std::vector<std::string> urllar(const HistoryModel& m)
+{
+    std::vector<std::string> r;
+    for (const auto& e : m.tarix()) {
+        r.push_back(e.url);
+    }
+    return r;
+}
+
+std::string qator(const std::vector<std::string>& v)
+{
+    std::string r = "[";
+    for (std::size_t i = 0; i < v.size(); ++i) {
+        r += (i ? "," : "") + v[i];
+    }
+    return r + "]";
+}
+
+void urllarTeng(const HistoryModel& m, const std::vector<std::string>& kutilgan, int satr)
+{
+    const auto haqiqiy = urllar(m);
+    if (haqiqiy != kutilgan) {
+        std::cerr << "  XATO: satr " << satr << " tarix " << qator(haqiqiy) << " != " << qator(kutilgan) << "\n";
+        ++xatolar;
+    }
+}
+#define TARIX(m, ...) urllarTeng((m), std::vector<std::string>{__VA_ARGS__}, __LINE__)
+
+// ---------------------------------------------------------------- JSON holatlari
+
+int jsonHolat(int id, const std::string& yol)
+{
+    std::ifstream f(yol, std::ios::binary);
+    if (!f) {
+        std::cerr << "Fayl ochilmadi: " << yol << "\n";
+        return 2;
+    }
+    std::stringstream ss;
+    ss << f.rdbuf();
+    const auto ildiz = minijson::parse(ss.str());
+    TENG(ildiz["index_base"].son, 0.0);
+
+    for (const auto& holat : ildiz["cases"].massiv) {
+        if (static_cast<int>(holat["id"].son) != id) {
+            continue;
+        }
+        HistoryModel m;   // har holat bo'sh modeldan boshlanadi
+        std::vector<bool> harakatlar;
+        for (const auto& b : holat["commands"].massiv) {
+            const std::string& buyruq = b.matn;
+            if (buyruq.rfind("ochish ", 0) == 0) {
+                m.ochish(buyruq.substr(7));   // xom manzil o'zgartirilmaydi
+            } else if (buyruq == "orqaga") {
+                harakatlar.push_back(m.orqaga());
+            } else if (buyruq == "oldinga") {
+                harakatlar.push_back(m.oldinga());
+            } else if (buyruq == "hozir") {
+                (void)m.hozir();
+            } else if (buyruq == "tarix") {
+                (void)m.tarix();
+            } else {
+                std::cerr << "Noma'lum buyruq: " << buyruq << "\n";
+                return 2;
+            }
+        }
+        const auto& k = holat["expected"];
+        std::vector<std::string> kutilganYozuv;
+        for (const auto& e : k["entries"].massiv) {
+            kutilganYozuv.push_back(e.matn);
+        }
+        urllarTeng(m, kutilganYozuv, __LINE__);
+
+        if (k["currentIndex"].isNull()) {
+            TEKSHIR(!m.joriyIndeks().has_value());
+        } else {
+            TEKSHIR(m.joriyIndeks().has_value());
+            if (m.joriyIndeks()) {
+                TENG(*m.joriyIndeks(), static_cast<std::size_t>(k["currentIndex"].son));
+            }
+        }
+        if (k["currentUrl"].isNull()) {
+            TEKSHIR(m.hozir() == nullptr);
+        } else {
+            TEKSHIR(m.hozir() != nullptr);
+            if (m.hozir()) {
+                TENG(m.hozir()->url, k["currentUrl"].matn);
+            }
+        }
+        TENG(m.canBack(), k["canBack"].b);
+        TENG(m.canForward(), k["canForward"].b);
+
+        std::vector<bool> kutilganHarakat;
+        for (const auto& h : k["moves"].massiv) {
+            kutilganHarakat.push_back(h.b);
+        }
+        TENG(harakatlar.size(), kutilganHarakat.size());
+        for (std::size_t i = 0; i < std::min(harakatlar.size(), kutilganHarakat.size()); ++i) {
+            TENG(harakatlar[i], kutilganHarakat[i]);
+        }
+        return xatolar == 0 ? 0 : 1;
+    }
+    std::cerr << "Holat topilmadi: " << id << "\n";
+    return 2;
+}
+
+// ---------------------------------------------------------------- Qo'shimcha sinovlar
+
+void bosh_tarix()
+{
+    HistoryModel m;
+    TEKSHIR(m.bosh());
+    TEKSHIR(m.hozir() == nullptr);
+    TEKSHIR(!m.joriyIndeks());
+    TEKSHIR(!m.orqaga());
+    TEKSHIR(!m.oldinga());
+    TEKSHIR(!m.canBack());
+    TEKSHIR(!m.canForward());
+    TEKSHIR(m.tarix().empty());
+    TEKSHIR(!m.joriyniAlmashtirish("x"));
+    TEKSHIR(!m.otish(1));
+    TEKSHIR(!m.siljish(1));
+    TEKSHIR(m.siljish(0));
+    TEKSHIR(m.oldingilar(5).empty());
+    TEKSHIR(m.keyingilar(5).empty());
+}
+
+void bitta_element()
+{
+    HistoryModel m;
+    m.ochish("a");
+    TENG(m.hajm(), std::size_t{1});
+    TENG(*m.joriyIndeks(), std::size_t{0});
+    TEKSHIR(!m.orqaga());
+    TEKSHIR(!m.oldinga());
+    TENG(m.hozir()->url, std::string("a"));
+}
+
+void chap_chegara()
+{
+    HistoryModel m;
+    m.ochish("a");
+    m.ochish("b");
+    TEKSHIR(m.orqaga());
+    TEKSHIR(!m.orqaga());
+    TEKSHIR(!m.orqaga());
+    TENG(m.hozir()->url, std::string("a"));
+    TENG(*m.joriyIndeks(), std::size_t{0});
+    TEKSHIR(m.canForward());
+}
+
+void ong_chegara()
+{
+    HistoryModel m;
+    m.ochish("a");
+    m.ochish("b");
+    TEKSHIR(!m.oldinga());
+    TEKSHIR(m.orqaga());
+    TEKSHIR(m.oldinga());
+    TEKSHIR(!m.oldinga());
+    TENG(m.hozir()->url, std::string("b"));
+    TENG(*m.joriyIndeks(), std::size_t{1});
+}
+
+void bitta_kesish()
+{
+    HistoryModel m;
+    m.ochish("a");
+    m.ochish("b");
+    m.orqaga();
+    m.ochish("c");
+    TARIX(m, "a", "c");
+    TEKSHIR(!m.canForward());
+}
+
+void ikkita_kesish()
+{
+    HistoryModel m;
+    for (auto u : {"a", "b", "c"}) {
+        m.ochish(u);
+    }
+    m.orqaga();
+    m.orqaga();
+    m.ochish("d");
+    TARIX(m, "a", "d");
+    TENG(*m.joriyIndeks(), std::size_t{1});
+}
+
+void takroriy_url()
+{
+    HistoryModel m;
+    const auto id1 = m.ochish("a");
+    m.ochish("b");
+    const auto id3 = m.ochish("a");
+    TEKSHIR(id1 != id3);
+    TARIX(m, "a", "b", "a");
+    // ID bo'yicha aynan birinchi «a» ga o'tamiz, URL bir xil bo'lsa ham.
+    TEKSHIR(m.otish(id1));
+    TENG(*m.joriyIndeks(), std::size_t{0});
+    TENG(m.hozir()->id, id1);
+    TEKSHIR(m.otish(id3));
+    TENG(*m.joriyIndeks(), std::size_t{2});
+    TEKSHIR(!m.otish(999));
+    TENG(*m.joriyIndeks(), std::size_t{2});
+}
+
+void yangilash_qoshmaydi()
+{
+    HistoryModel m;
+    HistorySync s(m);
+    s.qabul({1, 0, "a"}, nullptr);
+    // Qayta yuklash: dvigatel holati o'zgarmaydi -> model ham o'zgarmaydi.
+    s.ishora(NavHint::QaytaYuklash);
+    TENG(static_cast<int>(s.qabul({1, 0, "a"}, nullptr)), static_cast<int>(SyncNatija::OzgarishYoq));
+    TENG(m.hajm(), std::size_t{1});
+}
+
+void redirect_bitta_yozuv()
+{
+    HistoryModel m;
+    HistorySync s(m);
+    s.qabul({1, 0, "http://a/"}, nullptr);
+    // http://b -> 301 -> https://b/final: dvigatel bitta yozuv qayd etadi.
+    s.qabul({2, 1, "https://b/final"}, nullptr);
+    TARIX(m, "http://a/", "https://b/final");
+    // JS redirect / replaceState: o'rin o'zgarmaydi, URL o'zgaradi.
+    TENG(static_cast<int>(s.qabul({2, 1, "https://b/final2"}, nullptr)),
+         static_cast<int>(SyncNatija::Almashtirildi));
+    TARIX(m, "http://a/", "https://b/final2");
+}
+
+void xato_va_bekor()
+{
+    HistoryModel m;
+    HistorySync s(m);
+    s.qabul({1, 0, "a"}, nullptr);
+    s.qabul({2, 1, "b"}, nullptr);
+    s.qabul({3, 2, "c"}, nullptr);
+    // Orqaga bosildi, lekin yuklash to'xtatildi (Esc) — dvigatel joyida qoldi.
+    s.kutish(1);
+    s.bekorQilish();
+    s.qabul({3, 2, "c"}, nullptr);
+    TARIX(m, "a", "b", "c");
+    TENG(*m.joriyIndeks(), std::size_t{2});
+    // Yangi manzil xato bilan tugadi va dvigatel yozuv qo'shmadi.
+    s.ishora(NavHint::Yangi);
+    s.qabul({3, 2, "c"}, nullptr);
+    TENG(m.hajm(), std::size_t{3});
+    // Oldinga yo'l ham buzilmaydi: orqaga qaytib, xatoli yuklashdan keyin.
+    s.qabul({3, 1, "b"}, nullptr);
+    s.qabul({3, 1, "b"}, nullptr);   // iframe yuklandi — asosiy freym o'zgarmadi
+    TEKSHIR(m.canForward());
+    TARIX(m, "a", "b", "c");
+}
+
+void yangi_vs_oldinga()
+{
+    // [a,b,c] da b turibmiz. Dvigatel: soni 3, o'rin 2.
+    {
+        HistoryModel m;
+        HistorySync s(m);
+        s.qabul({1, 0, "a"}, nullptr);
+        s.qabul({2, 1, "b"}, nullptr);
+        s.qabul({3, 2, "c"}, nullptr);
+        s.qabul({3, 1, "b"}, nullptr);
+        // URL c ga teng — bu «oldinga».
+        TENG(static_cast<int>(s.qabul({3, 2, "c"}, nullptr)), static_cast<int>(SyncNatija::Siljidi));
+        TARIX(m, "a", "b", "c");
+    }
+    {
+        HistoryModel m;
+        HistorySync s(m);
+        s.qabul({1, 0, "a"}, nullptr);
+        s.qabul({2, 1, "b"}, nullptr);
+        s.qabul({3, 2, "c"}, nullptr);
+        s.qabul({3, 1, "b"}, nullptr);
+        // URL d — bu yangi sahifa, c o'chadi.
+        TENG(static_cast<int>(s.qabul({3, 2, "d"}, nullptr)), static_cast<int>(SyncNatija::YangiYozuv));
+        TARIX(m, "a", "b", "d");
+        TEKSHIR(!m.canForward());
+    }
+    {
+        // Dvigatel «yangi navigatsiya» degan bo'lsa, URL bir xil bo'lsa ham yangi yozuv.
+        HistoryModel m;
+        HistorySync s(m);
+        s.qabul({1, 0, "a"}, nullptr);
+        s.qabul({2, 1, "b"}, nullptr);
+        s.qabul({2, 0, "a"}, nullptr);
+        const auto eskiId = m.keyingilar(1).front().id;
+        s.ishora(NavHint::Yangi);
+        s.qabul({2, 1, "b"}, nullptr);
+        TEKSHIR(m.hozir()->id != eskiId);
+    }
+}
+
+void kutilgan_otish()
+{
+    HistoryModel m;
+    HistorySync s(m);
+    for (int i = 0; i < 5; ++i) {
+        s.qabul({i + 1, i, std::string(1, static_cast<char>('a' + i))}, nullptr);
+    }
+    // Foydalanuvchi «Orqaga» ro'yxatidan 3 qadam orqadagini tanladi.
+    s.kutish(1);
+    TEKSHIR(s.kutilayotgan().has_value());
+    s.qabul({5, 1, "b"}, nullptr);
+    TENG(*m.joriyIndeks(), std::size_t{1});
+    TEKSHIR(!s.kutilayotgan().has_value());
+    TEKSHIR(m.canForward());
+}
+
+void spa_tarixi()
+{
+    // Bir hujjat ichidagi navigatsiya (#bo'lim, history.pushState) dvigatelda
+    // alohida yozuv bo'ladi — demak modelda ham alohida yozuv: Orqaga uni qaytaradi.
+    HistoryModel m;
+    HistorySync s(m);
+    s.qabul({1, 0, "https://yt/"}, nullptr);
+    s.qabul({2, 1, "https://yt/watch?v=1"}, nullptr);   // pushState
+    s.qabul({3, 2, "https://yt/watch?v=2"}, nullptr);   // pushState
+    s.qabul({3, 2, "https://yt/watch?v=2&t=5"}, nullptr);   // replaceState
+    TARIX(m, "https://yt/", "https://yt/watch?v=1", "https://yt/watch?v=2&t=5");
+    s.qabul({3, 1, "https://yt/watch?v=1"}, nullptr);   // sahifa history.back() chaqirdi
+    TEKSHIR(m.canForward());
+    TENG(*m.joriyIndeks(), std::size_t{1});
+}
+
+void qayta_tiklash()
+{
+    HistoryModel m;
+    HistorySync s(m);
+    s.qabul({1, 0, "a"}, nullptr);
+    s.qabul({2, 1, "b"}, nullptr);
+    // Kutilmagan sakrash: dvigatelda 4 ta yozuv paydo bo'ldi.
+    auto natija = s.qabul({4, 3, "z"}, [] { return std::vector<std::string>{"a", "b", "y", "z"}; });
+    TENG(static_cast<int>(natija), static_cast<int>(SyncNatija::QaytaTiklandi));
+    TARIX(m, "a", "b", "y", "z");
+    TENG(*m.joriyIndeks(), std::size_t{3});
+}
+
+void takroriy_signal()
+{
+    // urlChanged, titleChanged, loadFinished — bitta navigatsiya uchun 3 signal.
+    // Har birida surat olinadi, lekin yozuv faqat bir marta qo'shiladi.
+    HistoryModel m;
+    HistorySync s(m);
+    for (int i = 0; i < 3; ++i) {
+        s.qabul({1, 0, "a"}, nullptr);
+    }
+    for (int i = 0; i < 3; ++i) {
+        s.qabul({2, 1, "b"}, nullptr);
+    }
+    TARIX(m, "a", "b");
+}
+
+void varaqlar_mustaqil()
+{
+    HistoryModel birinchi;
+    HistoryModel ikkinchi;
+    birinchi.ochish("a");
+    birinchi.ochish("b");
+    ikkinchi.ochish("x");
+    birinchi.orqaga();
+    birinchi.ochish("c");
+    TARIX(birinchi, "a", "c");
+    TARIX(ikkinchi, "x");
+    TEKSHIR(!ikkinchi.canBack());
+}
+
+void iterator_umri()
+{
+    HistoryModel m;
+    m.ochish("a");
+    const Entry* a = m.hozir();
+    m.ochish("b");
+    m.ochish("c");
+    m.orqaga();
+    m.orqaga();
+    // «a» yozuvining manzili o'zgarmagan: list tugunlari qo'shish/o'chirishda joyida qoladi.
+    TEKSHIR(m.hozir() == a);
+    m.ochish("d");   // b va c o'chdi, a qoldi
+    m.orqaga();
+    TEKSHIR(m.hozir() == a);
+
+    // Ko'chirish: iterator yangi egasining ro'yxatini ko'rsatadi.
+    HistoryModel yangi(std::move(m));
+    TEKSHIR(yangi.hozir() == a);
+    TEKSHIR(yangi.oldinga());
+    TENG(yangi.hozir()->url, std::string("d"));
+    TEKSHIR(m.bosh());
+    TEKSHIR(!m.orqaga());
+    TEKSHIR(!m.oldinga());
+    m.ochish("q");   // eski obyekt qayta ishlatilishi mumkin
+    TARIX(m, "q");
+
+    // Bo'sh modelni ko'chirish: joriy yangi egasining end() iga teng bo'lishi kerak.
+    HistoryModel bosh1;
+    HistoryModel bosh2(std::move(bosh1));
+    TEKSHIR(!bosh2.oldinga());
+    bosh2.ochish("z");
+    TARIX(bosh2, "z");
+
+    // Ko'chirib tayinlash.
+    HistoryModel t;
+    t.ochish("t1");
+    t = std::move(yangi);
+    TARIX(t, "a", "d");
+    TEKSHIR(t.orqaga());
+    TENG(t.hozir()->url, std::string("a"));
+}
+
+void siljish_va_qoshnilar()
+{
+    HistoryModel m;
+    for (auto u : {"a", "b", "c", "d", "e"}) {
+        m.ochish(u);
+    }
+    TEKSHIR(!m.siljish(-5));
+    TENG(*m.joriyIndeks(), std::size_t{4});
+    TEKSHIR(m.siljish(-3));
+    TENG(m.hozir()->url, std::string("b"));
+    auto old = m.oldingilar(10);
+    TENG(old.size(), std::size_t{1});
+    TENG(old.front().url, std::string("a"));
+    auto kel = m.keyingilar(2);
+    TENG(kel.size(), std::size_t{2});
+    TENG(kel[0].url, std::string("c"));
+    TENG(kel[1].url, std::string("d"));
+    TEKSHIR(!m.siljish(4));
+    TEKSHIR(m.siljish(3));
+    TENG(m.hozir()->url, std::string("e"));
+}
+
+void sarlavha_va_tiklash()
+{
+    HistoryModel m;
+    m.ochish("a", "A sahifa");
+    m.sarlavhaQoy("Yangi sarlavha");
+    TENG(m.hozir()->title, std::string("Yangi sarlavha"));
+    m.tiklash({{0, "x", "X"}, {0, "y", "Y"}, {0, "z", "Z"}}, 1);
+    TARIX(m, "x", "y", "z");
+    TENG(*m.joriyIndeks(), std::size_t{1});
+    TEKSHIR(m.canBack());
+    TEKSHIR(m.canForward());
+    m.tiklash({{0, "x", "X"}}, 99);   // chegaradan tashqari o'rin -> oxirgisi
+    TENG(*m.joriyIndeks(), std::size_t{0});
+    m.tiklash({}, 0);
+    TEKSHIR(m.bosh());
+}
+
+const std::map<std::string, std::function<void()>>& sinovlar()
+{
+    static const std::map<std::string, std::function<void()>> s = {
+        {"bosh_tarix", bosh_tarix},
+        {"bitta_element", bitta_element},
+        {"chap_chegara", chap_chegara},
+        {"ong_chegara", ong_chegara},
+        {"bitta_kesish", bitta_kesish},
+        {"ikkita_kesish", ikkita_kesish},
+        {"takroriy_url", takroriy_url},
+        {"yangilash_qoshmaydi", yangilash_qoshmaydi},
+        {"redirect_bitta_yozuv", redirect_bitta_yozuv},
+        {"xato_va_bekor", xato_va_bekor},
+        {"yangi_vs_oldinga", yangi_vs_oldinga},
+        {"kutilgan_otish", kutilgan_otish},
+        {"spa_tarixi", spa_tarixi},
+        {"qayta_tiklash", qayta_tiklash},
+        {"takroriy_signal", takroriy_signal},
+        {"varaqlar_mustaqil", varaqlar_mustaqil},
+        {"iterator_umri", iterator_umri},
+        {"siljish_va_qoshnilar", siljish_va_qoshnilar},
+        {"sarlavha_va_tiklash", sarlavha_va_tiklash},
+    };
+    return s;
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    if (argc >= 2 && std::string(argv[1]) == "list") {
+        for (const auto& [nom, _] : sinovlar()) {
+            std::cout << nom << "\n";
+        }
+        return 0;
+    }
+    if (argc >= 4 && std::string(argv[1]) == "case") {
+        const int natija = jsonHolat(std::stoi(argv[2]), argv[3]);
+        std::cout << "JSON holat " << argv[2] << ": " << (natija == 0 ? "O'TDI" : "XATO") << "\n";
+        return natija;
+    }
+    std::vector<std::string> tanlangan;
+    if (argc >= 2) {
+        tanlangan.push_back(argv[1]);
+    } else {
+        for (const auto& [nom, _] : sinovlar()) {
+            tanlangan.push_back(nom);
+        }
+    }
+    for (const auto& nom : tanlangan) {
+        auto it = sinovlar().find(nom);
+        if (it == sinovlar().end()) {
+            std::cerr << "Noma'lum sinov: " << nom << "\n";
+            return 2;
+        }
+        const int oldin = xatolar;
+        it->second();
+        std::cout << nom << ": " << (xatolar == oldin ? "O'TDI" : "XATO") << "\n";
+    }
+    return xatolar == 0 ? 0 : 1;
+}
