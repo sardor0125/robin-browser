@@ -266,4 +266,4 @@ Bu bandlarni konteynerda tekshirib bo‘lmadi. Iltimos, `README_UZ.md` bo‘yich
 | `0febc04` | Test makrosidagi xato (ASan topdi) tuzatildi |
 | `80634be` | Qt interfeysi, WebEngine varaqlari, «Faqat keraklisi», panellar, GUI sinovlari |
 | `d606c7b` | Klaviatura, yuklama, 25 varaq sinovlari; Windows ikona yo‘li |
-| keyingisi | README_UZ.md, STATUS.md, build.ps1, test.ps1 |
+| `c73d93b` | README_UZ.md, STATUS.md, build.ps1, test.ps1 |
