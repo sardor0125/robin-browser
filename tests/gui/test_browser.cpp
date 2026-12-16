@@ -10,6 +10,9 @@
 #include "Storage.h"
 #include "TestSupport.h"
 #include "CommandPalette.h"
+#include "DownloadManager.h"
+#include "Panels.h"
+#include "ProfileManager.h"
 #include "Sidebar.h"
 #include "Theme.h"
 #include "Toolbar.h"
@@ -18,7 +21,10 @@
 #include <QApplication>
 #include <QTimer>
 #include <QDir>
+#include <QLineEdit>
+#include <QTemporaryDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTest>
@@ -58,6 +64,16 @@ private:
         if (path.isEmpty() || path == QLatin1String("/")) {
             path = url.host().endsWith(QLatin1String("youtube.com")) ? QStringLiteral("/youtube.html")
                                                                      : QStringLiteral("/article.html");
+        }
+        if (path == QLatin1String("/sekin.bin")) {
+            // Sekin yuklama: sarlavha va birinchi bo'lak yuboriladi, qolgani hech qachon kelmaydi.
+            // Ulanish ochiq qoladi — yuklamani bekor qilish sinovi uchun.
+            s->write("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
+                     "Content-Disposition: attachment; filename=\"sekin.bin\"\r\n"
+                     "Content-Length: 50000000\r\n\r\n");
+            s->write(QByteArray(64 * 1024, 'r'));
+            buf_.remove(s);
+            return;
         }
         QByteArray body;
         QByteArray status = "200 OK";
@@ -352,6 +368,105 @@ private slots:
         yopuvchi.stop();
         QVERIFY(bosildi >= 10);
         QVERIFY(w.tabCount() >= 1);
+    }
+
+    // Talab: qisqa tugmalar veb-sahifa fokusda turganda ham ishlaydi.
+    void klaviaturaVebFokusda()
+    {
+        BrowserWindow w(false);
+        w.show();
+        w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        BrowserTab* t = w.addTab(page(QStringLiteral("nav_a.html")));
+        QVERIFY(loaded(t, QStringLiteral("Sahifa A")));
+        t->load(page(QStringLiteral("nav_b.html")));
+        QVERIFY(loaded(t, QStringLiteral("Sahifa B")));
+
+        auto veb = [&]() -> QWidget* {
+            BrowserTab* c = w.currentTab();
+            QWidget* v = c->view();
+            v->setFocus();
+            QWidget* f = v->focusProxy() ? v->focusProxy() : v;
+            f->setFocus();
+            return f;
+        };
+        QWidget* f = veb();
+        QVERIFY(test::waitFor([&] { return f->hasFocus(); }, 3000));
+
+        QTest::keyClick(f, Qt::Key_Left, Qt::AltModifier);           // Alt+Left — orqaga
+        QVERIFY(loaded(t, QStringLiteral("Sahifa A")));
+        QTest::keyClick(veb(), Qt::Key_Right, Qt::AltModifier);      // Alt+Right — oldinga
+        QVERIFY(loaded(t, QStringLiteral("Sahifa B")));
+        QCOMPARE(t->nav()->entries().size(), 2);                     // orqaga/oldinga yozuv qo'shmaydi
+
+        QTest::keyClick(veb(), Qt::Key_T, Qt::ControlModifier);      // Ctrl+T — yangi varaq
+        QCOMPARE(w.tabCount(), 2);
+        QTest::keyClick(QApplication::focusWidget() ? QApplication::focusWidget() : &w, Qt::Key_W,
+                        Qt::ControlModifier);                         // Ctrl+W — yopish
+        QCOMPARE(w.tabCount(), 1);
+        QCOMPARE(w.currentTab(), t);
+
+        QTest::keyClick(veb(), Qt::Key_H, Qt::ControlModifier);      // Ctrl+H — tarix paneli
+        QCOMPARE(w.sidePanel()->current(), QStringLiteral("history"));
+        QVERIFY(w.sidePanel()->isVisible());
+        QTest::keyClick(QApplication::focusWidget() ? QApplication::focusWidget() : &w, Qt::Key_Escape);
+        QVERIFY(test::waitFor([&] { return !w.sidePanel()->isVisible(); }, 3000));
+
+        QTest::keyClick(veb(), Qt::Key_L, Qt::ControlModifier);      // Ctrl+L — manzil satri
+        QVERIFY(test::waitFor([&] { return w.toolbar()->addressEdit()->hasFocus(); }, 3000));
+
+        QTest::keyClick(veb(), Qt::Key_K, Qt::ControlModifier);      // Ctrl+K — buyruqlar paneli
+        QVERIFY(test::waitFor([&] { return w.palette()->isVisible(); }, 3000));
+        QTest::keyClick(QApplication::focusWidget() ? QApplication::focusWidget() : &w, Qt::Key_Escape);
+        QVERIFY(test::waitFor([&] { return !w.palette()->isVisible(); }, 3000));
+    }
+
+    // Talab: yuklamani bekor qilish; yuklama varaq tarixini buzmaydi.
+    void yuklamaBekorQilinadi()
+    {
+        QTemporaryDir papka;
+        QVERIFY(papka.isValid());
+        Settings::instance().setDownloadDir(papka.path());
+        DownloadManager* dm = ProfileManager::instance().downloads(false);
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("nav_a.html")));
+        QVERIFY(loaded(t, QStringLiteral("Sahifa A")));
+        const int oldin = dm->items().size();
+        t->load(page(QStringLiteral("sekin.bin")));
+        QVERIFY(test::waitFor([&] { return dm->activeCount() > 0; }));
+        QCOMPARE(dm->items().size(), oldin + 1);
+        const DownloadItem item = dm->items().first();
+        QCOMPARE(item.fileName, QStringLiteral("sekin.bin"));
+        QCOMPARE(QDir::cleanPath(item.directory), QDir::cleanPath(papka.path()));
+        dm->cancel(item.id);
+        QVERIFY(test::waitFor([&] { return dm->activeCount() == 0; }));
+        QCOMPARE(dm->items().first().state, DownloadItem::State::BekorQilindi);
+        // Yuklama yangi tarix yozuvi emas: varaq hali ham A da, oldinga yo'l yo'q.
+        QCOMPARE(t->nav()->entries().size(), 1);
+        QCOMPARE(t->view()->page()->title(), QStringLiteral("Sahifa A"));
+        QVERIFY(!QFileInfo::exists(QDir(papka.path()).filePath(QStringLiteral("sekin.bin"))));
+    }
+
+    // Talab: 25 varaq — ro'yxat hammasini ko'rsatadi, almashish va yopish ishlaydi.
+    void yigirmaBeshVaraq()
+    {
+        BrowserWindow w(false);
+        w.resize(1440, 900);
+        w.show();
+        for (int i = 0; i < 25; ++i) {
+            w.addTab(page(QStringLiteral("article.html"), QStringLiteral("sayt%1.test").arg(i)), false, false);
+        }
+        QCOMPARE(w.tabCount(), 25);
+        QCOMPARE(w.sidebar()->tabs()->rowCount(), 25);
+        w.setCurrent(24);
+        QCOMPARE(w.currentTab(), w.tabAt(24));
+        QVERIFY(test::waitFor([&] { return !w.currentTab()->isLoading(); }));
+        for (int i = 24; i >= 0; --i) {
+            w.closeTab(i);
+        }
+        QCOMPARE(w.tabCount(), 1);
+        QVERIFY(w.tabAt(0)->isNewTab());
     }
 
     void maxfiyOynaTarixYozmaydi()

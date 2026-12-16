@@ -44,8 +44,8 @@
 #include <QWindow>
 
 #ifdef Q_OS_WIN
-#include <dwmapi.h>
 #include <windows.h>
+#include <dwmapi.h>
 #endif
 
 namespace robin {

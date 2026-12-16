@@ -1,5 +1,5 @@
 // Windows: EXE ikonasi va versiya ma'lumoti
-IDI_ICON1 ICON "../assets/Robin.ico"
+IDI_ICON1 ICON "@ROBIN_ICON_PATH@"
 
 1 VERSIONINFO
 FILEVERSION 0,1,0,0

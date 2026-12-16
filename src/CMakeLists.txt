@@ -54,7 +54,10 @@ endif()
 # Dastur
 add_executable(Robin app/main.cpp)
 if(WIN32)
-    target_sources(Robin PRIVATE ${CMAKE_SOURCE_DIR}/resources/robin.rc)
+    # Ikona yo'li to'liq yo'l bilan yoziladi — rc.exe nisbiy yo'llarni ishonchsiz topadi.
+    set(ROBIN_ICON_PATH "${CMAKE_SOURCE_DIR}/assets/Robin.ico")
+    configure_file(${CMAKE_SOURCE_DIR}/resources/robin.rc.in ${CMAKE_CURRENT_BINARY_DIR}/robin.rc @ONLY)
+    target_sources(Robin PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/robin.rc)
     set_target_properties(Robin PROPERTIES WIN32_EXECUTABLE ON)
 endif()
 target_link_libraries(Robin PRIVATE robin_browser)
