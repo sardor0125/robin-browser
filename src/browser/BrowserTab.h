@@ -26,6 +26,7 @@ class QStackedLayout;
 class QWebEngineFullScreenRequest;
 class QWebEngineNewWindowRequest;
 class QWebEngineLoadingInfo;
+class QAuthenticator;
 
 namespace robin {
 
@@ -91,6 +92,7 @@ public:
     void load(const QUrl& url);
     void navigateInput(const QString& text);
     void reload();
+    bool isErrorShown() const { return errorShown_; }
     void stop();
     void back();
     void forward();
@@ -152,6 +154,7 @@ signals:
 private:
     void createView();
     void setupPage(WebPage* p);
+    void askAuth(const QUrl& url, QAuthenticator* auth, const QString& proxyHost);
     void showNewTab();
     void showWeb();
     void showError(const QString& title, const QString& text, const QUrl& url);
@@ -188,7 +191,10 @@ private:
 
     qint64 lastVisitId_ = 0;
     quint64 lastVisitEntry_ = 0;
-    QSet<quint64> postEntries_;   // forma natijasi bo'lgan yozuvlar
+    QSet<quint64> postEntries_;
+    QString authKey_;             // oxirgi login so'ragan sayt + izoh
+    int authAttempts_ = 0;
+    static constexpr int kMaxAuthAttempts = 3;   // forma natijasi bo'lgan yozuvlar
     std::deque<PermissionRequest> permissions_;
     std::function<QList<Suggestion>()> tabProvider_;
 };

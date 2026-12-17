@@ -357,13 +357,28 @@ Bu bandlarni konteynerda tekshirib bo‘lmadi. Iltimos, `README_UZ.md` bo‘yich
 
 **A bosqichida qilinmaganlar:**
 
-- HTTP autentifikatsiya oynasi (login/parol so‘raydigan eski uslubdagi saytlar) — hozir sahifa ochilmaydi.
+- ~~HTTP autentifikatsiya oynasi~~ — tahlil J04 bo‘yicha qo‘shildi (pastdagi 7a-bo‘lim).
 - Varaq guruhlari asosiy darajada: guruhni yig‘ish va rangli belgi yo‘q.
 - YouTube avtomatik ijroni o‘chirish — ishonchli usul haqiqiy saytda sinovdan keyin qo‘shiladi.
 - Ruscha va inglizcha tarjimalar — fayllar tayyor, matnlar tarjima qilinmagan.
 - Uch xil tarixning uchinchisi (kontent xotirasi) — B bosqichida.
 
 **Ruxsatingizni kutayotganlar:** installer, B va C bosqichlari. (Windows paketi 1a-bo‘limda — tayyor.)
+
+### 7a. Qo‘llanadigan sahifa turlari (tahlil J04)
+
+| Tur | Holati |
+|---|---|
+| `https://`, `http://` saytlar | Ochiladi. `http` sahifada manzil qatori «xavfsiz emas» deydi. |
+| Login/parol so‘raydigan saytlar va proksilar (HTTP Basic/Digest/NTLM) | «Saytga kirish» oynasi chiqadi: sayt nomi, sayt izohi, `http` bo‘lsa ochiq yuborilishi haqida ogohlantirish. Robin login va parolni saqlamaydi. Noto‘g‘ri parolda qayta so‘raydi, 3 marta mos kelmasa to‘xtaydi. Bekor qilinsa, sayt o‘z javobini ko‘rsatadi va «Kirish bekor qilindi» xabari chiqadi. |
+| Mahalliy fayl (`file://`), PDF | Ichki ko‘ruvchida ochiladi. Fayl yo‘q bo‘lsa — xato sahifasi, «Orqaga» ishlaydi. |
+| Forma natijasi (POST) | Yangilash va xato sahifasidagi «Qayta urinish» formani ikkinchi marta yubormaydi (avtomatik sinov `j04_formaIkkiMartaYuborilmaydi`). |
+| `chrome://gpu`, `chrome://version` va boshqa tashxis sahifalari | Ochiladi. |
+| `about:`, `data:`, `blob:`, `view-source:` | Ochiladi (saytdan asosiy oynaga `data:` o‘tishni Chromium o‘zi to‘sadi). |
+| `javascript:`, `ftp:`, `mailto:` va boshqa sxemalar | Ochilmaydi, «“…:” turidagi manzillarni Robin ochmaydi» xabari chiqadi. |
+| Mijoz sertifikati so‘raydigan saytlar (smart-karta, korporativ) | Qo‘llanmaydi: sayt sertifikatsiz davom etadi yoki rad etadi. |
+
+Haqiqiy kompyuterda tekshirilishi kerak: ulanish uzilganda xato sahifasi va «Qayta urinish», PDF, sichqonchaning o‘ng tugmasi menyusi (Windows paketida).
 
 ---
 

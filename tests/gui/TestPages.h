@@ -42,6 +42,11 @@ public:
     // Shu yo'lga HTTP holati (masalan "429 Too Many Requests") qaytariladi; bo'sh — oddiy.
     void setStatus(const QString& path, const QByteArray& status) { status_.insert(path, status); }
     int hits(const QString& path) const { return hits_.value(path); }
+    // Shu yo'l HTTP Basic login/parol so'raydi ("login:parol"); noto'g'ri bo'lsa 401.
+    void setAuth(const QString& path, const QByteArray& realm, const QByteArray& userPass)
+    {
+        auth_.insert(path, {realm, userPass});
+    }
 
 private:
     void handle(QTcpSocket* s)
@@ -72,8 +77,24 @@ private:
         }
         QByteArray body;
         QByteArray status = "200 OK";
+        QByteArray extraHead;
         hits_[path] += 1;
-        if (!status_.value(path).isEmpty()) {
+        bool authFailed = false;
+        if (auth_.contains(path)) {
+            QByteArray given;
+            for (const QByteArray& h : b.left(end).split('\n')) {
+                const QByteArray t = h.trimmed();
+                if (t.toLower().startsWith("authorization: basic ")) {
+                    given = QByteArray::fromBase64(t.mid(21).trimmed());
+                }
+            }
+            authFailed = given != auth_.value(path).second;
+        }
+        if (authFailed) {
+            status = "401 Unauthorized";
+            extraHead = "WWW-Authenticate: Basic realm=\"" + auth_.value(path).first + "\"\r\n";
+            body = "<!doctype html><meta charset=utf-8><title>Ruxsat yo'q</title>login kerak";
+        } else if (!status_.value(path).isEmpty()) {
             status = status_.value(path);
             body = "<!doctype html><title>Cheklov</title>keyinroq";
         } else if (method == "POST") {
@@ -95,7 +116,7 @@ private:
         } else if (path.endsWith(QLatin1String(".pdf"))) {
             type = "application/pdf";
         }
-        s->write("HTTP/1.1 " + status + "\r\nContent-Type: " + type + "\r\nContent-Length: "
+        s->write("HTTP/1.1 " + status + "\r\n" + extraHead + "Content-Type: " + type + "\r\nContent-Length: "
                  + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
         s->disconnectFromHost();
         buf_.remove(s);
@@ -106,6 +127,7 @@ private:
     QHash<QString, QByteArray> extra_;
     QHash<QString, QByteArray> status_;
     QHash<QString, int> hits_;
+    QHash<QString, QPair<QByteArray, QByteArray>> auth_;
 };
 
 PageServer* g_server = nullptr;

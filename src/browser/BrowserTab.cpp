@@ -1,5 +1,7 @@
 #include "BrowserTab.h"
 
+#include "AuthDialog.h"
+
 #include "ErrorView.h"
 #include "FocusController.h"
 #include "Graphics.h"
@@ -12,6 +14,8 @@
 #include "WebView.h"
 
 #include <algorithm>
+
+#include <QAuthenticator>
 
 #include <QDataStream>
 #include <QDir>
@@ -236,6 +240,12 @@ void BrowserTab::setupPage(WebPage* p)
         }
         emit changed();
     });
+    // J04: HTTP autentifikatsiya (login/parol so'raydigan saytlar va proksilar).
+    connect(p, &QWebEnginePage::authenticationRequired, this, [this](const QUrl& url, QAuthenticator* auth) {
+        askAuth(url, auth, QString());
+    });
+    connect(p, &QWebEnginePage::proxyAuthenticationRequired, this,
+            [this](const QUrl& url, QAuthenticator* auth, const QString& proxyHost) { askAuth(url, auth, proxyHost); });
     connect(p, &QWebEnginePage::urlChanged, this, [this](const QUrl& u) {
         // Boshqa saytga o'tilsa, oldingi sahifaning qo'ng'irog'i tugagan bo'ladi.
         if (capturing_ && view_ && QUrl(u).adjusted(QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment)
@@ -443,6 +453,7 @@ void BrowserTab::onLoading(const QWebEngineLoadingInfo& info)
     case QWebEngineLoadingInfo::LoadSucceededStatus: {
         loading_ = false;
         pendingUrl_.clear();
+        authKey_.clear();   // keyingi login so'rovi yangi urinish hisoblanadi
         showWeb();
         if (view_) {
             view_->page()->setZoomFactor(zoom_);
@@ -584,6 +595,36 @@ void BrowserTab::navigateInput(const QString& text)
         return;
     }
     load(r.url);
+}
+
+void BrowserTab::askAuth(const QUrl& url, QAuthenticator* auth, const QString& proxyHost)
+{
+    const QString key = (proxyHost.isEmpty() ? url.host() : proxyHost) + QLatin1Char('\n') + auth->realm();
+    authAttempts_ = key == authKey_ ? authAttempts_ + 1 : 1;
+    authKey_ = key;
+    if (authAttempts_ > kMaxAuthAttempts) {
+        *auth = QAuthenticator();
+        authKey_.clear();
+        emit message(tr("Login yoki parol %1 marta mos kelmadi — kirish to'xtatildi. Sahifani yangilab qayta urinishingiz mumkin.")
+                         .arg(kMaxAuthAttempts));
+        return;
+    }
+    AuthRequest req;
+    req.url = url;
+    req.realm = auth->realm();
+    req.proxyHost = proxyHost;
+    req.retry = authAttempts_ > 1;
+    QString user;
+    QString pass;
+    if (!authprompt::ask(window(), req, &user, &pass)) {
+        *auth = QAuthenticator();   // bekor qilindi — sayt o'z javobini (odatda 401) ko'rsatadi
+        authKey_.clear();
+        emit message(tr("Kirish bekor qilindi: %1 login va parol so'ragan edi.")
+                         .arg(proxyHost.isEmpty() ? url.host() : proxyHost));
+        return;
+    }
+    auth->setUser(user);
+    auth->setPassword(pass);
 }
 
 void BrowserTab::reload()

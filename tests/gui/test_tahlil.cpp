@@ -6,6 +6,7 @@
 #include "KidsSettings.h"
 #include "KidsMode.h"
 #include "SafeFile.h"
+#include "AuthDialog.h"
 #include "DictReview.h"
 #include "DictScript.h"
 #include "DictionaryPanel.h"
@@ -1619,6 +1620,105 @@ private slots:
         QVERIFY(!late);
     }
 
+
+    // J04: login/parol so'raydigan sayt — oyna chiqadi, noto'g'ri parolda qayta so'raladi,
+    // to'g'risida sahifa ochiladi; bekor qilinsa aniq xabar beriladi. Parol hech qayerga yozilmaydi.
+    void j04_httpKirishOynasi()
+    {
+        g_server->addFile(QStringLiteral("/yopiq.html"),
+                          "<!doctype html><meta charset=utf-8><title>Yopiq sahifa</title>ichkarida");
+        g_server->setAuth(QStringLiteral("/yopiq.html"), "Robin sinov", "robin:sir123");
+        QList<AuthRequest> sorovlar;
+        authprompt::setTestHook([&](const AuthRequest& r, QString* u, QString* p) {
+            sorovlar << r;
+            *u = QStringLiteral("robin");
+            *p = sorovlar.size() == 1 ? QStringLiteral("xato") : QStringLiteral("sir123");
+            return true;
+        });
+        auto* w = new BrowserWindow(false);
+        w->show();
+        BrowserTab* t = w->addTab(page(QStringLiteral("yopiq.html")));
+        QVERIFY(loaded(t, QStringLiteral("Yopiq sahifa")));
+        QCOMPARE(sorovlar.size(), 2);
+        QCOMPARE(sorovlar.at(0).url.host(), QStringLiteral("ensiklopediya.test"));
+        QCOMPARE(sorovlar.at(0).realm, QStringLiteral("Robin sinov"));
+        QVERIFY(!sorovlar.at(0).retry);
+        QVERIFY(sorovlar.at(1).retry);
+        QVERIFY(sorovlar.at(0).proxyHost.isEmpty());
+
+        // Bekor qilish: sayt o'z javobini ko'rsatadi, foydalanuvchiga aniq xabar chiqadi.
+        g_server->addFile(QStringLiteral("/yopiq2.html"), "<!doctype html><title>Ikkinchi</title>x");
+        g_server->setAuth(QStringLiteral("/yopiq2.html"), "Boshqa", "a:b");
+        authprompt::setTestHook([&](const AuthRequest&, QString*, QString*) { return false; });
+        QStringList xabarlar;
+        connect(t, &BrowserTab::message, this, [&](const QString& m) { xabarlar << m; });
+        t->load(page(QStringLiteral("yopiq2.html")));
+        QVERIFY(test::waitFor([&] { return !xabarlar.isEmpty(); }));
+        QVERIFY(xabarlar.first().contains(QStringLiteral("Kirish bekor qilindi")));
+        QVERIFY(test::waitFor([&] { return !t->isLoading(); }));
+        QVERIFY(t->view()->page()->title() != QStringLiteral("Ikkinchi"));
+
+        // Uch marta noto'g'ri — to'xtatiladi, cheksiz so'ralmaydi.
+        int marta = 0;
+        xabarlar.clear();
+        authprompt::setTestHook([&](const AuthRequest&, QString* u, QString* p) {
+            ++marta;
+            *u = QStringLiteral("a");
+            *p = QStringLiteral("noto'g'ri");
+            return true;
+        });
+        t->load(page(QStringLiteral("yopiq2.html")));
+        QVERIFY(test::waitFor([&] { return !xabarlar.isEmpty(); }));
+        QVERIFY(xabarlar.last().contains(QStringLiteral("3 marta")));
+        QCOMPARE(marta, 3);
+        authprompt::setTestHook({});
+
+        // Oynaning o'zi: parol maydoni yashirin, http'da ogohlantirish bor.
+        AuthRequest r;
+        r.url = page(QStringLiteral("yopiq.html"));
+        r.realm = QStringLiteral("Robin sinov");
+        AuthDialog d(r);
+        auto* pass = d.findChild<QLineEdit*>(QStringLiteral("AuthPassword"));
+        QVERIFY(pass);
+        QCOMPARE(pass->echoMode(), QLineEdit::Password);
+        QVERIFY(d.findChild<QLabel*>(QStringLiteral("AuthInsecure")));
+        r.url.setScheme(QStringLiteral("https"));
+        AuthDialog d2(r);
+        QVERIFY(!d2.findChild<QLabel*>(QStringLiteral("AuthInsecure")));
+        w->close();
+    }
+
+    // J04: forma natijasini yangilash yoki xato sahifasida «Qayta urinish» formani ikkinchi
+    // marta yubormaydi; mavjud bo'lmagan fayl xato sahifasini ko'rsatadi.
+    void j04_formaIkkiMartaYuborilmaydi()
+    {
+        g_server->addFile(QStringLiteral("/forma.html"),
+                          "<!doctype html><meta charset=utf-8><title>Forma</title>"
+                          "<form method=post action=/yubor><input name=a value=1></form>");
+        auto* w = new BrowserWindow(false);
+        w->show();
+        BrowserTab* t = w->addTab(page(QStringLiteral("forma.html")));
+        QVERIFY(loaded(t, QStringLiteral("Forma")));
+        const int oldin = g_server->hits(QStringLiteral("/yubor"));
+        js(t, QStringLiteral("document.forms[0].submit(); true"));
+        QVERIFY(loaded(t, QStringLiteral("Forma yuborildi")));
+        QCOMPARE(g_server->hits(QStringLiteral("/yubor")), oldin + 1);
+
+        QStringList xabarlar;
+        connect(t, &BrowserTab::message, this, [&](const QString& m) { xabarlar << m; });
+        t->reload();
+        QTest::qWait(600);
+        QCOMPARE(g_server->hits(QStringLiteral("/yubor")), oldin + 1);
+        QVERIFY(!xabarlar.isEmpty() && xabarlar.last().contains(QStringLiteral("ikkinchi marta yuborilmaydi")));
+
+        // Mavjud bo'lmagan mahalliy fayl — xato sahifasi, orqaga tugmasi ishlaydi.
+        QTemporaryDir dir;
+        t->load(QUrl::fromLocalFile(dir.filePath(QStringLiteral("yoq.html"))));
+        QVERIFY(test::waitFor([&] { return t->isErrorShown(); }));
+        t->back();
+        QVERIFY(loaded(t, QStringLiteral("Forma yuborildi")) || loaded(t, QStringLiteral("Forma")));
+        w->close();
+    }
 };
 
 int main(int argc, char* argv[])

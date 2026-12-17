@@ -51,6 +51,7 @@ add_library(robin_browser STATIC
     ui/DictReview.h                 ui/DictReview.cpp
     ui/DictionaryPanel.h            ui/DictionaryPanel.cpp
     ui/ErrorView.h                  ui/ErrorView.cpp
+    ui/AuthDialog.h                 ui/AuthDialog.cpp
     ui/FlowLayout.h
     ui/FocusPopup.h                 ui/FocusPopup.cpp
     ui/Icons.h                      ui/Icons.cpp
