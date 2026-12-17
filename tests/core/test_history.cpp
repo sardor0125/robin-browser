@@ -5,6 +5,7 @@
 //   robin_core_tests <sinov_nomi>                          — qo'shimcha sinov
 //   robin_core_tests list                                  — sinovlar ro'yxati
 #include "HistoryModel.h"
+#include "SleepPolicy.h"
 #include "HistorySync.h"
 #include "MiniJson.h"
 
@@ -496,6 +497,48 @@ void sarlavha_va_tiklash()
     TEKSHIR(m.bosh());
 }
 
+
+// ------------------------------------------------------------------ tejamkorlik (uxlatish)
+
+void uxlatish_qoidasi()
+{
+    using robin::SleepCandidate;
+    using robin::SleepVerdict;
+    using robin::sleepVerdict;
+    const std::int64_t chegara = 30LL * 60 * 1000;
+    SleepCandidate c;
+    c.idleMs = chegara + 1;
+    TEKSHIR(sleepVerdict(c, chegara, false) == SleepVerdict::Mumkin);
+    // Vaqt o'tmagan: avtomatik — yo'q, qo'lda — ha.
+    SleepCandidate yangi = c;
+    yangi.idleMs = 1000;
+    TEKSHIR(sleepVerdict(yangi, chegara, false) == SleepVerdict::HaliErta);
+    TEKSHIR(sleepVerdict(yangi, chegara, true) == SleepVerdict::Mumkin);
+    // Chegara o'chirilgan (0) — avtomatik hech qachon.
+    TEKSHIR(sleepVerdict(c, 0, false) == SleepVerdict::HaliErta);
+    // Himoyalar qo'lda bosilganda ham ishlaydi.
+    auto bilan = [&](auto f, SleepVerdict kutilgan) {
+        SleepCandidate x = c;
+        f(x);
+        TEKSHIR(sleepVerdict(x, chegara, false) == kutilgan);
+        TEKSHIR(sleepVerdict(x, chegara, true) == kutilgan);
+    };
+    bilan([](SleepCandidate& x) { x.current = true; }, SleepVerdict::Joriy);
+    bilan([](SleepCandidate& x) { x.dormant = true; }, SleepVerdict::AllaqachonUxlagan);
+    bilan([](SleepCandidate& x) { x.newTab = true; }, SleepVerdict::YangiVaraq);
+    bilan([](SleepCandidate& x) { x.loading = true; }, SleepVerdict::Yuklanmoqda);
+    bilan([](SleepCandidate& x) { x.audible = true; }, SleepVerdict::Ovoz);
+    bilan([](SleepCandidate& x) { x.capturing = true; }, SleepVerdict::Qongiroq);
+    bilan([](SleepCandidate& x) { x.downloading = true; }, SleepVerdict::Yuklama);
+    bilan([](SleepCandidate& x) { x.unsavedInput = true; }, SleepVerdict::SaqlanmaganMatn);
+    // Bir nechta sabab bo'lsa, qo'ng'iroq ovozdan ustun (foydalanuvchi uchun muhimroq).
+    bilan([](SleepCandidate& x) { x.audible = true; x.capturing = true; }, SleepVerdict::Qongiroq);
+    // Har bir hukm uchun matn bor.
+    for (int v = 0; v <= int(SleepVerdict::HaliErta); ++v) {
+        TEKSHIR(!robin::sleepVerdictText(SleepVerdict(v)).empty());
+    }
+}
+
 const std::map<std::string, std::function<void()>>& sinovlar()
 {
     static const std::map<std::string, std::function<void()>> s = {
@@ -518,6 +561,7 @@ const std::map<std::string, std::function<void()>>& sinovlar()
         {"iterator_umri", iterator_umri},
         {"siljish_va_qoshnilar", siljish_va_qoshnilar},
         {"sarlavha_va_tiklash", sarlavha_va_tiklash},
+        {"uxlatish_qoidasi", uxlatish_qoidasi},
     };
     return s;
 }

@@ -97,6 +97,17 @@ public:
     void wake();
     void focusContent();
 
+    // Tejamkorlik. Sahifani yopib, varaqni «uxlatadi» (sarlavha, tarix, masshtab qoladi).
+    // Chaqirishdan oldin sleepCandidate() va hasUnsavedInput() bilan tekshiring.
+    void goToSleep();
+    // Foydalanuvchi shu varaqdan oxirgi marta qachon chiqqan (ms, epoch).
+    qint64 lastActiveMs() const { return lastActiveMs_; }
+    void markActive(qint64 nowMs) { lastActiveMs_ = nowMs; }
+    bool isCapturing() const { return capturing_; }
+    // Formada foydalanuvchi o'zi yozgan va hali yuborilmagan matn bormi (asinxron).
+    // Qiymatlarning o'zi o'qilmaydi, faqat «bor/yo'q».
+    void hasUnsavedInput(std::function<void(bool)> done) const;
+
     // Yangi oyna so'rovi uchun: sahifani darhol yaratib beradi.
     WebPage* ensurePage();
 
@@ -133,6 +144,8 @@ private:
     void onSynced(SyncNatija r, quint64 id);
     void saveFavicon(const QIcon& icon);
     void setPermission(PermissionRequest req);
+    void startCapture(const QUrl& origin);
+    void installEditTracker(QWebEnginePage* p);
 
     bool maxfiy_;
     bool dormant_ = false;
@@ -147,6 +160,9 @@ private:
     bool loading_ = false;
     int progress_ = 0;
     bool audible_ = false;
+    bool capturing_ = false;      // kamera/mikrofon/ekran ruxsati berilgan (sahifa almashguncha)
+    QUrl capturedOrigin_;
+    qint64 lastActiveMs_ = 0;
     bool muted_ = false;
     bool pinned_ = false;
     QString group_;

@@ -12,6 +12,14 @@ NavigationController::NavigationController(QObject* parent)
 {
 }
 
+void NavigationController::detach()
+{
+    if (page_) {
+        disconnect(page_, nullptr, this, nullptr);
+    }
+    page_ = nullptr;
+}
+
 void NavigationController::attach(QWebEnginePage* page)
 {
     page_ = page;

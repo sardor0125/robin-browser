@@ -20,6 +20,8 @@
 #include <QWebEngineLoadingInfo>
 #include <QWebEngineNewWindowRequest>
 #include <QWebEngineProfile>
+#include <QWebEngineScript>
+#include <QWebEngineScriptCollection>
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
 #include <QWebEnginePermission>
@@ -192,6 +194,7 @@ void BrowserTab::createView()
     view_->setPage(p);
     view_->localizeActions();
     stack_->addWidget(view_);
+    installEditTracker(p);
     setupPage(p);
     nav_.attach(p);
     p->setZoomFactor(zoom_);
@@ -223,7 +226,14 @@ void BrowserTab::setupPage(WebPage* p)
         }
         emit changed();
     });
-    connect(p, &QWebEnginePage::urlChanged, this, [this] { emit changed(); });
+    connect(p, &QWebEnginePage::urlChanged, this, [this](const QUrl& u) {
+        // Boshqa saytga o'tilsa, oldingi sahifaning qo'ng'irog'i tugagan bo'ladi.
+        if (capturing_ && view_ && QUrl(u).adjusted(QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment)
+                != capturedOrigin_) {
+            capturing_ = false;
+        }
+        emit changed();
+    });
     connect(p, &QWebEnginePage::iconChanged, this, [this](const QIcon& icon) {
         icon_ = icon;
         saveFavicon(icon);
@@ -275,7 +285,20 @@ void BrowserTab::setupPage(WebPage* p)
         case QWebEnginePermission::PermissionType::ClipboardReadWrite: what = tr("almashuv buferini o'qish"); break;
         default: what = tr("qo'shimcha ruxsat"); break;
         }
-        setPermission({perm.origin(), what, [perm]() mutable { perm.grant(); }, [perm]() mutable { perm.deny(); }});
+        using PT = QWebEnginePermission::PermissionType;
+        const PT type = perm.permissionType();
+        const bool capture = type == PT::MediaAudioCapture || type == PT::MediaVideoCapture
+            || type == PT::MediaAudioVideoCapture || type == PT::DesktopVideoCapture
+            || type == PT::DesktopAudioVideoCapture;
+        QPointer<BrowserTab> self(this);
+        setPermission({perm.origin(), what,
+                       [perm, capture, self]() mutable {
+                           perm.grant();
+                           if (capture && self) {
+                               self->startCapture(perm.origin());
+                           }
+                       },
+                       [perm]() mutable { perm.deny(); }});
     });
 #else
     connect(p, &QWebEnginePage::featurePermissionRequested, this,
@@ -293,10 +316,17 @@ void BrowserTab::setupPage(WebPage* p)
                 default: what = tr("qo'shimcha ruxsat"); break;
                 }
                 QPointer<QWebEnginePage> pp(p);
+                const bool capture = f == QWebEnginePage::MediaAudioCapture || f == QWebEnginePage::MediaVideoCapture
+                    || f == QWebEnginePage::MediaAudioVideoCapture || f == QWebEnginePage::DesktopVideoCapture
+                    || f == QWebEnginePage::DesktopAudioVideoCapture;
+                QPointer<BrowserTab> self(this);
                 setPermission({origin, what,
-                               [pp, origin, f] {
+                               [pp, origin, f, capture, self] {
                                    if (pp) {
                                        pp->setFeaturePermission(origin, f, QWebEnginePage::PermissionGrantedByUser);
+                                   }
+                                   if (capture && self) {
+                                       self->startCapture(origin);
                                    }
                                },
                                [pp, origin, f] {
@@ -310,6 +340,12 @@ void BrowserTab::setupPage(WebPage* p)
         emit permissionChanged();
     });
 #endif
+}
+
+void BrowserTab::startCapture(const QUrl& origin)
+{
+    capturing_ = true;
+    capturedOrigin_ = origin.adjusted(QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment);
 }
 
 void BrowserTab::setPermission(PermissionRequest req)
@@ -600,6 +636,112 @@ void BrowserTab::restore(const TabState& st, bool lazy)
         wake();
     }
     emit changed();
+}
+
+void BrowserTab::goToSleep()
+{
+    if (dormant_ || !view_) {
+        return;
+    }
+    const TabState st = state();
+    if (permission_) {
+        if (permission_->deny) {
+            permission_->deny();
+        }
+        permission_.reset();
+        emit permissionChanged();
+    }
+    nav_.detach();
+    dormantState_ = st;
+    dormant_ = true;
+    nav_.restoreModel(st.entries, st.current);
+    WebView* v = view_;
+    view_ = nullptr;
+    stack_->removeWidget(v);
+    v->hide();
+    v->deleteLater();          // sahifa ko'rinishning bolasi — u bilan birga yopiladi
+    if (error_) {
+        error_->hide();
+    }
+    errorShown_ = false;
+    loading_ = false;
+    progress_ = 0;
+    audible_ = false;
+    capturing_ = false;
+    emit changed();
+}
+
+void BrowserTab::installEditTracker(QWebEnginePage* p)
+{
+    // Foydalanuvchi sahifada o'zi biror narsa yozsa — belgi qo'yadi, forma yuborilsa — olib tashlaydi.
+    // Faqat ha/yo'q belgisi; yozilgan matnning o'zi hech qayerga olinmaydi.
+    QWebEngineScript sc;
+    sc.setName(QStringLiteral("robin-tahrir"));
+    sc.setWorldId(QWebEngineScript::ApplicationWorld);
+    sc.setInjectionPoint(QWebEngineScript::DocumentCreation);
+    sc.setRunsOnSubFrames(false);
+    sc.setSourceCode(QStringLiteral(R"JS(
+(function () {
+  if (window.__robinTahrirOrnatildi) return;
+  window.__robinTahrirOrnatildi = true;
+  window.__robinTahrir = false;
+  window.__robinTahrirCE = false;
+  document.addEventListener('input', function (e) {
+    if (!e.isTrusted) return;
+    window.__robinTahrir = true;
+    var t = e.target;
+    if (t && t.isContentEditable) window.__robinTahrirCE = true;
+  }, true);
+  document.addEventListener('change', function (e) {
+    if (e.isTrusted) window.__robinTahrir = true;
+  }, true);
+  document.addEventListener('submit', function () {
+    window.__robinTahrir = false;
+    window.__robinTahrirCE = false;
+  }, true);
+})();
+)JS"));
+    p->scripts().insert(sc);
+}
+
+void BrowserTab::hasUnsavedInput(std::function<void(bool)> done) const
+{
+    WebPage* p = page();
+    if (!p || dormant_) {
+        done(false);
+        return;
+    }
+    // Faqat foydalanuvchi o'zi yozgan (isTrusted) va hali yuborilmagan maydonlar hisobga olinadi.
+    // Natija — bitta ha/yo'q; maydon qiymatlari Robin'ga uzatilmaydi.
+    static const QString js = QStringLiteral(R"JS(
+(function () {
+  try {
+    if (!window.__robinTahrir) return false;
+    if (window.__robinTahrirCE) return true;
+    var els = document.querySelectorAll('input,textarea,select');
+    for (var i = 0; i < els.length; i++) {
+      var e = els[i];
+      var t = (e.type || '').toLowerCase();
+      if (e.tagName === 'SELECT') {
+        for (var j = 0; j < e.options.length; j++) {
+          if (e.options[j].selected !== e.options[j].defaultSelected) return true;
+        }
+        continue;
+      }
+      if (t === 'checkbox' || t === 'radio') { if (e.checked !== e.defaultChecked) return true; continue; }
+      if (t === 'file') { if (e.files && e.files.length > 0) return true; continue; }
+      if (t === 'hidden' || t === 'submit' || t === 'button' || t === 'reset' || t === 'image') continue;
+      if (e.value !== e.defaultValue) return true;
+    }
+    return false;
+  } catch (err) { return true; }
+})()
+)JS");
+    QPointer<const BrowserTab> self(this);
+    p->runJavaScript(js, QWebEngineScript::ApplicationWorld, [self, done](const QVariant& v) {
+        // Javob kelmasa yoki noaniq bo'lsa — ehtiyot: «bor» deb hisoblaymiz.
+        done(!self || !v.isValid() || v.toBool());
+    });
 }
 
 void BrowserTab::wake()

@@ -27,6 +27,7 @@
 #include <QFileInfo>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QDateTime>
 #include <QTest>
 #include <QWebEnginePage>
 
@@ -467,6 +468,71 @@ private slots:
         }
         QCOMPARE(w.tabCount(), 1);
         QVERIFY(w.tabAt(0)->isNewTab());
+    }
+
+    // Tejamkorlik: fondagi varaq uxlaydi, bosilganda o'sha joyidan (tarixi bilan) uyg'onadi;
+    // formasida yozilgan matn bor varaq va ochiq varaq uxlatilmaydi.
+    void varaqUxlaydiVaUygonadi()
+    {
+        BrowserWindow w(false);
+        w.resize(1200, 800);
+        w.show();
+        BrowserTab* a = w.addTab(page(QStringLiteral("nav_a.html")));
+        QVERIFY(loaded(a, QStringLiteral("Sahifa A")));
+        a->load(page(QStringLiteral("nav_b.html")));
+        QVERIFY(loaded(a, QStringLiteral("Sahifa B")));
+        BrowserTab* f = w.addTab(page(QStringLiteral("form.html")));
+        QVERIFY(loaded(f, QStringLiteral("Forma")));
+        BrowserTab* joriy = w.addTab(page(QStringLiteral("page2.html")));
+        QVERIFY(test::waitFor([&] { return !joriy->isLoading(); }));
+
+        // Formaga foydalanuvchi sifatida yozamiz (haqiqiy klaviatura hodisalari).
+        w.setCurrent(indexOf(w, f));
+        QVERIFY(f->view());
+        js(f, QStringLiteral("document.getElementById('matn').focus(); true"));
+        QTest::qWait(100);
+        QWidget* fp = f->view()->focusProxy() ? f->view()->focusProxy() : f->view();
+        QTest::keyClicks(fp, QStringLiteral("salom"));
+        QVERIFY(test::waitFor([&] {
+            return js(f, QStringLiteral("document.getElementById('matn').value")).toString() == QLatin1String("salom");
+        }));
+        w.setCurrent(indexOf(w, joriy));
+
+        const qint64 kelajak = QDateTime::currentMSecsSinceEpoch() + 3LL * 3600 * 1000;
+        QCOMPARE(w.sleepIdleTabs(kelajak, true), 2);   // a va f nomzod; joriy — yo'q
+        QVERIFY(test::waitFor([&] { return a->isDormant(); }, 5000));
+        QTest::qWait(300);
+        QVERIFY(!f->isDormant());          // yuborilmagan matn bor
+        QVERIFY(!joriy->isDormant());      // ochiq turgan varaq
+        QVERIFY(!a->view());               // sahifa xotiradan chiqdi
+        QCOMPARE(a->title(), QStringLiteral("Sahifa B"));
+        QCOMPARE(w.dormantCount(), 1);
+
+        // Qo'lda: ochiq varaqni uxlatib bo'lmaydi.
+        bool keldi = false;
+        SleepVerdict hukm = SleepVerdict::Mumkin;
+        w.sleepTab(joriy, true, kelajak, [&](SleepVerdict v) { keldi = true; hukm = v; });
+        QVERIFY(keldi);
+        QCOMPARE(int(hukm), int(SleepVerdict::Joriy));
+        keldi = false;
+        w.sleepTab(f, true, kelajak, [&](SleepVerdict v) { keldi = true; hukm = v; });
+        QVERIFY(test::waitFor([&] { return keldi; }, 5000));
+        QCOMPARE(int(hukm), int(SleepVerdict::SaqlanmaganMatn));
+        // Forma yuborilgach — matn «saqlangan», endi uxlatsa bo'ladi.
+        js(f, QStringLiteral("document.getElementById('f').dispatchEvent(new Event('submit', {cancelable:true})); true"));
+        keldi = false;
+        w.sleepTab(f, true, kelajak, [&](SleepVerdict v) { keldi = true; hukm = v; });
+        QVERIFY(test::waitFor([&] { return keldi; }, 5000));
+        QCOMPARE(int(hukm), int(SleepVerdict::Mumkin));
+        QVERIFY(f->isDormant());
+
+        // Uyg'otish: o'sha sahifa va orqaga tarix joyida.
+        w.setCurrent(indexOf(w, a));
+        QVERIFY(!a->isDormant());
+        QVERIFY(loaded(a, QStringLiteral("Sahifa B")));
+        QVERIFY(a->nav()->canBack());
+        a->back();
+        QVERIFY(loaded(a, QStringLiteral("Sahifa A")));
     }
 
     void maxfiyOynaTarixYozmaydi()

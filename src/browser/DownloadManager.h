@@ -11,6 +11,7 @@
 #include <QWebEngineDownloadRequest>
 
 class QWebEngineProfile;
+class QWebEnginePage;
 class QWebEngineDownloadRequest;
 
 namespace robin {
@@ -36,6 +37,8 @@ public:
 
     const QList<DownloadItem>& items() const { return items_; }
     int activeCount() const;
+    // Shu sahifadan boshlangan, hali tugamagan yuklama bormi (Tejamkorlik uchun).
+    bool hasActiveFor(const QWebEnginePage* page) const;
     bool isPrivate() const { return maxfiy_; }
 
     void cancel(int id);

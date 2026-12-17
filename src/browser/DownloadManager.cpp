@@ -121,6 +121,21 @@ int DownloadManager::activeCount() const
     return n;
 }
 
+bool DownloadManager::hasActiveFor(const QWebEnginePage* page) const
+{
+    if (!page) {
+        return false;
+    }
+    for (const auto& it : items_) {
+        const bool active = it.state == DownloadItem::State::Yuklanmoqda || it.state == DownloadItem::State::Pauza
+            || it.state == DownloadItem::State::Kutilmoqda;
+        if (active && it.request && it.request->page() == page) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void DownloadManager::cancel(int id)
 {
     if (DownloadItem* it = find(id); it && it->request) {

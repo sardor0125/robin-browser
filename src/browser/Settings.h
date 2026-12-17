@@ -68,6 +68,12 @@ public:
     bool focusOption(const QString& key, bool def = true) const;   // masalan "youtube/recommendations"
     void setFocusOption(const QString& key, bool on);
 
+    // Tejamkorlik: uzoq ishlatilmagan varaqlarni uxlatish (faqat foydalanuvchi yoqsa).
+    bool tabSleepEnabled() const;
+    void setTabSleepEnabled(bool on);
+    int tabSleepMinutes() const;    // 15 / 30 / 60 / 120
+    void setTabSleepMinutes(int m);
+
     QSettings& raw() { return s_; }
 
 signals:

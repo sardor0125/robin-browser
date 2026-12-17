@@ -1,4 +1,4 @@
-# Robin Browser — holat (A bosqichi)
+# Robin Browser — holat (A bosqichi tasdiqlangan, B bosqichi ishlanmoqda)
 
 **Sana:** 2026-12-16 · **Versiya:** 0.1.0 (Debug) · **Bosqich:** A tayyor, sizning tekshiruvingiz kutilmoqda.
 
@@ -63,7 +63,12 @@ Sabab: sayt yuklanayotganda varaq ro‘yxatidagi aylanuvchi belgi va yuklanish c
 
 ---
 
-## 2. Sinovlar (CTest)
+## 1c. B bosqichi modullari (topshiriq 9-bo‘lim)
+
+| Modul | Holat | Qanday tekshirish | Sinov |
+|---|---|---|---|
+| Tejamkorlik | Tayyor | Sozlamalar → «TEJAMKORLIK»: «Uzoq ishlatilmagan varaqlarni uxlatish» (o‘chiq turadi), vaqt 15 daq/30 daq/1 soat/2 soat; «Hozirgi holat» — Robin + sahifa jarayonlari xotirasi, uxlayotgan varaqlar soni, ishga tushish vaqti. Varaq ustida o‘ng tugma → «Varaqni uxlatish». Ochiq varaq, ovoz/kamera/mikrofon/ekran ulashish, fayl yuklayotgan va formasida yuborilmagan matn bor varaqlar uxlatilmaydi (forma qiymatlari o‘qilmaydi — faqat «bor/yo‘q»). Uxlagan varaq bosilganda o‘sha sahifa va Orqaga/Oldinga tarixi bilan ochiladi | `uxlatish_qoidasi` (core), `BrowserTest::varaqUxlaydiVaUygonadi` (gui) |
+
 
 | Guruh | Soni | Nima tekshiriladi |
 |---|---|---|

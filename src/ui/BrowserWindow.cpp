@@ -8,6 +8,7 @@
 #include "NewTabPage.h"
 #include "Overlays.h"
 #include "Panels.h"
+#include "ProcessStats.h"
 #include "ProfileManager.h"
 #include "Settings.h"
 #include "Sidebar.h"
@@ -29,6 +30,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPointer>
+#include <QDateTime>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QScreen>
@@ -76,6 +79,11 @@ BrowserWindow::BrowserWindow(bool maxfiy, QWidget* parent)
     setMinimumSize(800, 560);
     focus_ = ProfileManager::instance().focus(maxfiy_);
     downloads_ = ProfileManager::instance().downloads(maxfiy_);
+    // Tejamkorlik: har daqiqada bir marta — juda yengil tekshiruv.
+    sleepTimer_ = new QTimer(this);
+    sleepTimer_->setInterval(60 * 1000);
+    connect(sleepTimer_, &QTimer::timeout, this, [this] { sleepIdleTabs(QDateTime::currentMSecsSinceEpoch()); });
+    sleepTimer_->start();
     compact_ = Settings::instance().compactTitleBar();
     if (compact_) {
         setWindowFlags(windowFlags() | Qt::FramelessWindowHint);
@@ -510,6 +518,86 @@ void BrowserWindow::connectTab(BrowserTab* tab)
     });
 }
 
+// ------------------------------------------------------------------ tejamkorlik
+
+SleepCandidate BrowserWindow::sleepCandidate(const BrowserTab* t, qint64 nowMs) const
+{
+    SleepCandidate c;
+    c.current = t == currentTab();
+    c.dormant = t->isDormant();
+    c.newTab = t->isNewTab();
+    c.loading = t->isLoading();
+    c.audible = t->isAudible();
+    c.capturing = t->isCapturing();
+    c.downloading = downloads_ && downloads_->hasActiveFor(t->page());
+    c.idleMs = t->lastActiveMs() > 0 ? nowMs - t->lastActiveMs() : 0;
+    return c;
+}
+
+void BrowserWindow::sleepTab(BrowserTab* t, bool manual, qint64 nowMs, std::function<void(SleepVerdict)> done)
+{
+    if (!t || !tabs_.contains(t)) {
+        return;
+    }
+    const qint64 threshold = qint64(Settings::instance().tabSleepMinutes()) * 60 * 1000;
+    const SleepVerdict v = sleepVerdict(sleepCandidate(t, nowMs), threshold, manual);
+    if (v != SleepVerdict::Mumkin) {
+        if (done) {
+            done(v);
+        }
+        return;
+    }
+    // Oxirgi tekshiruv — formada yozilgan matn (asinxron). Javob kelguncha holat
+    // o'zgargan bo'lishi mumkin, shuning uchun qoidalar qayta tekshiriladi.
+    QPointer<BrowserWindow> self(this);
+    QPointer<BrowserTab> tab(t);
+    t->hasUnsavedInput([self, tab, manual, nowMs, threshold, done](bool unsaved) {
+        if (!self || !tab || !self->tabs_.contains(tab.data())) {
+            return;
+        }
+        SleepCandidate c = self->sleepCandidate(tab, nowMs);
+        c.unsavedInput = unsaved;
+        const SleepVerdict v2 = sleepVerdict(c, threshold, manual);
+        if (v2 == SleepVerdict::Mumkin) {
+            tab->goToSleep();
+            self->refreshTabs();
+        }
+        if (done) {
+            done(v2);
+        }
+    });
+}
+
+int BrowserWindow::sleepIdleTabs(qint64 nowMs, bool ignoreSetting)
+{
+    if (!ignoreSetting && !Settings::instance().tabSleepEnabled()) {
+        return 0;
+    }
+    const qint64 threshold = qint64(Settings::instance().tabSleepMinutes()) * 60 * 1000;
+    int n = 0;
+    for (BrowserTab* t : std::as_const(tabs_)) {
+        if (t->lastActiveMs() == 0) {
+            // Hali hech qachon ochilmagan (masalan, fonda ochilgan) — hisob shu daqiqadan boshlanadi.
+            t->markActive(nowMs);
+            continue;
+        }
+        if (sleepVerdict(sleepCandidate(t, nowMs), threshold, false) == SleepVerdict::Mumkin) {
+            ++n;
+            sleepTab(t, false, nowMs);
+        }
+    }
+    return n;
+}
+
+int BrowserWindow::dormantCount() const
+{
+    int n = 0;
+    for (const BrowserTab* t : tabs_) {
+        n += t->isDormant() ? 1 : 0;
+    }
+    return n;
+}
+
 void BrowserWindow::setCurrent(int index)
 {
     if (index < 0 || index >= tabs_.size()) {
@@ -518,8 +606,13 @@ void BrowserWindow::setCurrent(int index)
     if (webFullScreen_ && index != current_ && currentTab() && currentTab()->page()) {
         currentTab()->page()->triggerAction(QWebEnginePage::ExitFullScreen);
     }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (BrowserTab* prev = tabs_.value(current_); prev && prev != tabs_[index]) {
+        prev->markActive(now);
+    }
     current_ = index;
     BrowserTab* t = tabs_[index];
+    t->markActive(now);
     if (t->isDormant()) {
         t->wake();
     }
@@ -725,6 +818,13 @@ void BrowserWindow::showTabMenu(int index, const QPoint& globalPos)
     if (!t->group().isEmpty()) {
         ungroup = m.addAction(tr("Guruhdan chiqarish"));
     }
+    QAction* sleep = m.addAction(tr("Varaqni uxlatish (xotirani bo'shatish)"));
+    sleep->setEnabled(!t->isDormant() && t != currentTab() && !t->isNewTab());
+    if (t == currentTab()) {
+        sleep->setText(tr("Varaqni uxlatish — ochiq turgan varaqni bo'lmaydi"));
+    } else if (t->isDormant()) {
+        sleep->setText(tr("Varaq allaqachon uxlayapti"));
+    }
     m.addSeparator();
     QAction* close = m.addAction(Icons::get(Ic::Close, pal.matn), tr("Yopish"));
     close->setShortcut(QKeySequence(QStringLiteral("Ctrl+W")));
@@ -742,6 +842,13 @@ void BrowserWindow::showTabMenu(int index, const QPoint& globalPos)
     index = tabs_.indexOf(t);
     if (a == reload) {
         t->reload();
+    } else if (a == sleep) {
+        QPointer<BrowserWindow> self(this);
+        sleepTab(t, true, QDateTime::currentMSecsSinceEpoch(), [self](SleepVerdict v) {
+            if (self) {
+                self->showToast(QString::fromStdString(sleepVerdictText(v)));
+            }
+        });
     } else if (a == dup) {
         BrowserTab* n = addTab({}, false, false);
         n->restore(t->state(), false);
@@ -1299,6 +1406,8 @@ void BrowserWindow::showEvent(QShowEvent* e)
 {
     QMainWindow::showEvent(e);
     applyDarkCaption();
+    // Birinchi chizishdan keyin — ishga tushish vaqti (Sozlamalarda ko'rsatiladi).
+    QTimer::singleShot(0, this, [] { ProcessStats::markFirstWindowShown(); });
 }
 
 void BrowserWindow::applyDarkCaption()

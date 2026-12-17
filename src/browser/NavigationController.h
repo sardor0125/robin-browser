@@ -13,6 +13,7 @@
 #include "HistorySync.h"
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QUrl>
 #include <QVector>
@@ -35,6 +36,8 @@ public:
     explicit NavigationController(QObject* parent = nullptr);
 
     void attach(QWebEnginePage* page);
+    // Varaq uxlaganda: sahifa yopiladi, model (yozuvlar) qoladi.
+    void detach();
     QWebEnginePage* page() const { return page_; }
 
     const HistoryModel& model() const { return model_; }
@@ -70,7 +73,7 @@ signals:
 private:
     EngineSnapshot snapshot() const;
 
-    QWebEnginePage* page_ = nullptr;
+    QPointer<QWebEnginePage> page_;
     HistoryModel model_;
     std::unique_ptr<HistorySync> sync_;
 };

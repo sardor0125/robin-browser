@@ -1,5 +1,8 @@
 #include "Panels.h"
 
+#include "BrowserWindow.h"
+#include "ProcessStats.h"
+
 #include "DownloadManager.h"
 #include "Icons.h"
 #include "ProfileManager.h"
@@ -726,6 +729,62 @@ SettingsPage::SettingsPage(bool maxfiy, QWidget* parent)
     fd->setChecked(s.focusDefaultOn());
     connect(fd, &QCheckBox::toggled, this, [](bool on) { Settings::instance().setFocusDefaultOn(on); });
     l->addWidget(fd);
+
+    // Tejamkorlik
+    section(tr("TEJAMKORLIK"));
+    auto* sleepOn = new QCheckBox(tr("Uzoq ishlatilmagan varaqlarni uxlatish"), holder);
+    sleepOn->setObjectName(QStringLiteral("SleepTabs"));
+    sleepOn->setChecked(s.tabSleepEnabled());
+    l->addWidget(sleepOn);
+    auto* sleepRow = new QHBoxLayout();
+    auto* sleepLab = new QLabel(tr("Qancha vaqtdan keyin:"), holder);
+    auto* sleepMin = new QComboBox(holder);
+    sleepMin->setObjectName(QStringLiteral("SleepMinutes"));
+    for (int m : {15, 30, 60, 120}) {
+        sleepMin->addItem(m < 60 ? tr("%1 daqiqa").arg(m) : tr("%1 soat").arg(m / 60), m);
+    }
+    sleepMin->setCurrentIndex(std::max(0, sleepMin->findData(s.tabSleepMinutes())));
+    sleepMin->setEnabled(s.tabSleepEnabled());
+    sleepRow->addWidget(sleepLab);
+    sleepRow->addWidget(sleepMin, 1);
+    l->addLayout(sleepRow);
+    connect(sleepOn, &QCheckBox::toggled, this, [sleepMin](bool on) {
+        Settings::instance().setTabSleepEnabled(on);
+        sleepMin->setEnabled(on);
+    });
+    connect(sleepMin, &QComboBox::currentIndexChanged, this,
+            [sleepMin] { Settings::instance().setTabSleepMinutes(sleepMin->currentData().toInt()); });
+    muted(tr("Uxlagan varaq xotiradan chiqadi, lekin ro'yxatda qoladi: bossangiz o'sha joyidan qayta ochiladi. "
+             "Ovoz chiqarayotgan, kamera yoki mikrofon ishlatayotgan, fayl yuklayotgan va formasida "
+             "yuborilmagan matn bor varaqlar hech qachon uxlatilmaydi. Varaq ustida o'ng tugma → «Varaqni uxlatish» bilan qo'lda ham bo'ladi."));
+    auto* statRow = new QHBoxLayout();
+    auto* stat = new QLabel(holder);
+    stat->setObjectName(QStringLiteral("Muted"));
+    stat->setWordWrap(true);
+    auto* statBtn = new QPushButton(tr("Hozirgi holat"), holder);
+    auto fillStat = [stat] {
+        const MemoryUsage mu = ProcessStats::memory();
+        int dormant = 0;
+        int total = 0;
+        for (BrowserWindow* w : BrowserWindow::windows()) {
+            dormant += w->dormantCount();
+            total += w->tabCount();
+        }
+        QString t = mu.ok ? tr("Robin hozir %1 MB xotira ishlatmoqda (%2 ta jarayon).")
+                                .arg(QString::number(double(mu.bytes) / (1024.0 * 1024.0), 'f', 0))
+                                .arg(mu.processes)
+                          : tr("Xotirani o'lchab bo'lmadi.");
+        t += QLatin1Char(' ') + tr("Varaqlar: %1, shundan uxlayotgani: %2.").arg(total).arg(dormant);
+        const qint64 st = ProcessStats::startupMs();
+        if (st >= 0) {
+            t += QLatin1Char(' ') + tr("Oxirgi ishga tushish: %1 ms.").arg(st);
+        }
+        stat->setText(t);
+    };
+    connect(statBtn, &QPushButton::clicked, this, fillStat);
+    statRow->addWidget(stat, 1);
+    statRow->addWidget(statBtn, 0, Qt::AlignTop);
+    l->addLayout(statRow);
 
     // Ruxsatlar va maxfiylik
     section(tr("RUXSATLAR VA MAXFIYLIK"));

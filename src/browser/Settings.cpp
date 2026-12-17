@@ -105,4 +105,13 @@ void Settings::setFocusDisabledDomains(const QStringList& d) { set(QStringLitera
 bool Settings::focusOption(const QString& key, bool def) const { return s_.value(QStringLiteral("focus/opt/") + key, def).toBool(); }
 void Settings::setFocusOption(const QString& key, bool on) { set(QStringLiteral("focus/opt/") + key, on); }
 
+bool Settings::tabSleepEnabled() const { return s_.value(QStringLiteral("saving/sleepTabs"), false).toBool(); }
+void Settings::setTabSleepEnabled(bool on) { set(QStringLiteral("saving/sleepTabs"), on); }
+int Settings::tabSleepMinutes() const
+{
+    const int m = s_.value(QStringLiteral("saving/sleepMinutes"), 30).toInt();
+    return m >= 5 ? m : 30;
+}
+void Settings::setTabSleepMinutes(int m) { set(QStringLiteral("saving/sleepMinutes"), m); }
+
 } // namespace robin

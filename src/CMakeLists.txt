@@ -13,6 +13,7 @@ add_library(robin_browser STATIC
     browser/DownloadManager.h       browser/DownloadManager.cpp
     browser/FocusController.h       browser/FocusController.cpp
     browser/NavigationController.h  browser/NavigationController.cpp
+    browser/ProcessStats.h          browser/ProcessStats.cpp
     browser/ProfileManager.h        browser/ProfileManager.cpp
     browser/SessionStore.h          browser/SessionStore.cpp
     browser/Settings.h              browser/Settings.cpp
@@ -48,7 +49,7 @@ target_link_libraries(robin_browser PUBLIC
     Qt6::WebEngineCore Qt6::WebEngineWidgets
 )
 if(WIN32)
-    target_link_libraries(robin_browser PUBLIC dwmapi)
+    target_link_libraries(robin_browser PUBLIC dwmapi psapi)
 endif()
 
 # Dastur

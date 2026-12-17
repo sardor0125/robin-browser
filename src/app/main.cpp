@@ -4,6 +4,7 @@
 #include "AppInit.h"
 #include "BrowserWindow.h"
 #include "NewTabPage.h"
+#include "ProcessStats.h"
 #include "SessionStore.h"
 #include "Settings.h"
 
@@ -14,6 +15,7 @@ using namespace robin;
 
 int main(int argc, char* argv[])
 {
+    ProcessStats::markStart();
     prepareApplication();
     QApplication app(argc, argv);
     initApplication(app);

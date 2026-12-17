@@ -5,6 +5,9 @@
 
 #include "BrowserTab.h"
 #include "SessionStore.h"
+#include "SleepPolicy.h"
+
+#include <functional>
 
 #include <QList>
 #include <QMainWindow>
@@ -13,6 +16,7 @@
 
 class QStackedLayout;
 class QMenu;
+class QTimer;
 
 namespace robin {
 
@@ -61,6 +65,14 @@ public:
     void toggleFocusMode();
     void showToast(const QString& text);
 
+    // Tejamkorlik: uzoq ishlatilmagan varaqlarni uxlatadi (sozlamada yoqilgan bo'lsa).
+    // nowMs — hozirgi vaqt (sinovlarda kelajak vaqti beriladi). Natija asinxron;
+    // tekshiruvdan o'tgan nomzodlar soni qaytadi.
+    int sleepIdleTabs(qint64 nowMs, bool ignoreSetting = false);
+    // Bitta varaqni qo'lda uxlatish; natija matni done() ga beriladi.
+    void sleepTab(BrowserTab* t, bool manual, qint64 nowMs, std::function<void(SleepVerdict)> done = {});
+    int dormantCount() const;
+
 protected:
     void closeEvent(QCloseEvent* e) override;
     bool eventFilter(QObject* obj, QEvent* e) override;
@@ -89,6 +101,7 @@ private:
     void applyDarkCaption();
     void updateFrameMode();
     void saveSessionIfLast();
+    SleepCandidate sleepCandidate(const BrowserTab* t, qint64 nowMs) const;
 
     bool maxfiy_;
     bool refreshPending_ = false;
@@ -115,6 +128,7 @@ private:
     StatusBubble* status_ = nullptr;
     FocusController* focus_ = nullptr;
     DownloadManager* downloads_ = nullptr;
+    QTimer* sleepTimer_ = nullptr;
 
     bool webFullScreen_ = false;
     bool sidebarWasVisible_ = true;
