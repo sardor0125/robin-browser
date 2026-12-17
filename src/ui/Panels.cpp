@@ -1,5 +1,7 @@
 #include "Panels.h"
 
+#include <QApplication>
+
 #include "Notice.h"
 
 #include "Graphics.h"
@@ -529,6 +531,8 @@ DownloadsPage::DownloadsPage(DownloadManager* dm, QWidget* parent)
     l->addWidget(clear);
 
     auto* scroll = new QScrollArea(this);
+    scroll_ = scroll;
+    scroll->setObjectName(QStringLiteral("DownloadsScroll"));
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidgetResizable(true);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -543,12 +547,73 @@ DownloadsPage::DownloadsPage(DownloadManager* dm, QWidget* parent)
     empty_ = emptyLabel(tr("Yuklamalar yo'q"), this);
     l->addWidget(empty_);
     connect(dm_, &DownloadManager::changed, this, &DownloadsPage::reload);
+    connect(dm_, &DownloadManager::itemChanged, this, &DownloadsPage::updateItem);
     reload();
+}
+
+namespace {
+QString downloadStatus(const DownloadItem& d)
+{
+    switch (d.state) {
+    case DownloadItem::State::Kutilmoqda:
+        return QObject::tr("Boshlanmoqda…");
+    case DownloadItem::State::Yuklanmoqda:
+        return d.total > 0 ? QObject::tr("%1 / %2").arg(sizeText(d.received), sizeText(d.total)) : sizeText(d.received);
+    case DownloadItem::State::Pauza:
+        return QObject::tr("To'xtatildi · %1").arg(sizeText(d.received));
+    case DownloadItem::State::Tugadi:
+        return QObject::tr("Tayyor · %1").arg(sizeText(d.received));
+    case DownloadItem::State::BekorQilindi:
+        return QObject::tr("Bekor qilindi");
+    case DownloadItem::State::Xato:
+        return QObject::tr("Xato: %1").arg(d.error.isEmpty() ? QObject::tr("noma'lum") : d.error);
+    }
+    return {};
+}
+
+void setBarValue(QProgressBar* bar, const DownloadItem& d)
+{
+    if (d.total > 0) {
+        bar->setRange(0, 1000);
+        bar->setValue(int(1000.0 * d.received / d.total));
+    } else {
+        bar->setRange(0, 0);
+    }
+}
+} // namespace
+
+void DownloadsPage::updateItem(int id)
+{
+    const auto it = cards_.constFind(id);
+    if (it == cards_.constEnd()) {
+        return;
+    }
+    for (const DownloadItem& d : dm_->items()) {
+        if (d.id == id) {
+            if (it->status) {
+                it->status->setText(downloadStatus(d));
+            }
+            if (it->bar) {
+                setBarValue(it->bar, d);
+            }
+            return;
+        }
+    }
 }
 
 void DownloadsPage::reload()
 {
+    ++rebuilds_;
     folder_->setText(tr("Saqlanadigan joy: %1").arg(QDir::toNativeSeparators(Settings::instance().downloadDir())));
+    // Qayta qurishdan oldin: surish joyi va qaysi kartaning qaysi tugmasida fokus turgani.
+    const int surish = scroll_ ? scroll_->verticalScrollBar()->value() : 0;
+    int fokusId = 0;
+    QString fokusTugma;
+    if (QWidget* f = QApplication::focusWidget(); f && isAncestorOf(f)) {
+        fokusId = f->property("downloadId").toInt();
+        fokusTugma = f->objectName();
+    }
+    cards_.clear();
     while (list_->count() > 1) {
         QLayoutItem* it = list_->takeAt(0);
         delete it->widget();
@@ -575,38 +640,15 @@ void DownloadsPage::reload()
         top->addWidget(ic);
         top->addWidget(name, 1);
         cl->addLayout(top);
-        QString status;
-        switch (d.state) {
-        case DownloadItem::State::Kutilmoqda:
-            status = tr("Boshlanmoqda…");
-            break;
-        case DownloadItem::State::Yuklanmoqda:
-            status = d.total > 0 ? tr("%1 / %2").arg(sizeText(d.received), sizeText(d.total)) : sizeText(d.received);
-            break;
-        case DownloadItem::State::Pauza:
-            status = tr("To'xtatildi · %1").arg(sizeText(d.received));
-            break;
-        case DownloadItem::State::Tugadi:
-            status = tr("Tayyor · %1").arg(sizeText(d.received));
-            break;
-        case DownloadItem::State::BekorQilindi:
-            status = tr("Bekor qilindi");
-            break;
-        case DownloadItem::State::Xato:
-            status = tr("Xato: %1").arg(d.error.isEmpty() ? tr("noma'lum") : d.error);
-            break;
-        }
+        const QString status = downloadStatus(d);
+        CardRefs refs;
         if (d.state == DownloadItem::State::Yuklanmoqda || d.state == DownloadItem::State::Pauza
             || d.state == DownloadItem::State::Kutilmoqda) {
             auto* bar = new QProgressBar(card);
             bar->setTextVisible(false);
             bar->setFixedHeight(4);
-            if (d.total > 0) {
-                bar->setRange(0, 1000);
-                bar->setValue(int(1000.0 * d.received / d.total));
-            } else {
-                bar->setRange(0, 0);
-            }
+            setBarValue(bar, d);
+            refs.bar = bar;
             bar->setStyleSheet(QStringLiteral("QProgressBar { background: %1; border: none; border-radius: 2px; }"
                                               "QProgressBar::chunk { background: %2; border-radius: 2px; }")
                                    .arg(pal.chegara.name(), pal.urgu.name()));
@@ -615,43 +657,67 @@ void DownloadsPage::reload()
         auto* bottom = new QHBoxLayout();
         auto* st = new QLabel(status, card);
         st->setObjectName(QStringLiteral("Muted"));
+        refs.status = st;
         if (d.state == DownloadItem::State::Xato) {
             st->setStyleSheet(QStringLiteral("color: %1;").arg(pal.xato.name()));
         }
         bottom->addWidget(st, 1);
-        auto btn = [card](const QString& t) {
+        const int id = d.id;
+        auto btn = [card, id](const QString& t, const char* nom) {
             auto* b = new QPushButton(t, card);
             b->setCursor(Qt::PointingHandCursor);
+            b->setObjectName(QLatin1String(nom));
+            b->setProperty("downloadId", id);
             return b;
         };
-        const int id = d.id;
         if (d.state == DownloadItem::State::Yuklanmoqda) {
             if (d.request) {
-                auto* p = btn(tr("Pauza"));
+                auto* p = btn(tr("Pauza"), "DownloadPause");
                 connect(p, &QPushButton::clicked, dm_, [this, id] { dm_->pause(id); });
                 bottom->addWidget(p);
             }
         }
         if (d.state == DownloadItem::State::Pauza) {
-            auto* r = btn(tr("Davom ettirish"));
+            auto* r = btn(tr("Davom ettirish"), "DownloadResume");
             connect(r, &QPushButton::clicked, dm_, [this, id] { dm_->resume(id); });
             bottom->addWidget(r);
         }
         if (d.state == DownloadItem::State::Yuklanmoqda || d.state == DownloadItem::State::Pauza
             || d.state == DownloadItem::State::Kutilmoqda) {
-            auto* c = btn(tr("Bekor qilish"));
+            auto* c = btn(tr("Bekor qilish"), "DownloadCancel");
             connect(c, &QPushButton::clicked, dm_, [this, id] { dm_->cancel(id); });
             bottom->addWidget(c);
         }
         if (d.state == DownloadItem::State::Tugadi) {
-            auto* f = btn(tr("Papkada ko'rsatish"));
+            auto* f = btn(tr("Papkada ko'rsatish"), "DownloadShow");
             connect(f, &QPushButton::clicked, dm_, [this, id] { dm_->showInFolder(id); });
             bottom->addWidget(f);
         }
         cl->addLayout(bottom);
         list_->insertWidget(list_->count() - 1, card);
+        cards_.insert(id, refs);
     }
     empty_->setVisible(items.isEmpty());
+    if (scroll_) {
+        if (QWidget* h = scroll_->widget(); h && h->layout()) {
+            h->layout()->activate();
+        }
+        scroll_->verticalScrollBar()->setValue(surish);
+    }
+    if (fokusId > 0) {
+        // Fokus o'sha yuklamaning o'sha (yoki birinchi mavjud) tugmasiga qaytadi.
+        QPushButton* topildi = nullptr;
+        for (QPushButton* b : findChildren<QPushButton*>()) {
+            if (b->property("downloadId").toInt() == fokusId) {
+                if (!topildi || b->objectName() == fokusTugma) {
+                    topildi = b;
+                }
+            }
+        }
+        if (topildi) {
+            topildi->setFocus(Qt::OtherFocusReason);
+        }
+    }
 }
 
 // ------------------------------------------------------------------ SidePanel

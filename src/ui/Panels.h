@@ -15,6 +15,8 @@
 class QComboBox;
 class QLabel;
 class QPushButton;
+class QScrollArea;
+class QProgressBar;
 class QLineEdit;
 class QStackedWidget;
 class QToolButton;
@@ -73,13 +75,22 @@ class DownloadsPage : public QWidget {
     Q_OBJECT
 public:
     DownloadsPage(DownloadManager* dm, QWidget* parent = nullptr);
-    void reload();
+    void reload();                 // kartalarni qayta quradi (holat o'zgarganda); surish va fokus saqlanadi
+    void updateItem(int id);       // faqat bitta kartaning baytlari va chizig'i
+    int rebuildCount() const { return rebuilds_; }
 
 private:
+    struct CardRefs {
+        QLabel* status = nullptr;
+        QProgressBar* bar = nullptr;
+    };
     DownloadManager* dm_;
     QLabel* folder_;
     QVBoxLayout* list_;
     QLabel* empty_;
+    QScrollArea* scroll_ = nullptr;
+    QHash<int, CardRefs> cards_;
+    int rebuilds_ = 0;
 };
 
 class SidePanel : public QFrame {

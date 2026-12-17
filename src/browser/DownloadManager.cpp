@@ -1,5 +1,7 @@
 #include "DownloadManager.h"
 
+#include <QTimer>
+
 #include "Settings.h"
 
 #include <algorithm>
@@ -17,6 +19,47 @@ DownloadManager::DownloadManager(QWebEngineProfile* profile, bool maxfiy, QObjec
     : QObject(parent), maxfiy_(maxfiy)
 {
     connect(profile, &QWebEngineProfile::downloadRequested, this, &DownloadManager::onRequested);
+    progressTimer_ = new QTimer(this);
+    progressTimer_->setSingleShot(true);
+    progressTimer_->setInterval(200);
+    connect(progressTimer_, &QTimer::timeout, this, &DownloadManager::flushProgress);
+}
+
+QString DownloadManager::uniqueName(const QString& dir, const QString& name, const QStringList& reserved)
+{
+    const QDir d(dir);
+    auto band = [&](const QString& n) {
+        const QString path = QDir::cleanPath(d.filePath(n));
+        if (QFileInfo::exists(path)) {
+            return true;
+        }
+        for (const QString& r : reserved) {
+            if (QDir::cleanPath(r).compare(path, Qt::CaseInsensitive) == 0) {   // Windows: katta-kichik harf farqsiz
+                return true;
+            }
+        }
+        return false;
+    };
+    QString out = name.isEmpty() ? QStringLiteral("yuklama") : name;
+    const QFileInfo fi(out);
+    const QString suffix = fi.completeSuffix();
+    const QString base = fi.baseName();
+    for (int n = 1; band(out); ++n) {
+        out = base + QStringLiteral(" (%1)").arg(n) + (suffix.isEmpty() ? QString() : QLatin1Char('.') + suffix);
+    }
+    return out;
+}
+
+QStringList DownloadManager::reservedPaths() const
+{
+    QStringList out;
+    for (const auto& it : items_) {
+        if (it.state == DownloadItem::State::Yuklanmoqda || it.state == DownloadItem::State::Pauza
+            || it.state == DownloadItem::State::Kutilmoqda) {
+            out << QDir(it.directory).filePath(it.fileName);
+        }
+    }
+    return out;
 }
 
 void DownloadManager::onRequested(QWebEngineDownloadRequest* req)
@@ -29,17 +72,9 @@ void DownloadManager::onRequested(QWebEngineDownloadRequest* req)
     QDir().mkpath(dir);
     req->setDownloadDirectory(dir);
 
-    // Bir xil nomli fayl bo'lsa, ustiga yozmaymiz: "nom (1).ext".
-    QString name = req->downloadFileName();
-    if (name.isEmpty()) {
-        name = QStringLiteral("yuklama");
-    }
-    const QFileInfo fi(name);
-    int n = 1;
-    while (QFileInfo::exists(QDir(dir).filePath(name))) {
-        const QString suffix = fi.completeSuffix();
-        name = fi.baseName() + QStringLiteral(" (%1)").arg(n++) + (suffix.isEmpty() ? QString() : QLatin1Char('.') + suffix);
-    }
+    // Bir xil nomli fayl bo'lsa, ustiga yozmaymiz: "nom (1).ext". Hali diskka yozilmagan, lekin
+    // boshlangan yuklamalarning nomlari ham band hisoblanadi (bir vaqtda ikki xil fayl bir nomni olmasin).
+    const QString name = uniqueName(dir, req->downloadFileName(), reservedPaths());
     req->setDownloadFileName(name);
 
     DownloadItem item;
@@ -106,7 +141,30 @@ void DownloadManager::refresh(int id)
         && (it->state == DownloadItem::State::Tugadi || it->state == DownloadItem::State::Xato)) {
         emit finished(it->fileName, it->state == DownloadItem::State::Tugadi);
     }
-    emit changed();
+    if (oldState != it->state) {
+        // Holat o'zgarishi (tayyor, pauza, xato…) darhol ko'rsatiladi.
+        pendingProgress_.removeAll(id);
+        emit changed();
+        return;
+    }
+    // Oraliq bayt xabarlari birlashtiriladi.
+    if (!pendingProgress_.contains(id)) {
+        pendingProgress_.append(id);
+    }
+    if (!progressTimer_->isActive()) {
+        progressTimer_->start();
+    }
+}
+
+void DownloadManager::flushProgress()
+{
+    const QList<int> ids = pendingProgress_;
+    pendingProgress_.clear();
+    for (int id : ids) {
+        if (find(id)) {
+            emit itemChanged(id);
+        }
+    }
 }
 
 int DownloadManager::activeCount() const

@@ -8,8 +8,10 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 #include <QWebEngineDownloadRequest>
 
+class QTimer;
 class QWebEngineProfile;
 class QWebEnginePage;
 class QWebEngineDownloadRequest;
@@ -48,8 +50,13 @@ public:
     void showInFolder(int id) const;
     void cancelActive();
 
+    // Papkada ham, hali tugamagan yuklamalar orasida ham band bo'lmagan nom: «nom (1).ext».
+    static QString uniqueName(const QString& dir, const QString& name, const QStringList& reserved);
+    QStringList reservedPaths() const;   // faol (kutilayotgan/yuklanayotgan/pauza) yuklamalarning to'liq yo'llari
+
 signals:
-    void changed();
+    void changed();                 // ro'yxat yoki biror yuklamaning holati o'zgardi (kartalar qayta quriladi)
+    void itemChanged(int id);       // faqat baytlar o'zgardi (bitta karta yangilanadi, ~5 marta/soniyada)
     void started(const QString& fileName);
     void finished(const QString& fileName, bool ok);
 
@@ -58,8 +65,12 @@ private:
     DownloadItem* find(int id);
     void refresh(int id);
 
+    void flushProgress();
+
     bool maxfiy_;
     int nextId_ = 1;
+    QList<int> pendingProgress_;
+    QTimer* progressTimer_ = nullptr;
     QList<DownloadItem> items_;
 };
 

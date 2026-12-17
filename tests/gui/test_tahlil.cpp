@@ -529,6 +529,68 @@ private slots:
         QVERIFY(w.findChild<Sidebar*>()->isVisible());
     }
 
+    // D01: bir xil nomli ikki yuklama parallel boshlansa ham alohida fayl nomini oladi.
+    void d01_yuklamaNomiBand()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile f(dir.filePath(QStringLiteral("a.txt")));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.close();
+        QCOMPARE(DownloadManager::uniqueName(dir.path(), QStringLiteral("b.txt"), {}), QStringLiteral("b.txt"));
+        QCOMPARE(DownloadManager::uniqueName(dir.path(), QStringLiteral("a.txt"), {}), QStringLiteral("a (1).txt"));
+        QCOMPARE(DownloadManager::uniqueName(dir.path(), QStringLiteral("a.txt"), {dir.filePath(QStringLiteral("A (1).TXT"))}),
+                 QStringLiteral("a (2).txt"));
+        QCOMPARE(DownloadManager::uniqueName(dir.path(), QString(), {}), QStringLiteral("yuklama"));
+
+        const QString eskiPapka = Settings::instance().downloadDir();
+        Settings::instance().setDownloadDir(dir.path());
+        DownloadManager* dm = ProfileManager::instance().downloads(false);
+        dm->cancelActive();
+        dm->removeFinished();
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("nav_a.html")));
+        QVERIFY(loaded(t, QStringLiteral("Sahifa A")));
+        const QUrl u = page(QStringLiteral("sekin.bin"));
+        t->page()->download(u);
+        t->page()->download(u);
+        QVERIFY(test::waitFor([&] { return dm->items().size() == 2; }, 8000));
+        QStringList nomlar{dm->items().at(0).fileName, dm->items().at(1).fileName};
+        nomlar.sort();
+        QCOMPARE(nomlar, (QStringList{QStringLiteral("sekin (1).bin"), QStringLiteral("sekin.bin")}));
+
+        // D02: bayt yangilanishi kartalarni qayta qurmaydi; holat o'zgarishida fokus joyida qoladi.
+        DownloadsPage panel(dm);
+        panel.resize(380, 500);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        const int id = dm->items().at(0).id;
+        const int oldin = panel.rebuildCount();
+        for (int i = 0; i < 20; ++i) {
+            emit dm->itemChanged(id);
+        }
+        QCOMPARE(panel.rebuildCount(), oldin);
+        QPushButton* bekor = nullptr;
+        for (QPushButton* b : panel.findChildren<QPushButton*>(QStringLiteral("DownloadCancel"))) {
+            if (b->property("downloadId").toInt() == id) {
+                bekor = b;
+            }
+        }
+        QVERIFY(bekor);
+        panel.activateWindow();
+        bekor->setFocus();
+        QVERIFY(test::waitFor([&] { return bekor->hasFocus(); }, 2000));
+        panel.reload();
+        QWidget* f2 = QApplication::focusWidget();
+        QVERIFY(f2 && f2->property("downloadId").toInt() == id);
+        QCOMPARE(f2->objectName(), QStringLiteral("DownloadCancel"));
+        dm->cancelActive();
+        QVERIFY(test::waitFor([&] { return dm->activeCount() == 0; }, 5000));
+        dm->removeFinished();
+        Settings::instance().setDownloadDir(eskiPapka);
+    }
+
     void c07_havolalarHammaVaraqda()
     {
         Settings::instance().setNtpShowLinks(true);
