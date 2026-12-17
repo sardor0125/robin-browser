@@ -1,0 +1,131 @@
+// Robin tezligini o'lchaydi: ishga tushish bosqichlari, saytlar yuklanishi, varaq almashtirish,
+// interfeys oqimining qotishi. Natija JSON. Faqat sinov uchun (paketga kirmaydi).
+//
+//   robin_perf --out natija.json https://example.com https://en.wikipedia.org/wiki/Tashkent
+//
+// Vaqtinchalik profil: ROBIN_PROFILE_DIR muhit o'zgaruvchisi bilan beriladi.
+
+#include "PerfCommon.h"
+
+#include "AppInit.h"
+#include "BrowserTab.h"
+#include "BrowserWindow.h"
+
+#include <QApplication>
+#include "WebPage.h"
+
+#include <QWebEnginePage>
+
+#include <functional>
+
+using namespace robin;
+
+static const double kStart = perf::nowMs();   // statik boshlanish nuqtasi
+
+int main(int argc, char* argv[])
+{
+    QJsonObject out;
+    out.insert(QStringLiteral("dastur"), QStringLiteral("robin"));
+    const double tMain = perf::nowMs();
+    prepareApplication();
+    QApplication app(argc, argv);
+    const double tApp = perf::nowMs();
+    initApplication(app);
+    const double tInit = perf::nowMs();
+
+    auto* w = new BrowserWindow(false);
+    w->addTab();
+    const double tWindow = perf::nowMs();
+    w->show();
+    const double tShow = perf::nowMs();
+
+    const QStringList args = app.arguments();
+    const QStringList urls = perf::urlsFromArgs(args);
+    const QString outFile = perf::outPath(args);
+
+    QJsonObject start;
+    start.insert(QStringLiteral("main_ms"), tMain - kStart);
+    start.insert(QStringLiteral("qapplication_ms"), tApp - tMain);
+    start.insert(QStringLiteral("init_ms"), tInit - tApp);
+    start.insert(QStringLiteral("oyna_qurish_ms"), tWindow - tInit);
+    start.insert(QStringLiteral("show_ms"), tShow - tWindow);
+
+    auto* stall = new perf::StallMeter(&app);
+    QJsonArray loads;
+    QList<double> switches;
+    QList<double> switchesPaint;
+
+    // Birinchi chizish: oyna ko'rsatilgach hodisalar navbati bo'shagan payt.
+    QTimer::singleShot(0, &app, [&, w] {
+        start.insert(QStringLiteral("birinchi_kadr_ms"), perf::nowMs() - tMain);
+        stall->start();
+
+        auto idx = std::make_shared<int>(0);
+        auto loadNext = std::make_shared<std::function<void()>>();
+        auto doSwitches = std::make_shared<std::function<void(int)>>();
+
+        *doSwitches = [&, w, doSwitches](int i) {
+            const int n = w->tabCount();
+            if (i >= 30 || n < 2) {
+                stall->stop();
+                QJsonObject sw;
+                sw.insert(QStringLiteral("soni"), switches.size());
+                sw.insert(QStringLiteral("sinxron_median_ms"), perf::median(switches));
+                sw.insert(QStringLiteral("sinxron_max_ms"),
+                          switches.isEmpty() ? 0 : *std::max_element(switches.begin(), switches.end()));
+                sw.insert(QStringLiteral("navbat_bilan_median_ms"), perf::median(switchesPaint));
+                out.insert(QStringLiteral("varaq_almashtirish"), sw);
+                out.insert(QStringLiteral("ishga_tushish"), start);
+                out.insert(QStringLiteral("yuklanishlar"), loads);
+                QJsonObject st;
+                st.insert(QStringLiteral("eng_katta_qotish_ms"), stall->maxLag());
+                st.insert(QStringLiteral("50ms_dan_oshgan_qotishlar"), stall->over50());
+                out.insert(QStringLiteral("interfeys_oqimi"), st);
+                perf::write(outFile, out);
+                QApplication::quit();
+                return;
+            }
+            const double t0 = perf::nowMs();
+            w->setCurrent((i + 1) % n);
+            const double t1 = perf::nowMs();
+            switches << (t1 - t0);
+            QTimer::singleShot(0, w, [&, t0, i, doSwitches] {
+                switchesPaint << (perf::nowMs() - t0);
+                QTimer::singleShot(120, w, [i, doSwitches] { (*doSwitches)(i + 1); });
+            });
+        };
+
+        *loadNext = [&, w, idx, loadNext, doSwitches] {
+            if (*idx >= urls.size()) {
+                QTimer::singleShot(500, w, [doSwitches] { (*doSwitches)(0); });
+                return;
+            }
+            const QUrl u = QUrl::fromUserInput(urls[*idx]);
+            ++*idx;
+            const double t0 = perf::nowMs();
+            BrowserTab* tab = w->addTab(u, true, false);
+            auto done = std::make_shared<bool>(false);
+            auto finish = [&, t0, u, done, loadNext, w](bool ok) {
+                if (*done) {
+                    return;
+                }
+                *done = true;
+                QJsonObject l;
+                l.insert(QStringLiteral("url"), u.toString());
+                l.insert(QStringLiteral("ok"), ok);
+                l.insert(QStringLiteral("ms"), perf::nowMs() - t0);
+                loads.append(l);
+                QTimer::singleShot(300, w, [loadNext] { (*loadNext)(); });
+            };
+            if (QWebEnginePage* p = tab->page()) {
+                QObject::connect(p, &QWebEnginePage::loadFinished, w, finish);
+            }
+            QTimer::singleShot(45000, w, [finish] { finish(false); });
+        };
+        (*loadNext)();
+    });
+
+    const int rc = app.exec();
+    shutdownApplication();
+    return rc;
+}
