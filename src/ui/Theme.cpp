@@ -544,7 +544,7 @@ QFrame#MemoryCard { background: transparent; border: 1px solid transparent; bord
 QFrame#MemoryCard:hover { background: %sirt3%; }
 QFrame#MemoryCard:focus { border: 2px solid %urgu%; }
 QFrame#MemorySite { background: %sirt%; border: 1px solid %chegara%; border-radius: 12px; }
-QLabel#Muted, QLabel#SectionLabel { color: %yordamchi%; }
+QLabel#Muted, QLabel#SectionLabel, QLabel#SettingsBuild { color: %yordamchi%; }
 QLabel#DictNoTranslate { color: %ochiq%; font-size: 12px; }
 QPushButton#DictFilter { background: transparent; border: 1px solid %chegara%; border-radius: 13px; padding: 4px 11px; color: %yordamchi%; }
 QPushButton#DictFilter:hover { color: %matn%; border-color: %yordamchi%; }

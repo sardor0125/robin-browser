@@ -1,5 +1,7 @@
 #include "SettingsPage.h"
 
+#include "BuildInfo.h"
+
 #include "SafeFile.h"
 
 #include <QPointer>
@@ -247,6 +249,15 @@ SettingsPage::SettingsPage(bool maxfiy, QWidget* parent)
         buildKids();
     }
     buildPrivacy();
+
+    // Yig'ish belgisi: qaysi versiya va commit ishlayotgani (xato haqida yozganda shu qator kerak).
+    auto* build = new QLabel(buildinfo::label(), holder);
+    build->setObjectName(QStringLiteral("SettingsBuild"));
+    build->setAlignment(Qt::AlignCenter);
+    build->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    build->setAccessibleName(tr("Yig'ish: %1").arg(buildinfo::label()));
+    build->setToolTip(tr("Versiya, commit va yig'ish sanasi"));
+    cardsLay_->addWidget(build);
 
     empty_ = new QLabel(tr("Hech narsa topilmadi. Boshqa so'z bilan qidirib ko'ring."), holder);
     empty_->setObjectName(QStringLiteral("Muted"));

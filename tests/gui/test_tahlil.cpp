@@ -1,6 +1,8 @@
 // Robin_Tahlil.md bo'yicha tuzatishlar sinovlari (A01–J06).
 // Har sinov nomi tahlildagi band raqami bilan boshlanadi. Internetga chiqilmaydi.
+#include <QVersionNumber>
 #include "AppInit.h"
+#include "BuildInfo.h"
 #include "CaptureOverlay.h"
 #include "DesignPicker.h"
 #include "OcrEngine.h"
@@ -793,6 +795,23 @@ private slots:
 
     // H08: kasrli masshtabda (125%, 150%, 175%) ma'lum rangli kataklardan har bir mantiqiy
     // pikselda aynan o'sha katak rangi olinadi — bir piksel siljish yo'q.
+    // J05: har yig'ishda versiya, commit va sana bir xil belgi bilan ko'rinadi.
+    void j05_yigishBelgisi()
+    {
+        QCOMPARE(buildinfo::version(), QCoreApplication::applicationVersion());
+        QVERIFY(QVersionNumber::fromString(buildinfo::version()) >= QVersionNumber(0, 2, 0));
+        const QString c = buildinfo::commit();
+        static const QRegularExpression hex(QStringLiteral("^[0-9a-f]{7}$"));
+        QVERIFY2(c == QStringLiteral("noma'lum") || hex.match(c).hasMatch(), qPrintable(c));
+        QVERIFY(QDate::fromString(buildinfo::date(), Qt::ISODate).isValid());
+        QVERIFY(buildinfo::label().contains(buildinfo::version()) && buildinfo::label().contains(c));
+        SettingsPage p(false);
+        auto* lbl = p.findChild<QLabel*>(QStringLiteral("SettingsBuild"));
+        QVERIFY(lbl);
+        QCOMPARE(lbl->text(), buildinfo::label());
+        QVERIFY(lbl->accessibleName().contains(buildinfo::version()));
+    }
+
     void h08_rangKasrliMasshtab()
     {
         const QColor ranglar[4] = {QColor(220, 40, 40), QColor(30, 160, 60), QColor(40, 80, 220), QColor(240, 200, 20)};

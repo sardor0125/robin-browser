@@ -42,13 +42,13 @@ jobs:
 
       - name: Sinovlar (yadro)
         shell: cmd
-        run: ctest --test-dir build -L core --output-on-failure
+        run: ctest --test-dir build -L core --output-on-failure --output-log build\ctest-core.log
 
       # Oyna sinovlari ham majburiy: biri yiqilsa paket yig'ilmaydi (tahlil J01).
       - name: Sinovlar (oyna, WebEngine)
         id: gui
         shell: cmd
-        run: ctest --test-dir build -R "^test_" --output-on-failure --timeout 300
+        run: ctest --test-dir build -R "^test_" --output-on-failure --timeout 300 --output-log build\ctest-gui.log
 
       - name: Xato bergan oyna sinovlari tafsiloti
         if: failure() && steps.gui.outcome == 'failure'
@@ -95,6 +95,22 @@ jobs:
               Where-Object { $_.Name -notin @("qgif.dll", "qico.dll", "qjpeg.dll", "qsvg.dll", "qwebp.dll") } | Remove-Item -Force
           # Debug belgilar va boshqa qoldiqlar
           Get-ChildItem $app -Recurse -Include *.pdb, *.ilk, *.lib, *.exp -ErrorAction SilentlyContinue | Remove-Item -Force
+
+          # Yig'ish belgisi (tahlil J05): versiya, commit, sana va shu yig'ishdagi sinov natijasi.
+          $ver = (Select-String -Path CMakeLists.txt -Pattern 'VERSION\s+(\d+\.\d+\.\d+)' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $sum = @()
+          foreach ($f in @("build\ctest-core.log", "build\ctest-gui.log")) {
+            if (Test-Path $f) { $sum += (Get-Content $f | Select-String -Pattern 'tests passed' | ForEach-Object { "  " + (Split-Path $f -Leaf) + ": " + $_.Line.Trim() }) }
+          }
+          $info = @(
+            "Robin $ver",
+            "Commit: $($env:GITHUB_SHA.Substring(0,7)) ($env:GITHUB_SHA)",
+            "Yig'ilgan: $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC",
+            "Yig'ish sahifasi: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID",
+            "Sinovlar (shu yig'ishda):"
+          ) + $sum
+          $info | Set-Content -Encoding utf8 "$root\VERSIYA.txt"
+          Get-Content "$root\VERSIYA.txt" | Write-Host
 
           Write-Host "===== Paket tarkibi ====="
           Get-ChildItem $root | Format-Table Name, Length -AutoSize | Out-String | Write-Host
@@ -274,5 +290,7 @@ jobs:
             smoke.png
             perf/
             build/Testing/Temporary/LastTest.log
+            build/ctest-core.log
+            build/ctest-gui.log
             build/test-results/
           if-no-files-found: ignore

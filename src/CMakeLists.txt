@@ -75,6 +75,7 @@ add_library(robin_browser STATIC
     ui/Theme.h                      ui/Theme.cpp
     ui/Toolbar.h                    ui/Toolbar.cpp
     app/AppInit.h                   app/AppInit.cpp
+    app/BuildInfo.h                 app/BuildInfo.cpp
     ${CMAKE_SOURCE_DIR}/resources/robin.qrc
 )
 target_include_directories(robin_browser PUBLIC
@@ -83,7 +84,23 @@ target_include_directories(robin_browser PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/ui
     ${CMAKE_CURRENT_SOURCE_DIR}/app
 )
-target_compile_definitions(robin_browser PUBLIC ROBIN_VERSION="${PROJECT_VERSION}")
+# Yig'ish belgisi (tahlil J05): CI'da GITHUB_SHA, uyda git; topilmasa bo'sh — «noma'lum» ko'rinadi.
+set(ROBIN_COMMIT "$ENV{GITHUB_SHA}")
+if(NOT ROBIN_COMMIT)
+    find_package(Git QUIET)
+    if(GIT_FOUND)
+        execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --short=7 HEAD
+                        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+                        OUTPUT_VARIABLE ROBIN_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    endif()
+endif()
+string(SUBSTRING "${ROBIN_COMMIT}" 0 7 ROBIN_COMMIT_SHORT)
+string(TIMESTAMP ROBIN_BUILD_DATE "%Y-%m-%d" UTC)
+message(STATUS "Robin ${PROJECT_VERSION} · commit ${ROBIN_COMMIT_SHORT} · ${ROBIN_BUILD_DATE}")
+target_compile_definitions(robin_browser PUBLIC
+    ROBIN_VERSION="${PROJECT_VERSION}"
+    ROBIN_COMMIT="${ROBIN_COMMIT_SHORT}"
+    ROBIN_BUILD_DATE="${ROBIN_BUILD_DATE}")
 target_link_libraries(robin_browser PUBLIC
     robin_core
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Sql Qt6::Svg Qt6::Pdf

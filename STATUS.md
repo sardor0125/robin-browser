@@ -1,8 +1,34 @@
-# Robin Browser — holat (A bosqichi tasdiqlangan, B bosqichi ishlanmoqda)
+# Robin Browser — holat
 
-**Sana:** 2026-12-16 · **Versiya:** 0.1.0 (Debug) · **Bosqich:** A tayyor, sizning tekshiruvingiz kutilmoqda.
+**Versiya:** 0.2.0 · **Yangilangan:** 2026-12-18 · **Yig‘ish:** Debug (uyda) va Release paket (GitHub Actions, ruxsatingiz bilan).
 
-**Keyingi qadam:** siz tayyor `Robin-Windows-x64` paketini ochib tekshirasiz (pastdagi 1a-bo‘lim). Tasdiqlaganingizdan keyingina B bosqichi boshlanadi. Installer faqat ruxsatingiz bilan tayyorlanadi.
+Har bir yig‘ish o‘z belgisini oladi: `Robin 0.2.0 · <commit> · <sana>`. Bu qator Sozlamalar oynasining eng pastida, Windows paketidagi `VERSIYA.txt` faylida (shu yig‘ishdagi sinov natijasi bilan birga) va CI yig‘ish sahifasida bir xil ko‘rinadi. Xato haqida yozganda shu qatorni yuboring.
+
+**Bosqichlar:** A tasdiqlangan. B, Robin Kids, Sozlamalar/Robin Focus/Lug‘at/5 dizayn va texnik tahlil bo‘yicha tuzatishlar topshirildi, sizning tekshiruvingizni kutmoqda. C bosqichi va installer faqat ruxsatingiz bilan.
+
+## 0. Funksiyalar holati
+
+Uch alohida belgi: **Yozildi** — kod bor. **Avtomatik sinov** — sinov dasturi Windows’da (CI) va Linux’da o‘tadi. **Siz tasdiqladingiz** — o‘z kompyuteringizda ko‘rib, ma’qul dedingiz.
+
+| Funksiya | Yozildi | Avtomatik sinov | Siz tasdiqladingiz |
+|---|---|---|---|
+| A bosqichi: oyna, varaqlar, manzil qatori, tarix, xatcho‘plar, yuklamalar, maxfiy oyna | ✓ | ✓ (`test_browser`, yadro sinovlari) | ✓ 2026-12-17 |
+| Windows paketi (Robin.exe + kerakli DLL’lar) | ✓ | ✓ (toza papkada ochilish sinovi) | ✓ 2026-12-17 |
+| B/1 Tejamkorlik (fondagi varaqlarni uxlatish) | ✓ | ✓ | kutilmoqda |
+| B/2 Brauzer xotirasi | ✓ | ✓ | kutilmoqda |
+| B/3 Jonli bosh sahifa | ✓ | ✓ | kutilmoqda |
+| B/4 Saytni moslash | ✓ | ✓ | kutilmoqda |
+| B/5 Lug‘at (tildan mustaqil o‘qish) | ✓ | ✓ | kutilmoqda |
+| B/6 Alt+C hududdan olish (rang, matn, rasm) | ✓ | ✓ (OCR tillari Windows’da sinalmagan) | kutilmoqda |
+| Robin Focus (RF) | ✓ | ✓ | kutilmoqda |
+| Robin Kids | ✓ | ✓ (`test_kids`) | kutilmoqda |
+| Sozlamalar oynasi | ✓ | ✓ | kutilmoqda |
+| 5 dizayn: Original, Aurora, Pearl, Eclipse, Samarqand | ✓ | ✓ (`test_browser`, `test_tahlil`) | kutilmoqda |
+| Sahifa aylantirish tezligi (video karta rejimi) | ✓ | qisman: CI’da video karta yo‘q | kutilmoqda (sekinlik haqida aytgansiz) |
+| Texnik tahlil (72 band) bo‘yicha tuzatishlar | ✓ | ✓ (`test_tahlil` va boshqalar) | kutilmoqda — ro‘yxat: `docs/TAHLIL_TUZATISHLAR.md` |
+| C bosqichi, installer | — | — | ruxsatingizni kutadi |
+
+---
 
 Belgilar: **O‘tdi** — ishlaydi va dalil bor. **Qisman** — ishlaydi, lekin cheklov bor. **Sinab bo‘lmadi** — kod yozilgan, lekin bu muhitda tekshirib bo‘lmaydi (Windows ro‘yxatiga qo‘shilgan). **Xato** — ishlamaydi.
 
@@ -363,7 +389,7 @@ Bu bandlarni konteynerda tekshirib bo‘lmadi. Iltimos, `README_UZ.md` bo‘yich
 - Ruscha va inglizcha tarjimalar — fayllar tayyor, matnlar tarjima qilinmagan.
 - Uch xil tarixning uchinchisi (kontent xotirasi) — B bosqichida.
 
-**Ruxsatingizni kutayotganlar:** installer, B va C bosqichlari. (Windows paketi 1a-bo‘limda — tayyor.)
+**Ruxsatingizni kutayotganlar:** installer va C bosqichi. (B bosqichi topshirilgan; Windows paketi 1a-bo‘limda.)
 
 ### 7a. Qo‘llanadigan sahifa turlari (tahlil J04)
 
