@@ -13,6 +13,8 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPropertyAnimation>
+#include <QTimer>
+#include <cmath>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -32,16 +34,15 @@ TabList::TabList(QWidget* parent)
     setFocusPolicy(Qt::StrongFocus);
     setAccessibleName(tr("Ochiq varaqlar"));
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-    spinner_ = new QVariantAnimation(this);
-    spinner_->setStartValue(0.0);
-    spinner_->setEndValue(360.0);
-    spinner_->setDuration(900);
-    spinner_->setLoopCount(-1);
-    connect(spinner_, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) {
-        spin_ = v.toReal();
+    // Aylanuvchi belgi har kadrda emas, sekundiga ~10 marta yangilanadi:
+    // har yangilanish butun oynani qayta yig'ishga sabab bo'ladi (veb ko'rinish ustida).
+    spinner_ = new QTimer(this);
+    spinner_->setInterval(100);
+    connect(spinner_, &QTimer::timeout, this, [this] {
+        spin_ = std::fmod(spin_ + 36.0, 360.0);
         for (int i = 0; i < rows_.size(); ++i) {
             if (rows_[i].loading) {
-                update(rowRect(i).adjusted(0, 0, 0, 0));
+                update(rowRect(i));
             }
         }
     });
@@ -54,8 +55,27 @@ QSize TabList::sizeHint() const
     return {collapsed_ ? 40 : 200, std::max(1, int(rows_.size())) * (rowHeight() + 4)};
 }
 
+namespace {
+bool sameRow(const TabRow& a, const TabRow& b)
+{
+    return a.title == b.title && a.url == b.url && a.icon.cacheKey() == b.icon.cacheKey() && a.loading == b.loading
+        && a.audible == b.audible && a.muted == b.muted && a.pinned == b.pinned && a.dormant == b.dormant
+        && a.group == b.group;
+}
+} // namespace
+
 void TabList::setRows(const QList<TabRow>& rows, int current)
 {
+    // Yuklanish paytida bu juda tez-tez chaqiriladi: hech narsa o'zgarmagan bo'lsa qayta chizmaymiz.
+    if (current == current_ && rows.size() == rows_.size()) {
+        bool same = true;
+        for (int i = 0; same && i < rows.size(); ++i) {
+            same = sameRow(rows[i], rows_[i]);
+        }
+        if (same) {
+            return;
+        }
+    }
     rows_ = rows;
     current_ = current;
     if (focusRow_ >= rows_.size()) {
@@ -66,7 +86,7 @@ void TabList::setRows(const QList<TabRow>& rows, int current)
         anyLoading = anyLoading || r.loading;
     }
     if (anyLoading && Theme::instance().duration() > 0) {
-        if (spinner_->state() != QAbstractAnimation::Running) {
+        if (!spinner_->isActive()) {
             spinner_->start();
         }
     } else {

@@ -105,7 +105,10 @@ BrowserWindow::BrowserWindow(bool maxfiy, QWidget* parent)
         toast_->show(ok ? tr("Yuklab olindi: %1").arg(name) : tr("Yuklab bo'lmadi: %1").arg(name), tr("Ko'rsatish"),
                      [this] { openPanel(QStringLiteral("downloads")); });
     });
-    connect(&Storage::instance(), &Storage::bookmarksChanged, this, &BrowserWindow::refreshChrome);
+    connect(&Storage::instance(), &Storage::bookmarksChanged, this, [this] {
+        bookmarksDirty_ = true;
+        refreshChrome();
+    });
     connect(&Theme::instance(), &Theme::changed, this, [this] {
         root_->setStyleSheet(maxfiy_ ? Theme::instance().styleSheet(true) : QString());
         applyDarkCaption();
@@ -685,7 +688,13 @@ void BrowserWindow::refreshChrome()
     toolbar_->setNavState(t->nav()->canBack(), t->nav()->canForward(), t->isLoading());
     toolbar_->setStarEnabled(!u.isEmpty() && (scheme == QLatin1String("http") || scheme == QLatin1String("https")
                                               || scheme == QLatin1String("file")));
-    toolbar_->setBookmarked(!u.isEmpty() && Storage::instance().bookmarkForUrl(u.toString()).has_value());
+    // Xatcho'p bazadan faqat manzil o'zgarganda (yoki xatcho'plar o'zgarganda) so'raladi.
+    if (u != bookmarkCheckedUrl_ || bookmarksDirty_) {
+        bookmarkCheckedUrl_ = u;
+        bookmarksDirty_ = false;
+        bookmarkedCached_ = !u.isEmpty() && Storage::instance().bookmarkForUrl(u.toString()).has_value();
+    }
+    toolbar_->setBookmarked(bookmarkedCached_);
     toolbar_->setZoom(t->isNewTab() ? 1.0 : t->zoom());
     if (focus_->siteFor(u)) {
         toolbar_->setFocusState(focus_->isEnabled(u) ? FocusState::Yoqilgan : FocusState::Ochiq);

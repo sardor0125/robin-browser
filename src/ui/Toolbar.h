@@ -97,6 +97,7 @@ private:
     SiteState siteState_ = SiteState::Ichki;
     FocusState focusState_ = FocusState::QoidaYoq;
     bool focusStateSet_ = false;
+    int zoomPct_ = -1;
     bool loading_ = false;
     bool bookmarked_ = false;
     bool maximized_ = false;

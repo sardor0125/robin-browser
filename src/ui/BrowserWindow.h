@@ -9,6 +9,7 @@
 #include <QList>
 #include <QMainWindow>
 #include <QPointer>
+#include <QUrl>
 
 class QStackedLayout;
 class QMenu;
@@ -92,6 +93,9 @@ private:
     bool maxfiy_;
     bool refreshPending_ = false;
     bool refreshChromePending_ = false;
+    QUrl bookmarkCheckedUrl_;
+    bool bookmarkedCached_ = false;
+    bool bookmarksDirty_ = true;
     bool compact_ = false;
     QList<BrowserTab*> tabs_;
     int current_ = -1;

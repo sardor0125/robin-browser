@@ -233,7 +233,14 @@ void Toolbar::setNavState(bool canBack, bool canForward, bool loading)
         loading_ = loading;
         reload_->setToolTip(loading ? tr("To'xtatish (Esc)") : tr("Yangilash (Ctrl+R)"));
         reload_->setAccessibleName(loading ? tr("To'xtatish") : tr("Yangilash"));
-        restyle();
+        // Faqat bitta tugma belgisi almashadi, butun panelni qayta bezash shart emas.
+        const Palette& pal = Theme::instance().palette();
+        QIcon i = Icons::get(loading ? Ic::Stop : Ic::Reload, pal.matn);
+        const QIcon dis = Icons::get(loading ? Ic::Stop : Ic::Reload, pal.ochiqMatn);
+        for (int s : {16, 18, 20, 24, 32, 40}) {
+            i.addPixmap(dis.pixmap(s, s), QIcon::Disabled);
+        }
+        reload_->setIcon(i);
     }
 }
 
@@ -292,6 +299,10 @@ void Toolbar::setStarEnabled(bool on)
 void Toolbar::setZoom(double factor)
 {
     const int pct = qRound(factor * 100);
+    if (pct == zoomPct_) {
+        return;
+    }
+    zoomPct_ = pct;
     zoom_->setVisible(pct != 100);
     zoom_->setText(QStringLiteral("%1%").arg(pct));
     zoom_->setAccessibleName(tr("Masshtab %1%").arg(pct));

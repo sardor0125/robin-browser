@@ -33,10 +33,9 @@ protected:
 
 private:
     qreal shown_ = 0;
-    qreal target_ = 0;
     bool loading_ = false;
     qreal opacity_ = 0;
-    QVariantAnimation* anim_;
+    int drawnPx_ = -1;
     QTimer* fade_;
 };
 

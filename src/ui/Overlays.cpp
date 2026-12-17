@@ -23,42 +23,36 @@ LoadingBar::LoadingBar(QWidget* parent)
     setAttribute(Qt::WA_TransparentForMouseEvents);
     setAttribute(Qt::WA_NoSystemBackground);
     setFixedHeight(3);
-    anim_ = new QVariantAnimation(this);
-    connect(anim_, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) {
-        shown_ = v.toReal();
-        update();
-    });
     fade_ = new QTimer(this);
     fade_->setSingleShot(true);
     connect(fade_, &QTimer::timeout, this, [this] {
         opacity_ = 0;
         shown_ = 0;
+        drawnPx_ = -1;
         update();
     });
 }
 
 void LoadingBar::setProgress(int percent, bool loading)
 {
+    // Har kadrli animatsiya yo'q: chiziq faqat ko'rinadigan eni o'zgarganda qayta chiziladi.
+    // Veb sahifa ustidagi har bir qayta chizish butun oynani qayta yig'ishga olib keladi.
     loading_ = loading;
     // Boshlanishda kichik qadam: foydalanuvchi bosilganini darhol ko'radi.
-    target_ = loading ? std::max(0.08, percent / 100.0) : 1.0;
+    const qreal target = loading ? std::max(0.08, percent / 100.0) : 1.0;
     if (loading) {
         fade_->stop();
         opacity_ = 1;
-    }
-    const int dur = Theme::instance().duration(180);
-    anim_->stop();
-    if (dur == 0) {
-        shown_ = target_;
-        update();
+        // Yangi yuklanish boshlansa (kichikroq qiymat) chiziq boshidan boshlanadi.
+        shown_ = target;
     } else {
-        anim_->setDuration(dur);
-        anim_->setStartValue(target_ < shown_ ? 0.0 : shown_);
-        anim_->setEndValue(target_);
-        anim_->start();
-    }
-    if (!loading) {
+        shown_ = 1.0;
         fade_->start(Theme::instance().duration(250) + 60);
+    }
+    const int px = opacity_ > 0 ? int(width() * shown_) : -1;
+    if (px != drawnPx_) {
+        drawnPx_ = px;
+        update();
     }
 }
 

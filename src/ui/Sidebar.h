@@ -15,6 +15,7 @@ class QToolButton;
 class QScrollArea;
 class QPropertyAnimation;
 class QVariantAnimation;
+class QTimer;
 
 namespace robin {
 
@@ -76,7 +77,7 @@ private:
     QPoint pressPos_;
     bool dragging_ = false;
     int dragTarget_ = -1;
-    QVariantAnimation* spinner_;
+    QTimer* spinner_;
     qreal spin_ = 0;
 };
 
