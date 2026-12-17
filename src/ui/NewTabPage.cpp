@@ -174,40 +174,13 @@ bool linkDialog(QWidget* parent, const QString& heading, QString& title, QString
 
 // ------------------------------------------------------------------
 
-namespace {
-
-// Fon rasmi butun dastur uchun bir marta o'qiladi (har yangi varaqda 1.4 MB PNG qayta o'qilmasin).
-const QPixmap& wallpaperSource()
-{
-    static const QPixmap px(QStringLiteral(":/robin/assets/Robin_Wallpaper.png"));
-    return px;
-}
-
-// Oyna o'lchamiga moslangan nusxa ham umumiy: barcha yangi varaqlar bir xil o'lchamda.
-const QPixmap& scaledWallpaper(const QSize& target, qreal dpr)
-{
-    static QPixmap scaled;
-    static QSize scaledFor;
-    if (scaledFor != target) {
-        const QPixmap s =
-            wallpaperSource().scaled(target, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-        const QRect crop((s.width() - target.width()) / 2, (s.height() - target.height()) / 2, target.width(),
-                         target.height());
-        scaled = s.copy(crop);
-        scaled.setDevicePixelRatio(dpr);
-        scaledFor = target;
-    }
-    return scaled;
-}
-
-} // namespace
-
 NewTabPage::NewTabPage(bool maxfiy, QWidget* parent)
     : QWidget(parent), maxfiy_(maxfiy)
 {
     setObjectName(QStringLiteral("NewTabPage"));
     setAttribute(Qt::WA_OpaquePaintEvent);
     pages().append(this);
+    wallpaper_.load(QStringLiteral(":/robin/assets/Robin_Wallpaper.png"));
 
     auto* outer = new QVBoxLayout(this);
     outer->setContentsMargins(24, 24, 24, 24);
@@ -563,12 +536,19 @@ void NewTabPage::paintEvent(QPaintEvent*)
     QPainter p(this);
     const Palette& pal = Theme::instance().palette();
     const bool useWallpaper = !maxfiy_ && pal.qorongi && Settings::instance().ntpBackground() != QLatin1String("gradient")
-                              && !wallpaperSource().isNull();
+                              && !wallpaper_.isNull();
     if (useWallpaper) {
         // «Cover» kesish: rasm cho'zilmaydi va takrorlanmaydi, markaz saqlanadi.
-        // Rasm bir marta o'qiladi va kesilgan nusxasi hamma varaqlar uchun umumiy.
         const qreal dpr = devicePixelRatioF();
-        const QPixmap& scaled_ = scaledWallpaper(size() * dpr, dpr);
+        const QSize target = size() * dpr;
+        if (scaledFor_ != target) {
+            const QPixmap s = wallpaper_.scaled(target, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+            const QRect crop((s.width() - target.width()) / 2, (s.height() - target.height()) / 2, target.width(),
+                             target.height());
+            scaled_ = s.copy(crop);
+            scaled_.setDevicePixelRatio(dpr);
+            scaledFor_ = target;
+        }
         p.drawPixmap(0, 0, scaled_);
         return;
     }

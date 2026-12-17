@@ -438,9 +438,12 @@ BrowserTab* BrowserWindow::addTab(const QUrl& url, bool activate, bool afterCurr
 
 void BrowserWindow::connectTab(BrowserTab* tab)
 {
-    // Sahifa yuklanayotganda «changed» bir necha o'n marta keladi (sarlavha, ikonka, manzil...).
-    // Har biriga darhol butun panelni qayta chizmaymiz: bitta navbatdagi yangilashga yig'amiz.
-    connect(tab, &BrowserTab::changed, this, [this, tab] { scheduleRefresh(tab == currentTab()); });
+    connect(tab, &BrowserTab::changed, this, [this, tab] {
+        refreshTabs();
+        if (tab == currentTab()) {
+            refreshChrome();
+        }
+    });
     connect(tab, &BrowserTab::loadProgress, this, [this, tab](int p) {
         if (tab == currentTab()) {
             loading_->setProgress(p, tab->isLoading());
@@ -618,27 +621,6 @@ WindowState BrowserWindow::sessionState() const
     w.current = std::max(0, current_);
     w.geometry = saveGeometry();
     return w;
-}
-
-void BrowserWindow::scheduleRefresh(bool chrome)
-{
-    refreshChromePending_ = refreshChromePending_ || chrome;
-    if (refreshPending_) {
-        return;
-    }
-    refreshPending_ = true;
-    QMetaObject::invokeMethod(
-        this,
-        [this] {
-            const bool chromeToo = refreshChromePending_;
-            refreshPending_ = false;
-            refreshChromePending_ = false;
-            refreshTabs();
-            if (chromeToo) {
-                refreshChrome();
-            }
-        },
-        Qt::QueuedConnection);
 }
 
 void BrowserWindow::refreshTabs()

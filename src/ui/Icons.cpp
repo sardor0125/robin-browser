@@ -103,11 +103,10 @@ class SvgEngine : public QIconEngine {
 public:
     SvgEngine(Ic nom, QColor oddiy, QColor faol) : nom_(nom), oddiy_(std::move(oddiy)), faol_(std::move(faol)) {}
 
-    void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode, QIcon::State state) override
+    void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode, QIcon::State) override
     {
-        // SVG har chizishda qayta tahlil qilinmasin: tayyor rasm keshdan olinadi.
-        const qreal dpr = painter->device() ? painter->device()->devicePixelRatioF() : 1.0;
-        painter->drawPixmap(rect, scaledPixmap(rect.size(), mode, state, dpr));
+        QSvgRenderer r(Icons::svg(nom_, rangi(mode)).toUtf8());
+        r.render(painter, QRectF(rect));
     }
 
     QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override
@@ -115,7 +114,7 @@ public:
         return scaledPixmap(size, mode, state, 1.0);
     }
 
-    QPixmap scaledPixmap(const QSize& size, QIcon::Mode mode, QIcon::State, qreal scale) override
+    QPixmap scaledPixmap(const QSize& size, QIcon::Mode mode, QIcon::State state, qreal scale) override
     {
         const QColor rang = rangi(mode);
         const QString kalit = QStringLiteral("robin-ic-%1-%2x%3-%4-%5")
@@ -130,8 +129,7 @@ public:
         pm.fill(Qt::transparent);
         QPainter p(&pm);
         p.setRenderHint(QPainter::Antialiasing);
-        QSvgRenderer r(Icons::svg(nom_, rang).toUtf8());
-        r.render(&p, QRectF(0, 0, size.width(), size.height()));
+        paint(&p, QRect(QPoint(0, 0), size), mode, state);
         p.end();
         QPixmapCache::insert(kalit, pm);
         return pm;

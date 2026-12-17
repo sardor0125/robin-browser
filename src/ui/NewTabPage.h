@@ -67,6 +67,9 @@ private:
     QPushButton* resumeButton_;
     QToolButton* resumeClose_;
     Suggestions* suggestions_;
+    QPixmap wallpaper_;
+    QPixmap scaled_;
+    QSize scaledFor_;
 };
 
 } // namespace robin
