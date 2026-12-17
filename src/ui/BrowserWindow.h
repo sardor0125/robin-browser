@@ -71,6 +71,9 @@ public:
     void toggleFocusMode();
     void showToast(const QString& text);
 
+    // Kompyuter xotirasining shu foizi band bo'lsa, uxlatish o'chiq bo'lsa ham eski fon varaqlari uxlaydi.
+    static constexpr int kLowMemoryLoad = 85;
+
     // Tejamkorlik: uzoq ishlatilmagan varaqlarni uxlatadi (sozlamada yoqilgan bo'lsa).
     // nowMs — hozirgi vaqt (sinovlarda kelajak vaqti beriladi). Natija asinxron;
     // tekshiruvdan o'tgan nomzodlar soni qaytadi.

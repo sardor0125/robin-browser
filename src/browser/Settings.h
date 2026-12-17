@@ -58,6 +58,22 @@ public:
     bool smoothScroll() const;      // silliq (animatsiyali) aylantirish; standart o'chiq — sekin kompyuterlarda qotiradi
     void setSmoothScroll(bool on);
 
+    // Video karta: "auto" (tavsiya), "opengl" (muqobil usul) yoki "off" (faqat protsessor).
+    // O'zgarishi Robin qayta ochilganda kuchga kiradi.
+    QString graphicsMode() const;
+    void setGraphicsMode(const QString& v);   // yangi rejim tanlansa, zaxira holati ham tozalanadi
+    bool graphicsFallback() const;            // majburlab yoqish oldin ishlamagan — xavfsiz yo'lda
+    void setGraphicsFallback(bool on);
+    bool graphicsProbePending() const;        // shu ishga tushish hali «sinovda»
+    void setGraphicsProbePending(bool on);
+
+    // Xotira kam qolganda (kompyuter xotirasining 85%+ band) eski fon varaqlarini uxlatish.
+    // «Uzoq ishlatilmagan varaqlarni uxlatish» o'chiq bo'lsa ham ishlaydi; standart yoqilgan.
+    bool lowMemorySleep() const;
+    void setLowMemorySleep(bool on);
+
+    void sync();
+
     bool compactTitleBar() const;   // tajribaviy: o'z sarlavha paneli
     void setCompactTitleBar(bool on);
 

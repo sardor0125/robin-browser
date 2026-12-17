@@ -165,4 +165,39 @@ MemoryUsage ProcessStats::memory()
 
 #endif
 
+int ProcessStats::systemMemoryLoad()
+{
+#ifdef Q_OS_WIN
+    MEMORYSTATUSEX st;
+    st.dwLength = sizeof(st);
+    if (GlobalMemoryStatusEx(&st)) {
+        return int(st.dwMemoryLoad);
+    }
+    return -1;
+#else
+    QFile f(QStringLiteral("/proc/meminfo"));
+    if (!f.open(QIODevice::ReadOnly)) {
+        return -1;
+    }
+    qint64 total = 0;
+    qint64 avail = -1;
+    const QList<QByteArray> lines = f.readAll().split('\n');
+    for (const QByteArray& line : lines) {
+        const QList<QByteArray> parts = line.simplified().split(' ');
+        if (parts.size() < 2) {
+            continue;
+        }
+        if (parts[0] == "MemTotal:") {
+            total = parts[1].toLongLong();
+        } else if (parts[0] == "MemAvailable:") {
+            avail = parts[1].toLongLong();
+        }
+    }
+    if (total <= 0 || avail < 0) {
+        return -1;
+    }
+    return int(100 - (avail * 100) / total);
+#endif
+}
+
 } // namespace robin

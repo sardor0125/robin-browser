@@ -1,6 +1,7 @@
 #include "AppInit.h"
 
 #include "BrowserWindow.h"
+#include "Graphics.h"
 #include "LiveChecker.h"
 #include "LiveStore.h"
 #include "ProfileManager.h"
@@ -41,6 +42,7 @@ void prepareApplication()
     QCoreApplication::setApplicationVersion(QStringLiteral(ROBIN_VERSION));
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
     QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
+    graphics::applyBeforeApp();   // video karta: QApplication va WebEngine'dan oldin
 }
 
 void initApplication(QApplication& app)
@@ -115,6 +117,7 @@ void startBackgroundServices()
 
 void shutdownApplication()
 {
+    graphics::noteCleanExit();
     LiveChecker::instance().shutdown();
     const QList<BrowserWindow*> ws = BrowserWindow::windows();
     for (BrowserWindow* w : ws) {

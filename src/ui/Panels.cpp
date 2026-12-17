@@ -1,5 +1,7 @@
 #include "Panels.h"
 
+#include "Graphics.h"
+
 #include "BrowserWindow.h"
 #include "ProcessStats.h"
 
@@ -686,6 +688,38 @@ SettingsPage::SettingsPage(bool maxfiy, QWidget* parent)
     connect(smooth, &QCheckBox::toggled, this, [](bool on) { Settings::instance().setSmoothScroll(on); });
     l->addWidget(smooth);
     muted(tr("Kuchsiz yoki band kompyuterda o'chiq turgani tezroq: sahifa g'ildirakka darhol ergashadi."));
+
+    // Video karta
+    auto* gpuRow = new QHBoxLayout();
+    auto* gpuLab = new QLabel(tr("Video karta"), holder);
+    auto* gpu = new QComboBox(holder);
+    gpu->setObjectName(QStringLiteral("GraphicsMode"));
+    gpu->setAccessibleName(tr("Video karta"));
+    gpu->addItem(tr("Avtomatik (tavsiya)"), QStringLiteral("auto"));
+    gpu->addItem(tr("Muqobil usul (OpenGL)"), QStringLiteral("opengl"));
+    gpu->addItem(tr("O'chiq, faqat protsessor"), QStringLiteral("off"));
+    gpu->setCurrentIndex(std::max(0, gpu->findData(s.graphicsMode())));
+    gpuRow->addWidget(gpuLab, 1);
+    gpuRow->addWidget(gpu);
+    l->addLayout(gpuRow);
+    auto* gpuNote = new QLabel(holder);
+    gpuNote->setObjectName(QStringLiteral("Muted"));
+    gpuNote->setWordWrap(true);
+    gpuNote->setText(graphics::activeDescription());
+    gpuNote->setVisible(!gpuNote->text().isEmpty());
+    l->addWidget(gpuNote);
+    connect(gpu, &QComboBox::currentIndexChanged, this, [gpu, gpuNote] {
+        Settings::instance().setGraphicsMode(gpu->currentData().toString());
+        gpuNote->setText(tr("Robin'ni yopib qayta ochganingizda kuchga kiradi."));
+        gpuNote->setVisible(true);
+    });
+    muted(tr("Sahifalar sekin aylanayotgan bo'lsa: avval «Avtomatik», yordam bermasa «Muqobil usul». "
+             "Video karta ishlayaptimi, «Holatini ko'rish» tugmasi ko'rsatadi: «Compositing» qatorida "
+             "«Hardware accelerated» yozilgan bo'lishi kerak."));
+    auto* gpuBtn = new QPushButton(tr("Holatini ko'rish"), holder);
+    gpuBtn->setObjectName(QStringLiteral("GraphicsStatusButton"));
+    connect(gpuBtn, &QPushButton::clicked, this, [this] { emit openUrl(QUrl(QStringLiteral("chrome://gpu")), true); });
+    l->addWidget(gpuBtn, 0, Qt::AlignLeft);
     auto* zoomRow = new QHBoxLayout();
     auto* zl = new QLabel(tr("Standart masshtab"), holder);
     auto* zoom = new QComboBox(holder);
@@ -777,6 +811,13 @@ SettingsPage::SettingsPage(bool maxfiy, QWidget* parent)
     muted(tr("Uxlagan varaq xotiradan chiqadi, lekin ro'yxatda qoladi: bossangiz o'sha joyidan qayta ochiladi. "
              "Ovoz chiqarayotgan, kamera yoki mikrofon ishlatayotgan, fayl yuklayotgan va formasida "
              "yuborilmagan matn bor varaqlar hech qachon uxlatilmaydi. Varaq ustida o'ng tugma → «Varaqni uxlatish» bilan qo'lda ham bo'ladi."));
+    auto* lowMem = new QCheckBox(tr("Kompyuter xotirasi tugay boshlasa, eski varaqlarni uxlatish"), holder);
+    lowMem->setObjectName(QStringLiteral("LowMemorySleep"));
+    lowMem->setChecked(s.lowMemorySleep());
+    connect(lowMem, &QCheckBox::toggled, this, [](bool on) { Settings::instance().setLowMemorySleep(on); });
+    l->addWidget(lowMem);
+    muted(tr("Xotiraning %1% dan ko'pi band bo'lsa, 30 daqiqadan beri ochilmagan fon varaqlari uxlaydi. "
+             "Yuqoridagi uxlatish o'chiq bo'lsa ham ishlaydi.").arg(BrowserWindow::kLowMemoryLoad));
     auto* statRow = new QHBoxLayout();
     auto* stat = new QLabel(holder);
     stat->setObjectName(QStringLiteral("Muted"));
@@ -1183,6 +1224,7 @@ SidePanel::SidePanel(bool maxfiy, DownloadManager* dm, QWidget* parent)
     connect(history_, &HistoryPage::openUrl, this, &SidePanel::openUrl);
     connect(bookmarks_, &BookmarksPage::openUrl, this, &SidePanel::openUrl);
     connect(settings_, &SettingsPage::message, this, &SidePanel::message);
+    connect(settings_, &SettingsPage::openUrl, this, &SidePanel::openUrl);
     connect(memory_, &MemoryPage::message, this, &SidePanel::message);
     connect(memory_, &MemoryPage::openTarget, this, &SidePanel::openMemory);
     connect(memory_, &MemoryPage::restoreGroup, this, &SidePanel::restoreGroup);

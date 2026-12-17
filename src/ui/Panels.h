@@ -82,6 +82,7 @@ public:
 
 signals:
     void message(const QString& text);
+    void openUrl(const QUrl& url, bool newTab);
 
 private:
     bool maxfiy_;

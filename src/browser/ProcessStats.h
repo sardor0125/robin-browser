@@ -22,6 +22,9 @@ public:
     static qint64 startupMs();
 
     static MemoryUsage memory();
+
+    // Butun kompyuter xotirasining band qismi, foizda (0–100). O'lchab bo'lmasa -1.
+    static int systemMemoryLoad();
 };
 
 } // namespace robin

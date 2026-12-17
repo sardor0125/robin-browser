@@ -95,6 +95,22 @@ void Settings::setSidebarCollapsed(bool on) { set(QStringLiteral("ui/sidebarColl
 QString Settings::ntpBackground() const { return s_.value(QStringLiteral("ui/ntpBackground"), QStringLiteral("wallpaper")).toString(); }
 void Settings::setNtpBackground(const QString& v) { set(QStringLiteral("ui/ntpBackground"), v); }
 
+QString Settings::graphicsMode() const { return s_.value(QStringLiteral("graphics/mode"), QStringLiteral("auto")).toString(); }
+void Settings::setGraphicsMode(const QString& v)
+{
+    if (v != graphicsMode()) {
+        s_.setValue(QStringLiteral("graphics/fallback"), false);
+        s_.setValue(QStringLiteral("graphics/probe"), false);
+    }
+    set(QStringLiteral("graphics/mode"), v);
+}
+bool Settings::graphicsFallback() const { return s_.value(QStringLiteral("graphics/fallback"), false).toBool(); }
+void Settings::setGraphicsFallback(bool on) { set(QStringLiteral("graphics/fallback"), on); }
+bool Settings::graphicsProbePending() const { return s_.value(QStringLiteral("graphics/probe"), false).toBool(); }
+void Settings::setGraphicsProbePending(bool on) { set(QStringLiteral("graphics/probe"), on); }
+bool Settings::lowMemorySleep() const { return s_.value(QStringLiteral("tabs/lowMemorySleep"), true).toBool(); }
+void Settings::setLowMemorySleep(bool on) { set(QStringLiteral("tabs/lowMemorySleep"), on); }
+void Settings::sync() { s_.sync(); }
 bool Settings::smoothScroll() const { return s_.value(QStringLiteral("ui/smoothScroll"), false).toBool(); }
 void Settings::setSmoothScroll(bool on) { set(QStringLiteral("ui/smoothScroll"), on); }
 bool Settings::compactTitleBar() const { return s_.value(QStringLiteral("ui/compactTitleBar"), false).toBool(); }

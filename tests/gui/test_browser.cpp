@@ -12,6 +12,10 @@
 #include "CommandPalette.h"
 #include "DownloadManager.h"
 #include "Panels.h"
+#include "Graphics.h"
+#include "ProcessStats.h"
+#include <QComboBox>
+#include <QPushButton>
 #include "ProfileManager.h"
 #include "Sidebar.h"
 #include <QScrollArea>
@@ -681,6 +685,81 @@ private slots:
         QCOMPARE(c->page()->url().host(), QStringLiteral("gpu"));
         QVERIFY(test::waitFor([&] { return !c->isLoading(); }, 15000));
         QVERIFY(!c->page()->url().toString().contains(QLatin1String("google")));
+    }
+
+    // Video karta rejimlari: avtomatik rejim Chromium ro'yxatiga qaramay GPU'ni yoqadi,
+    // oldingi urinish muvaffaqiyatsiz bo'lsa — majburlamaydi; «o'chiq» faqat protsessor.
+    void videoKartaRejasi()
+    {
+        using namespace robin::graphics;
+        const Plan a = plan(Mode::Avtomatik, false);
+        QVERIFY(a.chromiumFlags.contains(QStringLiteral("--ignore-gpu-blocklist")));
+        QVERIFY(a.chromiumFlags.contains(QStringLiteral("--enable-gpu-rasterization")));
+        QVERIFY(a.needsProbe);
+        QVERIFY(!a.openGL);
+        const Plan af = plan(Mode::Avtomatik, true);
+        QVERIFY(af.chromiumFlags.isEmpty());
+        QVERIFY(!af.needsProbe);
+        const Plan g = plan(Mode::OpenGL, false);
+        QVERIFY(g.openGL);
+        QVERIFY(g.chromiumFlags.contains(QStringLiteral("--ignore-gpu-blocklist")));
+        const Plan o = plan(Mode::Ochiq, false);
+        QVERIFY(o.chromiumFlags.contains(QStringLiteral("--disable-gpu")));
+        QVERIFY(!o.needsProbe);
+        for (Mode m : {Mode::Avtomatik, Mode::OpenGL, Mode::Ochiq}) {
+            QCOMPARE(modeFromKey(keyOf(m)), m);
+        }
+        QCOMPARE(modeFromKey(QStringLiteral("bilmayman")), Mode::Avtomatik);
+        // Sinov dasturi ham Robin kabi ishga tushdi: bayroqlar Chromium'ga yetgan.
+        QVERIFY(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS").contains("--ignore-gpu-blocklist"));
+    }
+
+    // Rejim tanlansa, «zaxira yo'l» holati tozalanadi va Sozlamalarda tanlov ko'rinadi.
+    void videoKartaSozlamasi()
+    {
+        Settings& s = Settings::instance();
+        QCOMPARE(s.graphicsMode(), QStringLiteral("auto"));
+        s.setGraphicsFallback(true);
+        s.setGraphicsMode(QStringLiteral("opengl"));
+        QCOMPARE(s.graphicsFallback(), false);
+        s.setGraphicsMode(QStringLiteral("auto"));
+
+        BrowserWindow w(false);
+        w.show();
+        w.openPanel(QStringLiteral("settings"));
+        auto* combo = w.findChild<QComboBox*>(QStringLiteral("GraphicsMode"));
+        QVERIFY(combo);
+        QCOMPARE(combo->count(), 3);
+        QCOMPARE(combo->currentData().toString(), QStringLiteral("auto"));
+        QVERIFY(w.findChild<QPushButton*>(QStringLiteral("GraphicsStatusButton")));
+        auto* low = w.findChild<QCheckBox*>(QStringLiteral("LowMemorySleep"));
+        QVERIFY(low);
+        QVERIFY(low->isChecked());
+        // Kompyuter xotirasi o'lchanadi (Linux va Windows).
+        const int load = ProcessStats::systemMemoryLoad();
+        QVERIFY2(load >= 0 && load <= 100, qPrintable(QString::number(load)));
+    }
+
+    // Uxlatish o'chiq bo'lsa ham, xotira tugay boshlaganda faqat eski fon varaqlari uxlaydi.
+    void xotiraKamdaUxlatish()
+    {
+        Settings& s = Settings::instance();
+        s.setTabSleepEnabled(false);
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* a = w.addTab(page(QStringLiteral("nav_a.html")));
+        QVERIFY(loaded(a, QStringLiteral("Sahifa A")));
+        BrowserTab* b = w.addTab(page(QStringLiteral("nav_b.html")));
+        QVERIFY(loaded(b, QStringLiteral("Sahifa B")));
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        const bool kam = ProcessStats::systemMemoryLoad() >= BrowserWindow::kLowMemoryLoad;
+        // 10 daqiqa: hech qachon uxlamaydi.
+        QCOMPARE(w.sleepIdleTabs(now + 10LL * 60 * 1000), 0);
+        // 2 soat: faqat xotira haqiqatan kam bo'lsa.
+        QCOMPARE(w.sleepIdleTabs(now + 120LL * 60 * 1000), kam ? 1 : 0);
+        s.setLowMemorySleep(false);
+        QCOMPARE(w.sleepIdleTabs(now + 120LL * 60 * 1000), 0);
+        s.setLowMemorySleep(true);
     }
 
     // Talab: yuklamani bekor qilish; yuklama varaq tarixini buzmaydi.
@@ -2135,8 +2214,9 @@ int main(int argc, char* argv[])
     test::tempProfile();
     PageServer* server = nullptr;
     // Sinov sahifalari proksi orqali keladi (127.0.0.1 o'zi to'g'ridan-to'g'ri qoladi).
-    QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
     prepareApplication();
+    // Robin o'z bayroqlarini (video karta) qo'shgandan keyin o'qiymiz.
+    QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
     QApplication app(argc, argv);
     server = new PageServer(QStringLiteral(ROBIN_TEST_PAGES));
     if (!server->listen(QHostAddress::LocalHost, 0)) {

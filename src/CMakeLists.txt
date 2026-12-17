@@ -15,6 +15,7 @@ add_library(robin_browser STATIC
     browser/DictionaryStore.h       browser/DictionaryStore.cpp
     browser/DownloadManager.h       browser/DownloadManager.cpp
     browser/FocusController.h       browser/FocusController.cpp
+    browser/Graphics.h              browser/Graphics.cpp
     browser/MemoryCapture.h         browser/MemoryCapture.cpp
     browser/MemoryStore.h           browser/MemoryStore.cpp
     browser/MemoryText.h            browser/MemoryText.cpp

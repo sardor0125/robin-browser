@@ -2,6 +2,7 @@
 
 #include "ErrorView.h"
 #include "FocusController.h"
+#include "Graphics.h"
 #include "NewTabPage.h"
 #include "ProfileManager.h"
 #include "Settings.h"
@@ -220,6 +221,11 @@ WebPage* BrowserTab::ensurePage()
 void BrowserTab::setupPage(WebPage* p)
 {
     connect(p, &QWebEnginePage::loadingChanged, this, &BrowserTab::onLoading);
+    connect(p, &QWebEnginePage::loadFinished, this, [](bool ok) {
+        if (ok) {
+            graphics::noteWebPageShown();   // video karta yo'li ishlayotganini belgilash uchun
+        }
+    });
     connect(p, &QWebEnginePage::loadProgress, this, [this](int v) {
         progress_ = v;
         emit loadProgress(v);

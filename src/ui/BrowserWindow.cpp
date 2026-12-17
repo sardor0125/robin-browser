@@ -672,10 +672,16 @@ void BrowserWindow::sleepTab(BrowserTab* t, bool manual, qint64 nowMs, std::func
 
 int BrowserWindow::sleepIdleTabs(qint64 nowMs, bool ignoreSetting)
 {
-    if (!ignoreSetting && !Settings::instance().tabSleepEnabled()) {
-        return 0;
+    const Settings& st = Settings::instance();
+    qint64 threshold = qint64(st.tabSleepMinutes()) * 60 * 1000;
+    if (!ignoreSetting && !st.tabSleepEnabled()) {
+        // Uxlatish o'chiq, lekin kompyuter xotirasi tugayapti: faqat 30 daqiqadan beri
+        // ochilmagan fon varaqlari uxlatiladi (qoidalar o'sha: ovoz, yuklama, yozilgan matn — tegilmaydi).
+        if (!st.lowMemorySleep() || ProcessStats::systemMemoryLoad() < kLowMemoryLoad) {
+            return 0;
+        }
+        threshold = std::max<qint64>(threshold, 30LL * 60 * 1000);
     }
-    const qint64 threshold = qint64(Settings::instance().tabSleepMinutes()) * 60 * 1000;
     int n = 0;
     for (BrowserTab* t : std::as_const(tabs_)) {
         if (t->lastActiveMs() == 0) {
