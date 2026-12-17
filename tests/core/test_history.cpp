@@ -6,9 +6,11 @@
 //   robin_core_tests list                                  — sinovlar ro'yxati
 #include "HistoryModel.h"
 #include "SleepPolicy.h"
+#include "LiveRules.h"
 #include "HistorySync.h"
 #include "MiniJson.h"
 
+#include <cmath>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -539,6 +541,76 @@ void uxlatish_qoidasi()
     }
 }
 
+
+// ------------------------------------------------------------------ jonli bosh sahifa
+
+bool yaqin(std::optional<double> v, double kutilgan)
+{
+    return v && std::fabs(*v - kutilgan) < 1e-9;
+}
+
+void jonli_son_ajratish()
+{
+    using robin::live::parseNumber;
+    TEKSHIR(yaqin(parseNumber("12 500 so'm"), 12500));
+    TEKSHIR(yaqin(parseNumber("12\xC2\xA0" "500\xC2\xA0so\xCA\xBCm"), 12500));   // NBSP
+    TEKSHIR(yaqin(parseNumber("1\xE2\x80\xAF" "299,90 \xE2\x82\xAC"), 1299.90));   // tor bo'shliq, €
+    TEKSHIR(yaqin(parseNumber("$1,299.99"), 1299.99));
+    TEKSHIR(yaqin(parseNumber("1.234,50 €"), 1234.50));
+    TEKSHIR(yaqin(parseNumber("Narxi: 1,299"), 1299));
+    TEKSHIR(yaqin(parseNumber("12.500 so'm"), 12500));
+    TEKSHIR(yaqin(parseNumber("3,5 %"), 3.5));
+    TEKSHIR(yaqin(parseNumber("0.75"), 0.75));
+    TEKSHIR(yaqin(parseNumber("\xE2\x88\x92" "3,5%"), -3.5));   // U+2212 minus
+    TEKSHIR(yaqin(parseNumber("- $5"), -5));
+    TEKSHIR(yaqin(parseNumber("1 234 567 so'm"), 1234567));
+    TEKSHIR(yaqin(parseNumber("2024 yil 15 ta"), 2024));   // birinchi son
+    TEKSHIR(!parseNumber("narx yo'q"));
+    TEKSHIR(!parseNumber(""));
+    using robin::live::looksNumeric;
+    TEKSHIR(looksNumeric("12 500 so'm"));
+    TEKSHIR(looksNumeric("$1,299.99"));
+    TEKSHIR(!looksNumeric("12:30"));
+    TEKSHIR(!looksNumeric("12:30 - 14:45"));
+    TEKSHIR(!looksNumeric("Toshkent - Samarqand, 2 ta joy, 3-vagon"));
+    TEKSHIR(!looksNumeric("Kechikmoqda"));
+}
+
+void jonli_chegara_va_oraliq()
+{
+    using namespace robin::live;
+    Threshold t{true, 10000, true};
+    TEKSHIR(!thresholdCrossed(12000.0, 11000, t));
+    TEKSHIR(thresholdCrossed(12000.0, 9500, t));
+    TEKSHIR(thresholdCrossed(12000.0, 10000, t));      // teng — yetdi
+    TEKSHIR(!thresholdCrossed(9500.0, 9000, t));       // allaqachon past edi: qayta xabar yo'q
+    TEKSHIR(thresholdCrossed(std::nullopt, 9000, t));  // birinchi qiymat ham hisoblanadi
+    TEKSHIR(!thresholdCrossed(12000.0, 9000, Threshold{}));
+    Threshold up{true, 100, false};
+    TEKSHIR(thresholdCrossed(90.0, 101, up));
+    TEKSHIR(!thresholdCrossed(101.0, 120, up));
+    TEKSHIR(yaqin(percentChange(200, 150), -25));
+    TEKSHIR(!percentChange(0, 5));
+    // Oraliq: 15 daqiqadan kam emas, 24 soatdan ko'p emas; xatoda ikki baravar.
+    TENG(nextDelaySec(1, 0), std::int64_t(15 * 60));
+    TENG(nextDelaySec(60, 0), std::int64_t(3600));
+    TENG(nextDelaySec(60, 1), std::int64_t(7200));
+    TENG(nextDelaySec(60, 3), std::int64_t(8 * 3600));
+    TENG(nextDelaySec(60, 30), std::int64_t(24 * 3600));
+    TENG(nextDelaySec(100000, 0), std::int64_t(24 * 3600));
+    // Server «2 soatdan keyin» desa — undan oldin so'ralmaydi.
+    TENG(nextDelaySec(15, 0, 7200), std::int64_t(7200));
+    TENG(nextDelaySec(60 * 5, 0, 60), std::int64_t(5 * 3600));
+    // Jadval farqi
+    Table a{{"Poyezd", "Jo'nash"}, {"Afrosiyob", "07:28"}, {"Sharq", "08:05"}};
+    Table b = a;
+    TENG(changedCells(a, b), 0);
+    b[1][1] = "07:45";
+    TENG(changedCells(a, b), 1);
+    b.push_back({"Nasaf", "09:10"});
+    TENG(changedCells(a, b), 3);
+}
+
 const std::map<std::string, std::function<void()>>& sinovlar()
 {
     static const std::map<std::string, std::function<void()>> s = {
@@ -562,6 +634,8 @@ const std::map<std::string, std::function<void()>>& sinovlar()
         {"siljish_va_qoshnilar", siljish_va_qoshnilar},
         {"sarlavha_va_tiklash", sarlavha_va_tiklash},
         {"uxlatish_qoidasi", uxlatish_qoidasi},
+        {"jonli_son_ajratish", jonli_son_ajratish},
+        {"jonli_chegara_va_oraliq", jonli_chegara_va_oraliq},
     };
     return s;
 }

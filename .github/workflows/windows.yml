@@ -45,9 +45,22 @@ jobs:
         run: ctest --test-dir build -L core --output-on-failure
 
       - name: Sinovlar (oyna, WebEngine)
+        id: gui
         continue-on-error: true
         shell: cmd
         run: ctest --test-dir build -R "^test_" --output-on-failure --timeout 300
+
+      - name: Xato bergan oyna sinovlari tafsiloti
+        if: steps.gui.outcome == 'failure'
+        shell: pwsh
+        run: |
+          Get-ChildItem build\test-results\*.txt | ForEach-Object {
+            $t = Get-Content $_.FullName
+            if ($t -match '^(FAIL!|QFATAL)' -or -not ($t -match '^Totals:')) {
+              Write-Host "==== $($_.Name)"
+              $t | Where-Object { $_ -notmatch '^(PASS   :|QDEBUG)' } | Select-Object -Last 60 | ForEach-Object { Write-Host $_ }
+            }
+          }
 
       - name: Paket yig'ish (windeployqt + MSVC runtime, keraksiz fayllarsiz)
         shell: pwsh

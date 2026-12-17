@@ -114,6 +114,11 @@ void Settings::setMemoryDays(int d) { set(QStringLiteral("memory/days"), std::ma
 int Settings::memoryMaxMB() const { return std::clamp(s_.value(QStringLiteral("memory/maxMB"), 200).toInt(), 10, 5000); }
 void Settings::setMemoryMaxMB(int mb) { set(QStringLiteral("memory/maxMB"), std::clamp(mb, 10, 5000)); }
 
+bool Settings::livePaused() const { return s_.value(QStringLiteral("live/paused"), false).toBool(); }
+void Settings::setLivePaused(bool on) { set(QStringLiteral("live/paused"), on); }
+bool Settings::liveSystemNotify() const { return s_.value(QStringLiteral("live/systemNotify"), true).toBool(); }
+void Settings::setLiveSystemNotify(bool on) { set(QStringLiteral("live/systemNotify"), on); }
+
 bool Settings::tabSleepEnabled() const { return s_.value(QStringLiteral("saving/sleepTabs"), false).toBool(); }
 void Settings::setTabSleepEnabled(bool on) { set(QStringLiteral("saving/sleepTabs"), on); }
 int Settings::tabSleepMinutes() const

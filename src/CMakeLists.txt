@@ -15,6 +15,10 @@ add_library(robin_browser STATIC
     browser/MemoryCapture.h         browser/MemoryCapture.cpp
     browser/MemoryStore.h           browser/MemoryStore.cpp
     browser/MemoryText.h            browser/MemoryText.cpp
+    browser/LiveStore.h             browser/LiveStore.cpp
+    browser/LiveScript.h            browser/LiveScript.cpp
+    browser/LivePicker.h            browser/LivePicker.cpp
+    browser/LiveChecker.h           browser/LiveChecker.cpp
     browser/NavigationController.h  browser/NavigationController.cpp
     browser/ProcessStats.h          browser/ProcessStats.cpp
     browser/ProfileManager.h        browser/ProfileManager.cpp
@@ -30,6 +34,8 @@ add_library(robin_browser STATIC
     ui/FocusPopup.h                 ui/FocusPopup.cpp
     ui/Icons.h                      ui/Icons.cpp
     ui/MemoryPanel.h                ui/MemoryPanel.cpp
+    ui/LiveCards.h                  ui/LiveCards.cpp
+    ui/LiveDialog.h                 ui/LiveDialog.cpp
     ui/NewTabPage.h                 ui/NewTabPage.cpp
     ui/Overlays.h                   ui/Overlays.cpp
     ui/Panels.h                     ui/Panels.cpp

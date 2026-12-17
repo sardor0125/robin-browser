@@ -19,4 +19,4 @@ export QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu --proxy-server=http://127.0.0.1
 export ROBIN_PROFILE_DIR="$PROFILE"
 export ROBIN_SHOTS_DIR="$(cd "$OUT" && pwd)"
 export LANG=C.UTF-8
-xvfb-run -a -s "-screen 0 1600x1000x24 -dpi 96" "$BUILD/tests/gui/robin_shots"
+xvfb-run -a -s "-screen 0 1600x1000x24 -dpi 96" "$BUILD/tests/gui/${3:-robin_shots}"

@@ -1,6 +1,7 @@
 #include "NewTabPage.h"
 
 #include "Icons.h"
+#include "LiveCards.h"
 #include "Settings.h"
 #include "Storage.h"
 #include "Suggestions.h"
@@ -317,6 +318,12 @@ NewTabPage::NewTabPage(bool maxfiy, QWidget* parent)
         ph->addStretch(1);
         outer->addLayout(ph);
         linksRow_->hide();
+    } else {
+        // Jonli bosh sahifa: foydalanuvchi o'zi qo'shgan qiymatlar (bo'lmasa — ko'rinmaydi).
+        live_ = new LiveBoard(this);
+        connect(live_, &LiveBoard::openUrl, this, &NewTabPage::openUrl);
+        outer->addSpacing(28);
+        outer->addWidget(live_, 0, Qt::AlignHCenter);
     }
     outer->addStretch(7);
 

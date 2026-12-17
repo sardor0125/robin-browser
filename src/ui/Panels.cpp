@@ -812,6 +812,11 @@ SettingsPage::SettingsPage(bool maxfiy, QWidget* parent)
         memSize->addItem(tr("%1 MB gacha").arg(m), m);
     }
     memSize->setCurrentIndex(std::max(0, memSize->findData(s.memoryMaxMB())));
+    // Tor panelda ham sig'ishi uchun ro'yxatlar matn uzunligiga qarab kengaymaydi.
+    for (QComboBox* c : {memDays, memSize}) {
+        c->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        c->setMinimumContentsLength(6);
+    }
     memDaysRow->addWidget(new QLabel(tr("Saqlash:"), holder));
     memDaysRow->addWidget(memDays, 1);
     memDaysRow->addWidget(memSize, 1);

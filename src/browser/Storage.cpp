@@ -12,7 +12,7 @@ namespace robin {
 
 namespace {
 
-constexpr int kSchemaVersion = 1;
+constexpr int kSchemaVersion = 2;
 
 QSqlDatabase db(const QString& name)
 {
@@ -102,7 +102,32 @@ bool Storage::migrate()
         d.commit();
         v = 1;
     }
-    // Keyingi versiyalar shu yerga qo'shiladi: if (v < 2) { ... PRAGMA user_version = 2 }
+    if (v < 2) {
+        // 2: «Jonli bosh sahifa» — kuzatiladigan qiymatlar (LiveStore ishlatadi).
+        d.transaction();
+        const bool ok =
+            exec(QStringLiteral("CREATE TABLE IF NOT EXISTS live_items ("
+                                " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                                " title TEXT NOT NULL, url TEXT NOT NULL, selector TEXT NOT NULL,"
+                                " kind INTEGER NOT NULL DEFAULT 0,"
+                                " value TEXT NOT NULL DEFAULT '', prev_value TEXT NOT NULL DEFAULT '',"
+                                " value_at INTEGER NOT NULL DEFAULT 0, changed_at INTEGER NOT NULL DEFAULT 0,"
+                                " checked_at INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0,"
+                                " status INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '',"
+                                " fail_count INTEGER NOT NULL DEFAULT 0, interval_min INTEGER NOT NULL DEFAULT 60,"
+                                " notify_change INTEGER NOT NULL DEFAULT 0,"
+                                " threshold_on INTEGER NOT NULL DEFAULT 0, threshold REAL NOT NULL DEFAULT 0,"
+                                " threshold_below INTEGER NOT NULL DEFAULT 1,"
+                                " pos INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0)"))
+            && exec(QStringLiteral("PRAGMA user_version = 2"));
+        if (!ok) {
+            d.rollback();
+            return false;
+        }
+        d.commit();
+        v = 2;
+    }
+    // Keyingi versiyalar shu yerga qo'shiladi: if (v < 3) { ... PRAGMA user_version = 3 }
     return v == kSchemaVersion;
 }
 

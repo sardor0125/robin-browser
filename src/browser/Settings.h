@@ -82,6 +82,12 @@ public:
     int memoryMaxMB() const;        // standart 200
     void setMemoryMaxMB(int mb);
 
+    // Jonli bosh sahifa: tekshiruvlarni vaqtincha to'xtatish va tizim bildirishnomalari.
+    bool livePaused() const;
+    void setLivePaused(bool on);
+    bool liveSystemNotify() const;   // standart: yoqilgan (faqat foydalanuvchi belgilagan qiymatlar uchun)
+    void setLiveSystemNotify(bool on);
+
     QSettings& raw() { return s_; }
 
 signals:

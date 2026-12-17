@@ -17,6 +17,7 @@ class QPushButton;
 namespace robin {
 
 class Suggestions;
+class LiveBoard;
 struct QuickLink;
 
 class NewTabPage : public QWidget {
@@ -27,6 +28,7 @@ public:
     void focusSearch();
     QLineEdit* searchEdit() const { return edit_; }
     Suggestions* suggestions() const { return suggestions_; }
+    LiveBoard* liveBoard() const { return live_; }
 
     // «Davom etish» qatori: faqat haqiqiy ma'lumot bo'lsa ko'rsatiladi.
     static void setResumeInfo(const QString& label, int tabCount);
@@ -69,6 +71,7 @@ private:
     QPushButton* resumeButton_;
     QToolButton* resumeClose_;
     Suggestions* suggestions_;
+    LiveBoard* live_ = nullptr;
 };
 
 } // namespace robin

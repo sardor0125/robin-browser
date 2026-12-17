@@ -294,7 +294,8 @@ void MemoryPage::rebuildSite()
     siteBtn_->setObjectName(allowed ? QStringLiteral("Danger") : QStringLiteral("Primary"));
     siteBtn_->style()->unpolish(siteBtn_);
     siteBtn_->style()->polish(siteBtn_);
-    pageBtn_->setEnabled(!allowed);
+    // Sayt butunlay ruxsat etilgan bo'lsa «faqat shu sahifa» tugmasi kerak emas.
+    pageBtn_->setVisible(!allowed && !maxfiy_);
     pageBtn_->setText(has && !allowed ? tr("Sahifani yangilash") : tr("Faqat shu sahifani"));
 }
 

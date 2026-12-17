@@ -2,6 +2,7 @@
 //   visits      — barcha odatiy tashriflar jurnali (varaq tarixidan alohida)
 //   bookmarks   — xatcho'plar va papkalar
 //   quick_links — yangi varaqdagi tezkor havolalar
+//   live_items  — «Jonli bosh sahifa» qiymatlari (LiveStore orqali)
 // Barcha so'rovlar parametrli. Sxema versiyasi PRAGMA user_version da saqlanadi.
 // Maxfiy oyna bu klassga umuman yozmaydi (ProfileManager tekshiradi).
 #pragma once
@@ -45,6 +46,7 @@ public:
     bool isOpen() const { return open_; }
     QString lastError() const { return lastError_; }
     int schemaVersion() const;
+    QString connectionName() const { return connection_; }
 
     // Tashriflar
     qint64 addVisit(const QString& url, const QString& title);

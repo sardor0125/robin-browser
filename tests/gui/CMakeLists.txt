@@ -6,11 +6,15 @@ set(CMAKE_AUTOMOC ON)
 # Windows'da WebEngine offscreen rejimda chizmasa: -DROBIN_GUI_TEST_PLATFORM=windows
 set(ROBIN_GUI_TEST_PLATFORM "offscreen" CACHE STRING "GUI sinovlari uchun Qt platforma plagini (offscreen yoki windows/xcb)")
 
+# Har bir sinov natijasi build/test-results/<nom>.txt fayliga ham yoziladi (CI xatoni ko'rsatishi uchun).
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/test-results)
+
 function(robin_gui_test name)
     add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE robin_browser Qt6::Test)
     target_compile_definitions(${name} PRIVATE ROBIN_TEST_PAGES="${CMAKE_CURRENT_SOURCE_DIR}/pages")
-    add_test(NAME ${name} COMMAND ${name} -platform ${ROBIN_GUI_TEST_PLATFORM})
+    add_test(NAME ${name} COMMAND ${name} -platform ${ROBIN_GUI_TEST_PLATFORM}
+        -o ${CMAKE_BINARY_DIR}/test-results/${name}.txt,txt -o -,txt)
     set_tests_properties(${name} PROPERTIES
         LABELS "gui"
         ENVIRONMENT "QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu;ROBIN_TEST=1"
@@ -26,3 +30,5 @@ robin_gui_test(test_memory)
 # Skrinshotlar uchun yordamchi dastur (ctest'ga kirmaydi)
 add_executable(robin_shots shots.cpp)
 target_link_libraries(robin_shots PRIVATE robin_browser)
+add_executable(robin_shots_b shots_b.cpp)
+target_link_libraries(robin_shots_b PRIVATE robin_browser)

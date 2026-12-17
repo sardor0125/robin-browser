@@ -35,6 +35,8 @@ add_library(robin_core STATIC
     src/core/HistorySync.cpp
     src/core/SleepPolicy.h
     src/core/SleepPolicy.cpp
+    src/core/LiveRules.h
+    src/core/LiveRules.cpp
 )
 target_include_directories(robin_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
 

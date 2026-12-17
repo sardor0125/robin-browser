@@ -1,0 +1,229 @@
+// robin_shots_b — B bosqichi modullarining skrinshotlari (faqat sinov uchun, vaqtinchalik profilda).
+// Ishlatish: tools/make_screenshots.sh <build> <papka> robin_shots_b
+
+#include "AppInit.h"
+#include "BrowserWindow.h"
+#include "LiveDialog.h"
+#include "LiveStore.h"
+#include "MemoryStore.h"
+#include "Panels.h"
+#include "Settings.h"
+#include "Storage.h"
+
+#include <QApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QLabel>
+#include <QLayout>
+#include <QLineEdit>
+#include <QScreen>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QTimer>
+
+#include <functional>
+
+using namespace robin;
+
+namespace {
+
+struct Step {
+    int delayMs;
+    std::function<void()> run;
+};
+
+QString g_outDir;
+
+void shot(QWidget* w, const QString& name)
+{
+    QScreen* s = w->screen();
+    const QRect r = w->frameGeometry();
+    const QPixmap p = s->grabWindow(0, r.x(), r.y(), r.width(), r.height());
+    const QString path = QDir(g_outDir).filePath(name + QStringLiteral(".png"));
+    p.save(path);
+    qInfo("SHOT %s (%dx%d)", qPrintable(path), p.width(), p.height());
+}
+
+QUrl page(const QString& file)
+{
+    return QUrl(QStringLiteral("http://ensiklopediya.test/%1").arg(file));
+}
+
+void scrollSettingsTo(BrowserWindow* win, const QString& heading)
+{
+    for (QLabel* l : win->sidePanel()->findChildren<QLabel*>()) {
+        if (l->text() == heading) {
+            for (QWidget* p = l->parentWidget(); p; p = p->parentWidget()) {
+                if (auto* sa = qobject_cast<QScrollArea*>(p)) {
+                    // Sarlavha yuqoriga chiqsin
+                    const QPoint pos = l->mapTo(sa->widget(), QPoint(0, 0));
+                    sa->verticalScrollBar()->setValue(pos.y() - 8);
+                    sa->horizontalScrollBar()->setValue(0);
+                    if (qEnvironmentVariableIsSet("ROBIN_SHOTS_DEBUG")) {
+                        qInfo("viewport %d holder %d min %d", sa->viewport()->width(), sa->widget()->width(),
+                              sa->widget()->minimumSizeHint().width());
+                        QLayout* lay = sa->widget()->layout();
+                        for (int k = 0; k < lay->count(); ++k) {
+                            QLayoutItem* li = lay->itemAt(k);
+                            if (li->layout() && li->minimumSize().width() > 280) {
+                                QStringList names;
+                                for (int m = 0; m < li->layout()->count(); ++m) {
+                                    if (QWidget* w = li->layout()->itemAt(m)->widget()) {
+                                        names << QStringLiteral("%1:%2").arg(QString::fromLatin1(w->metaObject()->className())).arg(w->minimumSizeHint().width());
+                                    }
+                                }
+                                qInfo("  layout %d min %d [%s]", k, li->minimumSize().width(), qPrintable(names.join(QLatin1Char(' '))));
+                            }
+                        }
+                        for (QWidget* c : sa->widget()->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
+                            if (c->minimumSizeHint().width() > 300) {
+                                qInfo("  %s %s min %d", c->metaObject()->className(), qPrintable(c->objectName()),
+                                      c->minimumSizeHint().width());
+                            }
+                        }
+                    }
+                    return;
+                }
+            }
+        }
+    }
+}
+
+LiveItem liveItem(const QString& title, const QString& value, const QString& prev, LiveKind kind, int minutesAgo)
+{
+    const QDateTime now = QDateTime::currentDateTime();
+    LiveItem it;
+    it.title = title;
+    it.url = page(QStringLiteral("article.html")).toString();
+    it.selector = QStringLiteral("{\"path\":\"#x\"}");
+    it.kind = kind;
+    it.value = value;
+    it.prevValue = prev;
+    it.valueAt = now.addSecs(-60 * minutesAgo);
+    it.checkedAt = it.valueAt;
+    it.changedAt = prev.isEmpty() ? QDateTime() : now.addSecs(-60 * (minutesAgo + 40));
+    it.status = LiveStatus::Ok;
+    it.intervalMin = 60;
+    it.nextAt = now.addSecs(3600);
+    return it;
+}
+
+} // namespace
+
+#include <QScrollBar>
+
+int main(int argc, char* argv[])
+{
+    prepareApplication();
+    QApplication app(argc, argv);
+    initApplication(app);
+    g_outDir = qEnvironmentVariable("ROBIN_SHOTS_DIR", QStringLiteral("shots"));
+    QDir().mkpath(g_outDir);
+
+    // Xotira: yoqilgan, sinov sayti ruxsat etilgan.
+    Settings::instance().setMemoryEnabled(true);
+    MemoryStore& ms = MemoryStore::instance();
+    if (!ms.isOpen()) {
+        ms.open();
+    }
+    ms.allowSite(QStringLiteral("ensiklopediya.test"));
+
+    // Jonli bosh sahifa: namunaviy qiymatlar (biri — sayt javob bermagan holat).
+    LiveStore::instance().add(liveItem(QStringLiteral("Dollar kursi"), QStringLiteral("12 845,30"),
+                                       QStringLiteral("12 790,10"), LiveKind::Son, 12));
+    LiveStore::instance().add(liveItem(QStringLiteral("Kutubxona: kitobim"), QStringLiteral("Tayyor — olib ketishingiz mumkin"),
+                                       QStringLiteral("Navbatda"), LiveKind::Matn, 25));
+    LiveStore::instance().add(liveItem(QStringLiteral("Dars jadvali"),
+                                       QStringLiteral("[[\"Dushanba\",\"Diskret\",\"9:00\"],[\"Seshanba\",\"Falsafa\",\"11:00\"]]"),
+                                       QString(), LiveKind::Jadval, 5));
+    {
+        LiveItem bad = liveItem(QStringLiteral("Avia chipta narxi"), QStringLiteral("1 450 000"), QString(), LiveKind::Son, 190);
+        bad.status = LiveStatus::Xato;
+        bad.error = QStringLiteral("Sayt so'rovlarni vaqtincha cheklayapti (HTTP 429) — keyinroq tekshiriladi.");
+        bad.checkedAt = QDateTime::currentDateTime().addSecs(-300);
+        LiveStore::instance().add(bad);
+    }
+
+    auto* win = new BrowserWindow(false);
+    win->setMemoryCaptureDelay(0);
+    win->addTab();
+    win->setGeometry(0, 0, 1440, 900);
+    win->show();
+
+    QList<Step> steps;
+    // 1) Tejamkorlik sozlamalari
+    steps << Step{1500, [&] {
+        win->openPanel(QStringLiteral("settings"));
+    }};
+    steps << Step{600, [&] { scrollSettingsTo(win, QStringLiteral("TEJAMKORLIK")); }};
+    steps << Step{500, [&] { shot(win, QStringLiteral("B1_tejamkorlik_sozlamalari")); }};
+    // 2) Uxlatilgan varaqlar
+    steps << Step{0, [&] {
+        win->sidePanel()->hide();
+        win->addTab(page(QStringLiteral("page2.html")), false, false);
+        win->addTab(page(QStringLiteral("nav_a.html")), false, false);
+        win->addTab(page(QStringLiteral("nav_b.html")), false, false);
+        win->addTab(page(QStringLiteral("memory_article.html")), true, false);
+    }};
+    steps << Step{4000, [&] { win->sleepIdleTabs(QDateTime::currentMSecsSinceEpoch() + 3 * 3600 * 1000, true); }};
+    steps << Step{200, [&] { win->sleepIdleTabs(QDateTime::currentMSecsSinceEpoch() + 6 * 3600 * 1000, true); }};
+    steps << Step{2500, [&] { shot(win, QStringLiteral("B1_uxlagan_varaqlar")); }};
+    // 3) Brauzer xotirasi
+    steps << Step{0, [&] {
+        if (BrowserTab* t = win->currentTab()) {
+            win->memoryCapture()->capture(t, true);
+        }
+    }};
+    steps << Step{2000, [&] { win->openPanel(QStringLiteral("memory")); }};
+    steps << Step{900, [&] { shot(win, QStringLiteral("B2_xotira_paneli")); }};
+    steps << Step{0, [&] {
+        if (auto* e = win->sidePanel()->findChild<QLineEdit*>(QStringLiteral("MemorySearch"))) {
+            e->setText(QStringLiteral("ranglar"));
+        }
+    }};
+    steps << Step{1200, [&] { shot(win, QStringLiteral("B2_xotirada_qidiruv")); }};
+    steps << Step{0, [&] {
+        win->openPanel(QStringLiteral("settings"));
+    }};
+    steps << Step{600, [&] { scrollSettingsTo(win, QStringLiteral("BRAUZER XOTIRASI")); }};
+    steps << Step{500, [&] { shot(win, QStringLiteral("B2_xotira_sozlamalari")); }};
+    // 4) Jonli bosh sahifa
+    steps << Step{0, [&] {
+        win->sidePanel()->hide();
+        win->addTab();
+    }};
+    steps << Step{1500, [&] { shot(win, QStringLiteral("B3_jonli_bosh_sahifa")); }};
+    steps << Step{0, [&] {
+        LivePick p;
+        p.url = page(QStringLiteral("article.html"));
+        p.pageTitle = QStringLiteral("Valyuta kurslari — Markaziy bank");
+        p.selector = QStringLiteral("{\"path\":\"#usd\"}");
+        p.text = QStringLiteral("12 845,30");
+        auto* d = new LiveDialog(p, win);
+        d->open();
+    }};
+    steps << Step{900, [&] {
+        for (QWidget* w : QApplication::topLevelWidgets()) {
+            if (w->objectName() == QLatin1String("LiveDialog") && w->isVisible()) {
+                w->move(win->geometry().center() - QPoint(w->width() / 2, w->height() / 2));
+            }
+        }
+    }};
+    steps << Step{500, [&] { shot(win, QStringLiteral("B3_qoshish_oynasi")); }};
+    steps << Step{300, [&] { app.quit(); }};
+
+    auto runner = std::make_shared<std::function<void(int)>>();
+    *runner = [&steps, runner](int i) {
+        if (i >= steps.size()) {
+            return;
+        }
+        QTimer::singleShot(steps[i].delayMs, [&steps, runner, i] {
+            steps[i].run();
+            (*runner)(i + 1);
+        });
+    };
+    (*runner)(0);
+    const int rc = app.exec();
+    shutdownApplication();
+    return rc;
+}
