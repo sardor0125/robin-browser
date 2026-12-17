@@ -4,12 +4,15 @@
 #include "Settings.h"
 
 #include <QDir>
+#include <QAtomicInt>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QThreadPool>
 #include <QVariant>
 
 namespace robin {
@@ -62,6 +65,7 @@ bool MemoryStore::open(const QString& path)
         return true;
     }
     const QString file = path.isEmpty() ? QDir(Settings::profileDir()).filePath(QStringLiteral("memory.sqlite")) : path;
+    file_ = file;
     if (!QSqlDatabase::isDriverAvailable(QStringLiteral("QSQLITE"))) {
         lastError_ = tr("SQLite drayveri (QSQLITE) topilmadi.");
         return false;
@@ -339,21 +343,19 @@ qint64 MemoryStore::indexPage(const QString& url, const QString& title, MemoryKi
     return id;
 }
 
-QList<MemoryHit> MemoryStore::search(const QString& query, int limit) const
+namespace {
+
+// Qidiruvning o'zi: berilgan ulanishda (asosiy yoki alohida oqimdagi) bajariladi.
+QList<MemoryHit> searchIn(const QSqlDatabase& d, bool fts, const QString& query, int limit, qint64 cutoff)
 {
     QList<MemoryHit> out;
-    if (!open_) {
-        return out;
-    }
     const QStringList stems = memtext::queryStems(query);
     if (stems.isEmpty()) {
         return out;
     }
-    // Tozalash hali ishlamagan bo'lsa ham muddati o'tgan sahifalar natijaga chiqmaydi.
-    const qint64 cutoff = expiryCutoff(QDateTime::currentDateTime());
     auto run = [&](bool any) {
-        QSqlQuery q(db(connection_));
-        if (fts_) {
+        QSqlQuery q(d);
+        if (fts) {
             q.prepare(QStringLiteral("SELECT c.body, c.loc, p.id, p.url, p.title, p.site, p.kind, p.saved_at"
                                      " FROM chunks c JOIN pages p ON p.id = c.page_id"
                                      " WHERE chunks MATCH ? AND p.saved_at >= ? ORDER BY bm25(chunks) LIMIT ?"));
@@ -401,6 +403,60 @@ QList<MemoryHit> MemoryStore::search(const QString& query, int limit) const
         run(true);   // hamma so'z bir joyda topilmasa — istalgan biri
     }
     return out;
+}
+
+} // namespace
+
+QList<MemoryHit> MemoryStore::search(const QString& query, int limit) const
+{
+    if (!open_) {
+        return {};
+    }
+    // Tozalash hali ishlamagan bo'lsa ham muddati o'tgan sahifalar natijaga chiqmaydi.
+    return searchIn(db(connection_), fts_, query, limit, expiryCutoff(QDateTime::currentDateTime()));
+}
+
+void MemoryStore::searchAsync(const QString& query, int limit, QObject* ctx,
+                              std::function<void(const QList<MemoryHit>&)> done) const
+{
+    QPointer<QObject> guard(ctx);
+    auto deliver = [guard, done](const QList<MemoryHit>& hits) {
+        if (!guard) {
+            return;
+        }
+        QMetaObject::invokeMethod(guard.data(), [guard, done, hits] {
+            if (guard && done) {
+                done(hits);
+            }
+        }, Qt::QueuedConnection);
+    };
+    if (!open_) {
+        deliver({});
+        return;
+    }
+    const qint64 cutoff = expiryCutoff(QDateTime::currentDateTime());
+    if (file_.isEmpty() || file_ == QLatin1String(":memory:")) {
+        deliver(search(query, limit));   // xotiradagi baza — alohida ulanishda ko'rinmaydi
+        return;
+    }
+    const QString file = file_;
+    const bool fts = fts_;
+    QThreadPool::globalInstance()->start([file, fts, query, limit, cutoff, deliver] {
+        static QAtomicInt counter;
+        const QString name = QStringLiteral("robin-memory-search-%1").arg(counter.fetchAndAddRelaxed(1));
+        QList<MemoryHit> hits;
+        {
+            QSqlDatabase d = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name);
+            d.setDatabaseName(file);
+            d.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=2000"));
+            if (d.open()) {
+                hits = searchIn(d, fts, query, limit, cutoff);
+                d.close();
+            }
+        }
+        QSqlDatabase::removeDatabase(name);
+        deliver(hits);
+    });
 }
 
 void MemoryStore::savePlace(const QString& url, const MemoryPlace& place)

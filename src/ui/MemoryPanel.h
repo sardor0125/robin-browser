@@ -7,6 +7,7 @@
 #pragma once
 
 #include "MemoryCapture.h"
+#include "MemoryStore.h"
 
 #include <QUrl>
 #include <QWidget>
@@ -46,6 +47,8 @@ private:
                      std::function<void()> open, std::function<void(QWidget*, const QPoint&)> menu);
     void addHeader(const QString& text);
     void sitesMenu();
+    std::function<void(QWidget*, const QPoint&)> pageMenu(qint64 id, const MemoryTarget& target);
+    void showHits(const QString& q, const QList<MemoryHit>& hits);
 
     bool maxfiy_;
     QUrl url_;
@@ -58,6 +61,7 @@ private:
     QVBoxLayout* list_ = nullptr;
     QLabel* empty_ = nullptr;
     QLabel* status_ = nullptr;
+    quint64 searchSeq_ = 0; // F06: faqat eng so'nggi qidiruv javobi chiziladi
     int results_ = 0;
 };
 

@@ -9,6 +9,8 @@
 #include <QDateTime>
 #include <QList>
 #include <QObject>
+
+#include <functional>
 #include <QString>
 #include <QStringList>
 
@@ -88,6 +90,10 @@ public:
     // Indekslash: shu manzildagi eski parchalar almashtiriladi. Qaytadi: sahifa id (0 — xato).
     qint64 indexPage(const QString& url, const QString& title, MemoryKind kind, const QList<MemoryChunk>& chunks);
     QList<MemoryHit> search(const QString& query, int limit = 40) const;
+    // F06: qidiruv alohida oqimda, alohida ulanishda bajariladi — katta arxivda ham oyna qotmaydi.
+    // Natija ctx'ning oqimida done(...) orqali keladi (ctx o'chgan bo'lsa — chaqirilmaydi).
+    void searchAsync(const QString& query, int limit, QObject* ctx,
+                     std::function<void(const QList<MemoryHit>&)> done) const;
 
     void savePlace(const QString& url, const MemoryPlace& place);
     std::optional<MemoryPlace> place(const QString& url) const;
@@ -127,6 +133,7 @@ private:
     bool fts_ = false;
     QString lastError_;
     QString connection_ = QStringLiteral("robin-memory");
+    QString file_;
     quint64 generation_ = 0;
     bool vacuumed_ = false;
 };

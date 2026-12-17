@@ -8,6 +8,7 @@
 #include "LiveScript.h"
 #include "LiveStore.h"
 #include "MemoryCapture.h"
+#include "MemoryPanel.h"
 #include "MemoryStore.h"
 #include "Notice.h"
 #include "SiteStyleStore.h"
@@ -29,6 +30,7 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QFile>
 #include <QFrame>
@@ -1031,6 +1033,75 @@ private slots:
         notice::setHook({});
         QVERIFY(ls.remove(id));
     }
+
+    // F06: katta xotira arxivida qidiruv fonda ketadi va panelda faqat eng so'nggi so'rov javobi chiziladi.
+    void f06_xotiraQidiruviFonda()
+    {
+        Settings::instance().setMemoryEnabled(true);
+        MemoryStore& ms = MemoryStore::instance();
+        if (!ms.isOpen()) {
+            QVERIFY(ms.open());
+        }
+        QVERIFY(ms.clearAll());
+        ms.allowSite(QStringLiteral("arxiv.test"));
+        const QStringList words = {QStringLiteral("olma"), QStringLiteral("anor"), QStringLiteral("behi"),
+                                   QStringLiteral("uzum"), QStringLiteral("shaftoli")};
+        for (int i = 0; i < 1500; ++i) {
+            QList<MemoryChunk> ch;
+            for (int k = 0; k < 4; ++k) {
+                MemoryChunk c;
+                c.body = QStringLiteral("Sahifa %1 bo'lak %2 matni: %3 haqida uzun yozuv, bog' va hosil to'g'risida.")
+                             .arg(i).arg(k).arg(words.at((i + k) % words.size()));
+                ch << c;
+            }
+            QVERIFY(ms.indexPage(QStringLiteral("https://arxiv.test/p%1").arg(i), QStringLiteral("Sahifa %1").arg(i),
+                                 MemoryKind::Sahifa, ch) > 0);
+        }
+        // Fon qidiruvi oddiy qidiruv bilan bir xil natija beradi.
+        const QList<MemoryHit> sync = ms.search(QStringLiteral("shaftoli"), 40);
+        QVERIFY(!sync.isEmpty());
+        QList<MemoryHit> async;
+        bool came = false;
+        QObject ctx;
+        ms.searchAsync(QStringLiteral("shaftoli"), 40, &ctx, [&](const QList<MemoryHit>& h) {
+            async = h;
+            came = true;
+        });
+        QVERIFY(!came);   // natija darhol emas — keyinroq, voqealar tsiklida keladi
+        QVERIFY(test::waitFor([&] { return came; }, 5000));
+        QCOMPARE(async.size(), sync.size());
+        QCOMPARE(async.first().pageId, sync.first().pageId);
+        // Kontekst o'chsa javob chaqirilmaydi.
+        bool late = false;
+        {
+            QObject gone;
+            ms.searchAsync(QStringLiteral("olma"), 40, &gone, [&](const QList<MemoryHit>&) { late = true; });
+        }
+        QTest::qWait(400);
+        QVERIFY(!late);
+
+        // Panel: ketma-ket yozilgan so'rovlardan faqat oxirgisining kartalari qoladi.
+        MemoryPage panel(false);
+        panel.reload();
+        auto* search = panel.findChild<QLineEdit*>(QStringLiteral("MemorySearch"));
+        QVERIFY(search);
+        search->setText(QStringLiteral("olma"));
+        panel.reload();
+        search->setText(QStringLiteral("anor"));
+        panel.reload();
+        search->setText(QStringLiteral("bunday so'z yo'q"));
+        panel.reload();
+        QVERIFY(test::waitFor([&] { return panel.resultCount() == 0; }, 5000));
+        QTest::qWait(500);   // eski so'rovlar javobi kelib qolsa ham chizilmaydi
+        QCOMPARE(panel.resultCount(), 0);
+        search->setText(QStringLiteral("behi"));
+        panel.reload();
+        QVERIFY(test::waitFor([&] { return panel.resultCount() > 0; }, 5000));
+        QCOMPARE(panel.resultCount(), ms.search(QStringLiteral("behi"), 40).size());
+        QVERIFY(ms.clearAll());
+        ms.removeSite(QStringLiteral("arxiv.test"));
+    }
+
 };
 
 int main(int argc, char* argv[])

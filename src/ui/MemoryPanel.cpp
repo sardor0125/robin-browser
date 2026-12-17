@@ -358,6 +358,45 @@ QWidget* MemoryPage::addCard(const QString& title, const QString& meta, const QS
     return c;
 }
 
+std::function<void(QWidget*, const QPoint&)> MemoryPage::pageMenu(qint64 id, const MemoryTarget& target)
+{
+    return [this, id, target](QWidget* w, const QPoint& pos) {
+        QMenu m(w);
+        QAction* here = m.addAction(tr("Shu varaqda ochish"));
+        QAction* nt = m.addAction(tr("Yangi varaqda ochish"));
+        m.addSeparator();
+        QAction* del = m.addAction(Icons::get(Ic::Trash), tr("Xotiradan o'chirish"));
+        QAction* a = m.exec(pos);
+        if (a == here) {
+            emit openTarget(target, false);
+        } else if (a == nt) {
+            emit openTarget(target, true);
+        } else if (a == del) {
+            if (!MemoryStore::instance().removePage(id)) {
+                notice::failed(this, tr("Sahifa xotiradan o'chirilmadi."), MemoryStore::instance().lastError());
+            }
+        }
+    };
+}
+
+void MemoryPage::showHits(const QString& q, const QList<MemoryHit>& hits)
+{
+    for (const MemoryHit& h : hits) {
+        MemoryTarget tg;
+        tg.url = h.url;
+        tg.kind = h.kind;
+        tg.loc = h.loc;
+        tg.anchor = h.body.left(200);
+        const QString meta = QStringLiteral("%1 • %2 • %3").arg(h.site, locText(h.kind, h.loc), when(h.saved));
+        addCard(h.title.isEmpty() ? h.url : h.title, meta, snippetHtml(h.snippet, h.hitStart, h.hitLength),
+                [this, tg] { emit openTarget(tg, true); }, pageMenu(h.pageId, tg));
+    }
+    MemoryStore& ms = MemoryStore::instance();
+    empty_->setText(ms.pageCount() == 0 ? tr("Xotira hali bo'sh. Saytga ruxsat bering yoki sahifani eslab qoling.")
+                                        : tr("«%1» bo'yicha hech narsa topilmadi.").arg(q));
+    empty_->setVisible(hits.isEmpty());
+}
+
 void MemoryPage::reload()
 {
     Settings& st = Settings::instance();
@@ -373,45 +412,23 @@ void MemoryPage::reload()
     }
     stack_->setCurrentIndex(1);
     rebuildSite();
-    clearList();
 
     const QString q = search_->text().trimmed();
-    auto pageMenu = [this](qint64 id, const MemoryTarget& target) {
-        return [this, id, target](QWidget* w, const QPoint& pos) {
-            QMenu m(w);
-            QAction* here = m.addAction(tr("Shu varaqda ochish"));
-            QAction* nt = m.addAction(tr("Yangi varaqda ochish"));
-            m.addSeparator();
-            QAction* del = m.addAction(Icons::get(Ic::Trash), tr("Xotiradan o'chirish"));
-            QAction* a = m.exec(pos);
-            if (a == here) {
-                emit openTarget(target, false);
-            } else if (a == nt) {
-                emit openTarget(target, true);
-            } else if (a == del) {
-                if (!MemoryStore::instance().removePage(id)) {
-                    notice::failed(this, tr("Sahifa xotiradan o'chirilmadi."), MemoryStore::instance().lastError());
-                }
-            }
-        };
-    };
-
     if (!q.isEmpty()) {
-        const QList<MemoryHit> hits = ms.search(q, 40);
-        for (const MemoryHit& h : hits) {
-            MemoryTarget tg;
-            tg.url = h.url;
-            tg.kind = h.kind;
-            tg.loc = h.loc;
-            tg.anchor = h.body.left(200);
-            const QString meta = QStringLiteral("%1 • %2 • %3").arg(h.site, locText(h.kind, h.loc), when(h.saved));
-            addCard(h.title.isEmpty() ? h.url : h.title, meta, snippetHtml(h.snippet, h.hitStart, h.hitLength),
-                    [this, tg] { emit openTarget(tg, true); }, pageMenu(h.pageId, tg));
-        }
-        empty_->setText(ms.pageCount() == 0 ? tr("Xotira hali bo'sh. Saytga ruxsat bering yoki sahifani eslab qoling.")
-                                            : tr("«%1» bo'yicha hech narsa topilmadi.").arg(q));
-        empty_->setVisible(hits.isEmpty());
-    } else {
+        // F06: qidiruv fonda; faqat eng so'nggi so'rov javobi chiziladi, eski kartalar shu paytgacha turadi.
+        const quint64 seq = ++searchSeq_;
+        ms.searchAsync(q, 40, this, [this, seq, q](const QList<MemoryHit>& hits) {
+            if (seq != searchSeq_ || search_->text().trimmed() != q) {
+                return;
+            }
+            clearList();
+            showHits(q, hits);
+        });
+        return;
+    }
+    ++searchSeq_;
+    clearList();
+    {
         const QList<MemoryPageInfo> pages = ms.pages(60);
         bool head = false;
         int shown = 0;
