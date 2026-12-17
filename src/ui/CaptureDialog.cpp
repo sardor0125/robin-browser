@@ -220,6 +220,30 @@ QWidget* CaptureDialog::buildTextPage()
     ocrButton_->setToolTip(tr("Hududdagi rasm, skrinshot yoki tugmalardagi matnni kompyuterning o'zida taniydi"));
     ocrButton_->setVisible(ocr::available() && !r_.image.isNull());
     connect(ocrButton_, &QPushButton::clicked, this, &CaptureDialog::startOcr);
+    // H07: qaysi til bilan taniladi — ish boshlanmasdan oldin tugma izohida va holat qatorida aytiladi.
+    if (ocr::available() && !r_.image.isNull()) {
+        ocr::languages(this, [this](const QString& used, const QString& others, const QString& error) {
+            if (!error.isEmpty()) {
+                ocrButton_->setToolTip(error);
+                if (source_ && source_->text().isEmpty() && !ocrRunning_) {
+                    source_->setText(error);
+                }
+                return;
+            }
+            ocrLanguage_ = used.isEmpty() ? QStringLiteral("English") : used;
+            QString tip = tr("Hududdagi rasm, skrinshot yoki tugmalardagi matnni kompyuterning o'zida taniydi.\n"
+                             "Tanish tili: %1").arg(ocrLanguage_);
+            if (!others.isEmpty()) {
+                tip += tr(" (o'rnatilgan boshqa tillar: %1)").arg(others);
+            }
+            tip += tr(".\nO'zbekcha tutuq belgisi (ʻ) va kirill harflari ba'zan noto'g'ri tanilishi mumkin — natijani "
+                      "tuzatib, keyin nusxalang.");
+            ocrButton_->setToolTip(tip);
+            if (ocrRunning_ && source_) {
+                source_->setText(tr("Rasmdagi matn tanilmoqda (til: %1)…").arg(ocrLanguage_));
+            }
+        });
+    }
     h->addWidget(ocrButton_);
     v->addWidget(bar);
     return page;
@@ -238,8 +262,19 @@ QWidget* CaptureDialog::buildLatexPage()
     latex_->setFont(f);
     latex_->setPlainText(r_.latex.join(QLatin1Char('\n')));
     v->addWidget(latex_, 1);
-    auto* hint = new QLabel(tr("Har bir formula alohida qatorda · Word, Overleaf yoki Markdown'ga qo'yish mumkin"), page);
+    QString hintText = tr("Har bir formula alohida qatorda · Word, Overleaf yoki Markdown'ga qo'yish mumkin");
+    // H05: formula manbasi — asl LaTeX aniq, MathML yoki matndan o'girilgani taxminiy.
+    if (r_.latexApprox > 0 && r_.latexExact > 0) {
+        hintText = tr("%1 tasi sahifadagi asl LaTeX, %2 tasi sahifa belgilaridan o'girildi (taxminiy — tekshirib, "
+                      "kerak bo'lsa tuzating) · ").arg(r_.latexExact).arg(r_.latexApprox) + hintText;
+    } else if (r_.latexApprox > 0) {
+        hintText = tr("Sahifa belgilaridan o'girildi (taxminiy — tekshirib, kerak bo'lsa tuzating) · ") + hintText;
+    } else if (r_.latexExact > 0) {
+        hintText = tr("Sahifadagi asl LaTeX · ") + hintText;
+    }
+    auto* hint = new QLabel(hintText, page);
     hint->setObjectName(QStringLiteral("Muted"));
+    hint->setProperty("role", QStringLiteral("CaptureLatexSource"));
     hint->setContentsMargins(10, 6, 10, 8);
     hint->setWordWrap(true);
     v->addWidget(hint);
@@ -569,7 +604,8 @@ void CaptureDialog::startOcr()
         ocrButton_->setEnabled(false);
     }
     if (source_) {
-        source_->setText(tr("Rasmdagi matn tanilmoqda…"));
+        source_->setText(ocrLanguage_.isEmpty() ? tr("Rasmdagi matn tanilmoqda…")
+                                                : tr("Rasmdagi matn tanilmoqda (til: %1)…").arg(ocrLanguage_));
     }
     if (tabs_ && textPage_) {
         tabs_->setCurrentWidget(textPage_);
@@ -597,7 +633,10 @@ void CaptureDialog::startOcr()
                 text_->setPlainText(clean);
             }
             if (source_) {
-                source_->setText(tr("Rasmdan tanildi (kompyuterning o'zida) · xatolarini tuzatib, keyin nusxalang"));
+                source_->setText(ocrLanguage_.isEmpty()
+                                     ? tr("Rasmdan tanildi (kompyuterning o'zida) · xatolarini tuzatib, keyin nusxalang")
+                                     : tr("Rasmdan tanildi (til: %1, kompyuterning o'zida) · xatolarini tuzatib, keyin "
+                                          "nusxalang").arg(ocrLanguage_));
             }
         }
         emit ocrFinished();

@@ -33,6 +33,8 @@ struct CaptureResult {
     QString text;
     bool code = false;
     QStringList latex;
+    int latexExact = 0;         // sahifadagi asl LaTeX (annotation/alttext)
+    int latexApprox = 0;        // MathML yoki matndan o'girilgan — taxminiy (H05)
     std::vector<capture::Table> tables;
     QImage image;               // tanlangan hudud rasmi (maydonlar yopilgan) — OCR uchun
     QList<CaptureColor> colors;
@@ -93,6 +95,7 @@ private:
     QLabel* status_ = nullptr;
     QPushButton* cancel_ = nullptr;
     bool ocrRunning_ = false;
+    QString ocrLanguage_;   // H07: tanishda ishlatiladigan til (ish boshlanmasdan aniqlanadi)
 };
 
 } // namespace robin

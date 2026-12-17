@@ -176,10 +176,17 @@ void CaptureController::onRegion(const QRect& overlayRect)
         r.title = guard->title();
         r.text = q8(capture::cleanTextBlock(s8(o.value(QStringLiteral("text")).toString())));
         r.code = o.value(QStringLiteral("code")).toBool();
-        for (const QJsonValue& l : o.value(QStringLiteral("latex")).toArray()) {
-            const QString s = l.toString().trimmed();
+        const QJsonArray latexArr = o.value(QStringLiteral("latex")).toArray();
+        const QJsonArray latexFrom = o.value(QStringLiteral("latexFrom")).toArray();
+        for (qsizetype i = 0; i < latexArr.size(); ++i) {
+            const QString s = latexArr.at(i).toString().trimmed();
             if (!s.isEmpty() && !r.latex.contains(s)) {
                 r.latex << s;
+                if (latexFrom.at(i).toString() == QLatin1String("tex")) {
+                    ++r.latexExact;
+                } else {
+                    ++r.latexApprox;
+                }
             }
         }
         for (const QJsonValue& tv : o.value(QStringLiteral("tables")).toArray()) {

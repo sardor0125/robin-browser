@@ -46,6 +46,15 @@ QImage prepare(const QImage& image)
     return out;
 }
 
+namespace {
+[[maybe_unused]] QString noLanguageText()
+{
+    return QCoreApplication::translate("robin::ocr",
+                                       "Windows'da matn tanish tili topilmadi. Sozlamalar → Vaqt va til → Til bo'limida "
+                                       "tilni (masalan, English) «Optical character recognition» bilan o'rnating.");
+}
+} // namespace
+
 void recognize(const QImage& image, QObject* receiver, Done done)
 {
     QPointer<QObject> guard(receiver);
@@ -71,9 +80,7 @@ void recognize(const QImage& image, QObject* receiver, Done done)
         const std::string text = ocrwin::recognizeBgra(img.constBits(), img.width(), img.height(), int(img.bytesPerLine()), error);
         QString err;
         if (error == "nolang") {
-            err = QCoreApplication::translate("robin::ocr",
-                                              "Windows'da matn tanish tili topilmadi. Sozlamalar → Vaqt va til → Til bo'limida "
-                                              "tilni (masalan, English) «Optical character recognition» bilan o'rnating.");
+            err = noLanguageText();
         } else if (!error.empty()) {
             err = QCoreApplication::translate("robin::ocr", "Rasmdan matnni tanib bo'lmadi: %1").arg(QString::fromStdString(error));
         }
@@ -83,6 +90,38 @@ void recognize(const QImage& image, QObject* receiver, Done done)
     Q_UNUSED(image);
     finish({}, QCoreApplication::translate("robin::ocr",
                                            "Rasmdagi matnni tanish Windows'da ishlaydi (Windows'ning o'z xizmati, internetsiz)."));
+#endif
+}
+
+void languages(QObject* receiver, LanguagesDone done)
+{
+    QPointer<QObject> guard(receiver);
+    auto finish = [guard, done](const QString& used, const QString& others, const QString& error) {
+        QMetaObject::invokeMethod(
+            QCoreApplication::instance(),
+            [guard, done, used, others, error] {
+                if (guard && done) {
+                    done(used, others, error);
+                }
+            },
+            Qt::QueuedConnection);
+    };
+#ifdef Q_OS_WIN
+    QThreadPool::globalInstance()->start(QRunnable::create([finish] {
+        std::string error;
+        const QString all = QString::fromStdString(ocrwin::languages(error));
+        if (error == "nolang") {
+            finish({}, {}, noLanguageText());
+        } else if (!error.empty()) {
+            finish({}, {}, QCoreApplication::translate("robin::ocr", "Tanish tillarini aniqlab bo'lmadi: %1")
+                               .arg(QString::fromStdString(error)));
+        } else {
+            finish(all.section(QLatin1Char('\n'), 0, 0), all.section(QLatin1Char('\n'), 1), QString());
+        }
+    }));
+#else
+    finish({}, {}, QCoreApplication::translate("robin::ocr",
+                                               "Rasmdagi matnni tanish Windows'da ishlaydi (Windows'ning o'z xizmati, internetsiz)."));
 #endif
 }
 

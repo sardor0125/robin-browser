@@ -1,4 +1,6 @@
 #include "KidsSettings.h"
+#include <QMessageBox>
+#include "BrowserWindow.h"
 
 #include "KidsMode.h"
 #include "KidsRules.h"
@@ -36,6 +38,7 @@ KidsSettings::KidsSettings(QWidget* parent)
         lab->setWordWrap(true);
         l->addSpacing(4);
         l->addWidget(lab);
+        return lab;
     };
 
     muted(tr("Bolalar uchun alohida, sodda oyna. Har bir sahifa tekshiriladi: faqat ro'yxatdagi saytlar ochiladi, "
@@ -138,7 +141,8 @@ KidsSettings::KidsSettings(QWidget* parent)
              "ko'rsatiladi. Ertasi kuni hisob noldan boshlanadi."));
 
     // Tarix
-    caption(tr("Oxirgi ochilgan sahifalar:"));
+    historyCount_ = caption(tr("Oxirgi ochilgan sahifalar:"));
+    historyCount_->setObjectName(QStringLiteral("KidsHistoryCount"));
     history_ = new QListWidget(this);
     history_->setObjectName(QStringLiteral("KidsHistory"));
     history_->setAccessibleName(tr("Robin Kids'da oxirgi ochilgan sahifalar"));
@@ -153,7 +157,40 @@ KidsSettings::KidsSettings(QWidget* parent)
     clearRow->addWidget(clear);
     clearRow->addStretch();
     l->addLayout(clearRow);
-    connect(clear, &QPushButton::clicked, this, [] { KidsMode::instance().clearHistory(); });
+    historyNote_ = new QLabel(this);
+    historyNote_->setObjectName(QStringLiteral("KidsHistoryNote"));
+    historyNote_->setWordWrap(true);
+    historyNote_->setVisible(false);
+    l->addWidget(historyNote_);
+    // I02: tozalashdan oldin so'raladi, keyin natija aytiladi.
+    connect(clear, &QPushButton::clicked, this, [this] {
+        const int n = int(KidsMode::instance().history().size());
+        if (n == 0) {
+            historyNote_->setText(tr("Ro'yxat allaqachon bo'sh."));
+            historyNote_->setVisible(true);
+            return;
+        }
+        const QString title = tr("Robin Kids tarixini tozalash");
+        const QString text = tr("Saqlangan %1 ta tashrif o'chiriladi. Buni qaytarib bo'lmaydi.").arg(n);
+        bool yes = false;
+        if (!BrowserWindow::hookedConfirm(title, text, &yes)) {
+            QMessageBox mb(QMessageBox::Question, title, text, QMessageBox::NoButton, this);
+            QPushButton* y = mb.addButton(tr("Tozalash"), QMessageBox::AcceptRole);
+            QPushButton* no = mb.addButton(tr("Bekor qilish"), QMessageBox::RejectRole);
+            y->setObjectName(QStringLiteral("Danger"));
+            mb.setDefaultButton(no);
+            mb.exec();
+            yes = mb.clickedButton() == y;
+        }
+        if (!yes) {
+            return;
+        }
+        KidsMode::instance().clearHistory();
+        const int left = int(KidsMode::instance().history().size());
+        historyNote_->setText(left == 0 ? tr("Tozalandi: saqlangan tashriflar soni — 0.")
+                                        : tr("Tozalab bo'lmadi: hali %1 ta tashrif saqlangan.").arg(left));
+        historyNote_->setVisible(true);
+    });
     muted(tr("Ro'yxat, vaqt va tarix faqat shu kompyuterda saqlanadi, hech qayerga yuborilmaydi. "
              "Robin Kids oddiy Robin tarixi, xatcho'plari va kirishlaridan alohida."));
 
@@ -181,9 +218,24 @@ void KidsSettings::fillHistory()
 {
     history_->clear();
     const QList<KidsVisit> list = KidsMode::instance().history();
+    constexpr int kShown = 30;
+    // I02: saqlangan va ko'rinayotgan son aniq yoziladi (ombor 100 tagacha saqlaydi).
+    if (list.isEmpty()) {
+        historyCount_->setText(tr("Oxirgi ochilgan sahifalar:"));
+    } else if (list.size() <= kShown) {
+        historyCount_->setText(tr("Oxirgi ochilgan sahifalar (%1 ta):").arg(list.size()));
+    } else {
+        historyCount_->setText(tr("Oxirgi ochilgan sahifalar: %1 ta saqlangan, eng yangi %2 tasi ko'rsatilgan "
+                                  "(eng ko'pi 100 ta saqlanadi, eskilari o'zi o'chadi):")
+                                   .arg(list.size())
+                                   .arg(kShown));
+    }
+    if (!list.isEmpty()) {
+        historyNote_->setVisible(false);
+    }
     int n = 0;
     for (const KidsVisit& v : list) {
-        if (++n > 30) {
+        if (++n > kShown) {
             break;
         }
         const QString title = v.title.isEmpty() ? v.url.host() : v.title;

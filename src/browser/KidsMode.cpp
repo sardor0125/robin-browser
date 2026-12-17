@@ -375,19 +375,21 @@ void KidsMode::recordVisit(const QUrl& url, const QString& title)
         return;
     }
     QVariantList list = ini().value(kHistory).toList();
-    const QString u = url.toString(QUrl::RemoveUserInfo);
+    // I02: keraklisigina — kirish ma'lumoti va sahifa ichidagi «#…» belgisi yozilmaydi, sarlavha qisqartiriladi.
+    const QString u = url.toString(QUrl::RemoveUserInfo | QUrl::RemoveFragment);
+    const QString shortTitle = title.left(200);
     // Bir sahifa ketma-ket ikki marta yozilmaydi (sarlavha keyinroq kelsa, yangilanadi).
     if (!list.isEmpty() && list.first().toMap().value(QStringLiteral("u")).toString() == u) {
         QVariantMap m = list.first().toMap();
-        if (!title.isEmpty()) {
-            m.insert(QStringLiteral("n"), title);
+        if (!shortTitle.isEmpty()) {
+            m.insert(QStringLiteral("n"), shortTitle);
         }
         list[0] = m;
     } else {
         QVariantMap m;
         m.insert(QStringLiteral("t"), QDateTime::currentDateTime().toString(Qt::ISODate));
         m.insert(QStringLiteral("u"), u);
-        m.insert(QStringLiteral("n"), title);
+        m.insert(QStringLiteral("n"), shortTitle);
         list.prepend(m);
         while (list.size() > kHistoryMax) {
             list.removeLast();

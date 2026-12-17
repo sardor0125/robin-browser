@@ -32,6 +32,8 @@ private:
     QComboBox* limit_ = nullptr;
     QLabel* usage_ = nullptr;
     QListWidget* history_ = nullptr;
+    QLabel* historyCount_ = nullptr;
+    QLabel* historyNote_ = nullptr;
 };
 
 } // namespace robin

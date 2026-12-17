@@ -17,6 +17,12 @@ bool available();
 using Done = std::function<void(const QString& text, const QString& error)>;
 void recognize(const QImage& image, QObject* receiver, Done done);
 
+// Tanish tillari (H07) — ish boshlashdan oldin ko'rsatish uchun. Fon oqimida aniqlanadi, natija receiver
+// oqimida. used — tanishda ishlatiladigan til (bo'sh bo'lsa ingliz tili sinab ko'riladi), others — boshqa
+// o'rnatilganlar; error to'ldirilgan bo'lsa — til yo'q yoki bu tizimda tanish ishlamaydi.
+using LanguagesDone = std::function<void(const QString& used, const QString& others, const QString& error)>;
+void languages(QObject* receiver, LanguagesDone done);
+
 // Rasmni tanishga tayyorlaydi: shaffof joylar oq bo'ladi, kichik matn kattalashtiriladi,
 // juda katta rasm kichraytiriladi. Natija — Format_ARGB32 (xotirada BGRA).
 QImage prepare(const QImage& image);

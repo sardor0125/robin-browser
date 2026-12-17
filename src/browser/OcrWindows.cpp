@@ -97,4 +97,42 @@ std::string recognizeBgra(const unsigned char* bgra, int width, int height, int 
     }
 }
 
+std::string languages(std::string& error)
+{
+    error.clear();
+    Apartment apt;
+    try {
+        std::wstring used;
+        wo::OcrEngine engine = wo::OcrEngine::TryCreateFromUserProfileLanguages();
+        if (engine) {
+            used = std::wstring(engine.RecognizerLanguage().DisplayName());
+        }
+        std::wstring all;
+        for (const wg::Language& l : wo::OcrEngine::AvailableRecognizerLanguages()) {
+            const std::wstring name(l.DisplayName());
+            if (name.empty() || name == used) {
+                continue;
+            }
+            if (!all.empty()) {
+                all += L", ";
+            }
+            all += name;
+        }
+        if (used.empty() && all.empty()) {
+            error = "nolang";
+            return {};
+        }
+        return winrt::to_string(used + L"\n" + all);
+    } catch (const winrt::hresult_error& e) {
+        error = winrt::to_string(e.message());
+        if (error.empty()) {
+            error = "xato";
+        }
+        return {};
+    } catch (...) {
+        error = "xato";
+        return {};
+    }
+}
+
 } // namespace robin::ocrwin

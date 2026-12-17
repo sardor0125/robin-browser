@@ -11,4 +11,8 @@ namespace robin::ocrwin {
 // Chaqiruvchi oqim STA bo'lmasligi kerak (QThreadPool oqimi mos keladi).
 std::string recognizeBgra(const unsigned char* bgra, int width, int height, int stride, std::string& error);
 
+// Tanish tillari (H07): qaytadi — UTF-8 «ishlatiladigan til\nboshqa o'rnatilgan tillar (vergul bilan)».
+// error: "nolang" — hech bir til o'rnatilmagan; boshqasi — xato matni.
+std::string languages(std::string& error);
+
 } // namespace robin::ocrwin

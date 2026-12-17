@@ -2,6 +2,9 @@
 // Har sinov nomi tahlildagi band raqami bilan boshlanadi. Internetga chiqilmaydi.
 #include "AppInit.h"
 #include "DesignPicker.h"
+#include "OcrEngine.h"
+#include "KidsSettings.h"
+#include "KidsMode.h"
 #include "SafeFile.h"
 #include "DictReview.h"
 #include "DictScript.h"
@@ -44,6 +47,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QElapsedTimer>
+#include <QListWidget>
 #include <QFileInfo>
 #include <QFile>
 #include <QFrame>
@@ -1537,6 +1541,82 @@ private slots:
         DictionaryStore::instance().clearAll();
         QVERIFY(!DictionaryStore::instance().exportCsv().isEmpty());
         QVERIFY(!SiteStyleStore::instance().exportPackage().isEmpty());
+    }
+
+
+    // I02: Robin Kids tarixi — saqlangan va ko'rinayotgan son aniq, tozalash tasdiqlanadi va natija aytiladi.
+    void i02_kidsTarixiSoni()
+    {
+        KidsMode& km = KidsMode::instance();
+        km.clearHistory();
+        for (int i = 0; i < 35; ++i) {
+            km.recordVisit(QUrl(QStringLiteral("https://kids%1.example/sahifa?q=%1#bolim").arg(i)), QString(300, QLatin1Char('a')));
+        }
+        QCOMPARE(km.history().size(), 35);
+        QVERIFY(!km.history().first().url.hasFragment());       // keraksiz «#…» yozilmaydi
+        QCOMPARE(km.history().first().title.size(), 200);
+        KidsSettings set;
+        auto* list = set.findChild<QListWidget*>(QStringLiteral("KidsHistory"));
+        auto* count = set.findChild<QLabel*>(QStringLiteral("KidsHistoryCount"));
+        auto* note = set.findChild<QLabel*>(QStringLiteral("KidsHistoryNote"));
+        QVERIFY(list && count && note);
+        QCOMPARE(list->count(), 30);
+        QVERIFY2(count->text().contains(QStringLiteral("35 ta saqlangan")) && count->text().contains(QStringLiteral("30 tasi")),
+                 qPrintable(count->text()));
+        QPushButton* clear = nullptr;
+        for (QPushButton* b : set.findChildren<QPushButton*>()) {
+            if (b->text() == QStringLiteral("Ro'yxatni tozalash")) {
+                clear = b;
+            }
+        }
+        QVERIFY(clear);
+        QString asked;
+        BrowserWindow::setConfirmHook([&](const QString&, const QString& text) {
+            asked = text;
+            return false;                                       // ota-ona «Bekor qilish»ni bosdi
+        });
+        clear->click();
+        QVERIFY(asked.contains(QStringLiteral("35 ta")));
+        QCOMPARE(km.history().size(), 35);
+        BrowserWindow::setConfirmHook([](const QString&, const QString&) { return true; });
+        clear->click();
+        BrowserWindow::setConfirmHook({});
+        QCOMPARE(km.history().size(), 0);
+        QVERIFY(note->text().contains(QStringLiteral("0")));
+        QVERIFY(!note->isHidden());
+        QCOMPARE(list->count(), 1);                              // «Hozircha bo'sh»
+        km.recordVisit(QUrl(QStringLiteral("https://kids.example/")), QStringLiteral("Bitta"));
+        QVERIFY(count->text().contains(QStringLiteral("1 ta")));
+        km.clearHistory();
+    }
+
+
+    // H07: tanish tili ish boshlanmasdan aniqlanadi; javob asosiy oqimga keladi, oyna yopilsa — jim.
+    void h07_tanishTiliOldindan()
+    {
+        bool got = false;
+        QString used, error;
+        QObject ctx;
+        ocr::languages(&ctx, [&](const QString& u, const QString&, const QString& e) {
+            got = true;
+            used = u;
+            error = e;
+        });
+        QVERIFY(test::waitFor([&] { return got; }, 10000));
+#ifdef Q_OS_WIN
+        // Windows CI: kamida bitta til (odatda English) yoki tushunarli «til topilmadi» izohi.
+        QVERIFY2(!used.isEmpty() || error.contains(QStringLiteral("til")), qPrintable(used + QLatin1Char('|') + error));
+        qInfo("Tanish tili: %s %s", qPrintable(used), qPrintable(error));
+#else
+        QVERIFY(error.contains(QStringLiteral("Windows")));
+#endif
+        bool late = false;
+        {
+            QObject gone;
+            ocr::languages(&gone, [&](const QString&, const QString&, const QString&) { late = true; });
+        }
+        QTest::qWait(1500);
+        QVERIFY(!late);
     }
 
 };

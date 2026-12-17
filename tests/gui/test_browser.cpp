@@ -1717,6 +1717,16 @@ private slots:
         const QString l = d->latex();
         QVERIFY2(l.contains(QStringLiteral("E=mc^{2}")), qPrintable(l));
         QVERIFY2(l.contains(QStringLiteral("\\frac{a}{b}+\\sqrt{x}")), qPrintable(l));
+        // H05: manba aytiladi — biri asl LaTeX (alttext), biri MathML'dan o'girilgan (taxminiy).
+        QLabel* src = nullptr;
+        for (QLabel* lab : d->findChildren<QLabel*>()) {
+            if (lab->property("role").toString() == QStringLiteral("CaptureLatexSource")) {
+                src = lab;
+            }
+        }
+        QVERIFY(src);
+        QVERIFY2(src->text().contains(QStringLiteral("1 tasi sahifadagi asl LaTeX, 1 tasi")), qPrintable(src->text()));
+        QVERIFY(src->text().contains(QStringLiteral("taxminiy")));
         d->close();
         QTest::qWait(100);
         // Enter — butun ko'rinadigan sahifa.

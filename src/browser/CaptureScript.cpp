@@ -5,7 +5,7 @@ namespace robin::capturescript {
 namespace {
 
 const char* const kScript = R"JS((function (R) {
-  var out = { ok: true, text: '', code: false, latex: [], tables: [], fields: [], media: 0,
+  var out = { ok: true, text: '', code: false, latex: [], latexFrom: [], tables: [], fields: [], media: 0,
               skipped: { fields: 0, hidden: 0, covered: 0, frames: 0 } };
   if (document.querySelector('input[type=password]')) return JSON.stringify({ ok: false, why: 'password' });
   var body = document.body;
@@ -132,12 +132,16 @@ const char* const kScript = R"JS((function (R) {
       default: return joinTex(kids.map(mml));
     }
   }
+  // H05: formula qayerdan olingani — 'tex' (sahifadagi asl LaTeX), 'mathml' (MathML'dan o'girilgan, taxminiy),
+  // 'text' (faqat ko'rinib turgan matn, taxminiy).
+  var texFrom = '';
   function texOf(el) {
     var ann = el.querySelector('annotation[encoding="application/x-tex"], annotation[encoding="TeX"], annotation[encoding="text/x-tex"]');
-    if (ann && ann.textContent.trim()) return ann.textContent.trim();
+    if (ann && ann.textContent.trim()) { texFrom = 'tex'; return ann.textContent.trim(); }
     var m = (el.localName === 'math') ? el : el.querySelector('math');
-    if (m && m.getAttribute('alttext')) return m.getAttribute('alttext').trim();
-    if (m) return mml(m);
+    if (m && m.getAttribute('alttext')) { texFrom = 'tex'; return m.getAttribute('alttext').trim(); }
+    if (m) { texFrom = 'mathml'; return mml(m); }
+    texFrom = 'text';
     return (el.textContent || '').trim();
   }
   var atoms = document.querySelectorAll(ATOMIC);
@@ -152,6 +156,7 @@ const char* const kScript = R"JS((function (R) {
     var tex = texOf(at);
     if (!tex) continue;
     out.latex.push(tex);
+    out.latexFrom.push(texFrom);
     push({ t: '$' + tex + '$', l: ar.left, r: ar.right, top: ar.top, bot: ar.bottom, pre: false, blk: null, cell: at.closest('td,th'), node: at, order: at });
   }
 
