@@ -20,7 +20,7 @@ int main(int argc, char* argv[])
     out.insert(QStringLiteral("dastur"), QStringLiteral("bare"));
     const double tMain = perf::nowMs();
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
-    QApplication app(argc, argv);
+    perf::TimingApplication app(argc, argv);
     const double tApp = perf::nowMs();
 
     auto* profile = new QWebEngineProfile(QStringLiteral("bare"), &app);
@@ -52,6 +52,7 @@ int main(int argc, char* argv[])
     QTimer::singleShot(0, &app, [&] {
         start.insert(QStringLiteral("birinchi_kadr_ms"), perf::nowMs() - tMain);
         stall->start();
+        app.recording = true;
         auto idx = std::make_shared<int>(0);
         auto loadNext = std::make_shared<std::function<void()>>();
         auto doSwitches = std::make_shared<std::function<void(int)>>();
@@ -73,6 +74,7 @@ int main(int argc, char* argv[])
                 st.insert(QStringLiteral("eng_katta_qotish_ms"), stall->maxLag());
                 st.insert(QStringLiteral("50ms_dan_oshgan_qotishlar"), stall->over50());
                 out.insert(QStringLiteral("interfeys_oqimi"), st);
+                out.insert(QStringLiteral("sekin_hodisalar"), app.report());
                 perf::write(outFile, out);
                 QApplication::quit();
                 return;

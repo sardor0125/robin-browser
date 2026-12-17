@@ -8,6 +8,7 @@
 
 class QLineEdit;
 class QLabel;
+class QTimer;
 class QFrame;
 class QHBoxLayout;
 class QToolButton;
@@ -52,6 +53,7 @@ private:
     void updateResume();
 
     bool maxfiy_;
+    QTimer* wallpaperTimer_ = nullptr;
     QLabel* logo_;
     QLabel* wordmark_;
     QFrame* searchFrame_;

@@ -1,7 +1,11 @@
 // Tezlik o'lchovi uchun umumiy yordamchilar (faqat sinov dasturlari, Robin.exe'ga kirmaydi).
 #pragma once
 
+#include <QApplication>
 #include <QElapsedTimer>
+#include <QEvent>
+#include <QHash>
+#include <QMetaEnum>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -101,5 +105,71 @@ inline double median(QList<double> v)
     std::sort(v.begin(), v.end());
     return v[v.size() / 2];
 }
+
+// Qaysi hodisa interfeys oqimini uzoq band qilganini aniqlash uchun: har bir hodisa
+// yetkazilishi vaqtini o'lchaydi va 16 ms dan uzoqlarini (qabul qiluvchi sinf + hodisa turi) bo'yicha yig'adi.
+class TimingApplication : public QApplication {
+public:
+    TimingApplication(int& argc, char** argv) : QApplication(argc, argv) {}
+
+    bool recording = false;
+
+    bool notify(QObject* receiver, QEvent* event) override
+    {
+        if (!recording) {
+            return QApplication::notify(receiver, event);
+        }
+        // Qabul qiluvchi hodisa ichida o'chirilishi mumkin: nomini oldindan olamiz.
+        const int type = event->type();
+        const char* cls = receiver->metaObject()->className();
+        const QString objName = receiver->objectName();
+        ++depth_;
+        const double t0 = nowMs();
+        const bool r = QApplication::notify(receiver, event);
+        const double dt = nowMs() - t0;
+        --depth_;
+        if (dt >= 16.0) {
+            QString name = QString::fromLatin1(cls);
+            if (!objName.isEmpty()) {
+                name += QLatin1Char('#') + objName;
+            }
+            const char* tn = QMetaEnum::fromType<QEvent::Type>().valueToKey(type);
+            const QString key = QStringLiteral("d%1 %2 / %3").arg(depth_).arg(name, tn ? QString::fromLatin1(tn) : QString::number(type));
+            Agg& a = agg_[key];
+            ++a.count;
+            a.total += dt;
+            a.max = std::max(a.max, dt);
+        }
+        return r;
+    }
+
+    QJsonArray report(int top = 30) const
+    {
+        QList<QPair<QString, Agg>> v;
+        for (auto it = agg_.cbegin(); it != agg_.cend(); ++it) {
+            v.append({it.key(), it.value()});
+        }
+        std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second.total > b.second.total; });
+        QJsonArray out;
+        for (int i = 0; i < v.size() && i < top; ++i) {
+            QJsonObject o;
+            o.insert(QStringLiteral("hodisa"), v[i].first);
+            o.insert(QStringLiteral("soni"), v[i].second.count);
+            o.insert(QStringLiteral("jami_ms"), qRound(v[i].second.total));
+            o.insert(QStringLiteral("max_ms"), qRound(v[i].second.max));
+            out.append(o);
+        }
+        return out;
+    }
+
+private:
+    struct Agg {
+        int count = 0;
+        double total = 0;
+        double max = 0;
+    };
+    QHash<QString, Agg> agg_;
+    int depth_ = 0;
+};
 
 } // namespace perf

@@ -23,6 +23,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QPainter>
+#include <QTimer>
 #include <QPainterPath>
 #include <QPointer>
 #include <QPushButton>
@@ -184,20 +185,46 @@ const QPixmap& wallpaperSource()
 }
 
 // Oyna o'lchamiga moslangan nusxa ham umumiy: barcha yangi varaqlar bir xil o'lchamda.
-const QPixmap& scaledWallpaper(const QSize& target, qreal dpr)
+// Sifatli (silliq) masshtablash qimmat, shuning uchun o'lcham o'zgarganda avval tez chiziladi,
+// sifatli nusxa esa o'lcham to'xtagach tayyorlanadi.
+struct ScaledWallpaper {
+    QPixmap pixmap;
+    QSize forSize;
+};
+
+ScaledWallpaper& scaledCache()
 {
-    static QPixmap scaled;
-    static QSize scaledFor;
-    if (scaledFor != target) {
-        const QPixmap s =
-            wallpaperSource().scaled(target, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-        const QRect crop((s.width() - target.width()) / 2, (s.height() - target.height()) / 2, target.width(),
-                         target.height());
-        scaled = s.copy(crop);
-        scaled.setDevicePixelRatio(dpr);
-        scaledFor = target;
+    static ScaledWallpaper c;
+    return c;
+}
+
+const QPixmap* scaledWallpaper(const QSize& target)
+{
+    return scaledCache().forSize == target ? &scaledCache().pixmap : nullptr;
+}
+
+void buildScaledWallpaper(const QSize& target, qreal dpr)
+{
+    ScaledWallpaper& c = scaledCache();
+    if (c.forSize == target) {
+        return;
     }
-    return scaled;
+    const QPixmap s = wallpaperSource().scaled(target, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+    const QRect crop((s.width() - target.width()) / 2, (s.height() - target.height()) / 2, target.width(),
+                     target.height());
+    c.pixmap = s.copy(crop);
+    c.pixmap.setDevicePixelRatio(dpr);
+    c.forSize = target;
+}
+
+// Tez (sifati pastroq) chizish: manba rasmdan kerakli qismini to'g'ridan-to'g'ri cho'zib chizadi.
+void drawWallpaperFast(QPainter& p, const QRect& dst)
+{
+    const QPixmap& src = wallpaperSource();
+    const qreal k = std::max(qreal(dst.width()) / src.width(), qreal(dst.height()) / src.height());
+    const QSizeF part(dst.width() / k, dst.height() / k);
+    const QRectF from((src.width() - part.width()) / 2, (src.height() - part.height()) / 2, part.width(), part.height());
+    p.drawPixmap(QRectF(dst), src, from);
 }
 
 } // namespace
@@ -568,8 +595,22 @@ void NewTabPage::paintEvent(QPaintEvent*)
         // «Cover» kesish: rasm cho'zilmaydi va takrorlanmaydi, markaz saqlanadi.
         // Rasm bir marta o'qiladi va kesilgan nusxasi hamma varaqlar uchun umumiy.
         const qreal dpr = devicePixelRatioF();
-        const QPixmap& scaled_ = scaledWallpaper(size() * dpr, dpr);
-        p.drawPixmap(0, 0, scaled_);
+        const QSize target = size() * dpr;
+        if (const QPixmap* ready = scaledWallpaper(target)) {
+            p.drawPixmap(0, 0, *ready);
+            return;
+        }
+        drawWallpaperFast(p, rect());
+        if (!wallpaperTimer_) {
+            wallpaperTimer_ = new QTimer(this);
+            wallpaperTimer_->setSingleShot(true);
+            wallpaperTimer_->setInterval(180);
+            connect(wallpaperTimer_, &QTimer::timeout, this, [this] {
+                buildScaledWallpaper(size() * devicePixelRatioF(), devicePixelRatioF());
+                update();
+            });
+        }
+        wallpaperTimer_->start();
         return;
     }
     p.setRenderHint(QPainter::Antialiasing);

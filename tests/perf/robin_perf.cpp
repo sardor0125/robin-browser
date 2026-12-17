@@ -28,7 +28,7 @@ int main(int argc, char* argv[])
     out.insert(QStringLiteral("dastur"), QStringLiteral("robin"));
     const double tMain = perf::nowMs();
     prepareApplication();
-    QApplication app(argc, argv);
+    perf::TimingApplication app(argc, argv);
     const double tApp = perf::nowMs();
     initApplication(app);
     const double tInit = perf::nowMs();
@@ -59,6 +59,7 @@ int main(int argc, char* argv[])
     QTimer::singleShot(0, &app, [&, w] {
         start.insert(QStringLiteral("birinchi_kadr_ms"), perf::nowMs() - tMain);
         stall->start();
+        app.recording = true;
 
         auto idx = std::make_shared<int>(0);
         auto loadNext = std::make_shared<std::function<void()>>();
@@ -81,6 +82,7 @@ int main(int argc, char* argv[])
                 st.insert(QStringLiteral("eng_katta_qotish_ms"), stall->maxLag());
                 st.insert(QStringLiteral("50ms_dan_oshgan_qotishlar"), stall->over50());
                 out.insert(QStringLiteral("interfeys_oqimi"), st);
+                out.insert(QStringLiteral("sekin_hodisalar"), app.report());
                 perf::write(outFile, out);
                 QApplication::quit();
                 return;

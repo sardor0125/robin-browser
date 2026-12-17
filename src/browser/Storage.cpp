@@ -44,6 +44,8 @@ bool Storage::open(const QString& path)
         return false;
     }
     exec(QStringLiteral("PRAGMA journal_mode=WAL"));
+    // WAL rejimida NORMAL xavfsiz va har yozuvda diskni kutmaydi (tarix yozilishi interfeysni qotirmasin).
+    exec(QStringLiteral("PRAGMA synchronous=NORMAL"));
     exec(QStringLiteral("PRAGMA foreign_keys=ON"));
     open_ = migrate();
     return open_;
