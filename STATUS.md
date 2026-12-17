@@ -41,10 +41,25 @@ Yadro AddressSanitizer bilan ham tekshirilgan: bitta xato topilib tuzatildi (com
 | Qayerda yig‘iladi | GitHub Actions, `windows-2022` (private repo `sardor0125/robin-browser`), fayl: `.github/workflows/windows.yml` |
 | Vositalar | MSVC 2022 x64, Qt 6.8.3 (WebEngine), Ninja, CMake |
 | Yig‘ish turi | **Release** (Debug WebEngine DLL’lari juda katta va sekin; ishlab chiqish Debug’da davom etadi) |
-| Paket | `windeployqt --release` + MSVC runtime DLL’lari. Natija: `Robin` papkasi, ichida `Robin.exe`. Hech narsa o‘rnatilmaydi. Installer yo‘q |
+| Paket | `windeployqt --release` + MSVC runtime DLL’lari. Zip ichida `Robin` papkasi: ustida faqat `Robin.exe` (kichik ishga tushiruvchi) va `dastur\` papkasi (asl dastur, Qt DLL’lari va boshqalar). Hech narsa o‘rnatilmaydi. Installer yo‘q |
+| Tozalangan (2026-12-17) | Qt tarjimalari (`translations\*.qm`), en-US/ru/uz’dan boshqa `locales`, keraksiz plaginlar (generic, networkinformation, qmltooling, qsqlite’dan boshqa sqldrivers, qschannel’dan boshqa tls, kerakmas rasm formatlari), `*.pdb/*.ilk/*.lib/*.exp`, txt fayllar. Natija: 53 ta fayl, ochilgan holda 233.5 MB |
 | Sinovlar Windows’da | core 25/25 o‘tdi, GUI 4/4 dastur o‘tdi (`test_browser` 15 holat bilan, haqiqiy Windows oynasida) — MSVC bilan birinchi urinishda xatosiz yig‘ildi |
 | Toza papkada tekshiruv | Zip ochildi, PATH’dan Qt va MSVC olib tashlandi, `Robin.exe https://example.com` 30 soniya ishladi, oyna sarlavhasi «Example Domain — Robin», haqiqiy sayt ko‘rindi (skrinshot: ish loglarida) |
 | Tekshirilmagan | Sizning kompyuteringiz (Windows 11). Exe imzolanmagan, shuning uchun SmartScreen ogohlantirishi mumkin |
+
+## 1b. Tezlik (Windows runner, Release, 2026-12-17)
+
+O‘lchov `tests/perf`: `robin_perf` (Robin oynasi) va `bare_perf` (bezaksiz oddiy Qt brauzer) bir xil saytlarni ochadi. «Sekin hodisa» — 16 ms dan uzoq davom etgan interfeys ishi.
+
+| | Tuzatishdan oldin (2f47d95) | Keyin (e037268) | Oddiy Qt brauzer |
+|---|---|---|---|
+| Oynani qayta yig‘ish, 16 ms dan sekin (2 marta o‘lchov) | 173–207 marta, jami ~6 s | 30–45 marta, jami 1.5–1.8 s | 8–11 marta, 0.4–1.0 s |
+| 50 ms dan uzun qotishlar | 26 / 23 | 6 / 12 | 6 / 10 |
+| YouTube ochilishi | 2831 / 2344 ms | 1593 / 1619 ms | 1638 / 1894 ms |
+| Exe: oyna paydo bo‘lishi (3 marta) | 282 / 517 / 331 ms | 350 / 367 / 290 ms | — |
+| Exe: example.com ochilishi | 518 / 782 / 519 ms | 434 / 519 / 420 ms | — |
+
+Sabab: sayt yuklanayotganda varaq ro‘yxatidagi aylanuvchi belgi va yuklanish chizig‘i har kadrda butun oynani qayta yig‘dirardi; har yuklanish signalida varaqlar ro‘yxati va xatcho‘p bazasi qayta so‘ralardi. Endi belgi 10 marta/sek, chiziq faqat eni o‘zgarganda, ro‘yxat faqat o‘zgarganda chiziladi. Runner’da video karta yo‘q, shuning uchun raqamlar sizning kompyuteringizdagidan sekinroq bo‘lishi mumkin; nisbat muhim.
 
 ---
 
