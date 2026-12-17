@@ -746,15 +746,8 @@ private slots:
         edit->setFocus();
         edit->setText(a->url().toString());
         emit edit->textEdited(edit->text());
-        auto* popup = w.findChild<QAbstractItemView*>(QStringLiteral("SuggestionPopup"));
-        if (!popup) {
-            const auto views = QApplication::topLevelWidgets();
-            for (QWidget* v : views) {
-                if (v->objectName() == QLatin1String("SuggestionPopup")) {
-                    popup = qobject_cast<QAbstractItemView*>(v);
-                }
-            }
-        }
+        QVERIFY(edit->completer());
+        QAbstractItemView* popup = edit->completer()->popup();
         QVERIFY(popup);
         QVERIFY(test::waitFor([&] { return popup->model() && popup->model()->rowCount() >= 2; }));
         int row = -1;
@@ -769,6 +762,74 @@ private slots:
         QVERIFY(test::waitFor([&] { return w.currentTab() == a; }));
         QCOMPARE(w.tabCount(), oldin);
         g_server->removeFile(QStringLiteral("/b07.html"));
+    }
+
+    // C16: tor panelda uzun so'z va katta shrift — tugma qator chegarasidan chiqmaydi,
+    // to'liq nomi maslahatda qoladi, dastur matnni almashtirsa yangi matn ko'rinadi.
+    void c16_torPaneldaUzunTugmalar()
+    {
+        auto ichida = [](QWidget* w) {
+            const QRect host = w->parentWidget()->rect();
+            return w->geometry().left() >= host.left() && w->geometry().right() <= host.right();
+        };
+        const QString uzun = QString(80, QLatin1Char('w'));
+        DictionaryPage dp(false);
+        QFont f = dp.font();
+        f.setPointSizeF(f.pointSizeF() * 1.5);
+        dp.setFont(f);
+        dp.resize(260, 700);
+        dp.show();
+        QList<DictMatch> ms;
+        for (const QString& w : {uzun, QStringLiteral("library"), QStringLiteral("take for granted")}) {
+            DictMatch m;
+            m.entry.word = w;
+            m.count = 2;
+            ms << m;
+        }
+        dp.setPageMatches(ms, true);
+        QVERIFY(test::waitFor([&] {
+            const auto chips = dp.findChildren<QPushButton*>(QStringLiteral("DictChip"));
+            return chips.size() == 3 && chips.first()->isVisible();
+        }));
+        QApplication::processEvents();
+        QVERIFY2(dp.minimumSizeHint().width() <= 260, qPrintable(QString::number(dp.minimumSizeHint().width())));
+        bool qisqardi = false;
+        for (QPushButton* b : dp.findChildren<QPushButton*>(QStringLiteral("DictChip"))) {
+            QVERIFY2(ichida(b), qPrintable(b->text()));
+            if (b->toolTip().contains(uzun)) {
+                QVERIFY(b->text().endsWith(QChar(0x2026)));
+                QVERIFY(b->accessibleName().contains(uzun));
+                qisqardi = true;
+            }
+        }
+        QVERIFY(qisqardi);
+
+        SiteEditBar bar;
+        bar.setFont(f);
+        bar.resize(220, 400);
+        bar.show();
+        QApplication::processEvents();
+        QPushButton* yashir = nullptr;
+        for (QPushButton* b : bar.findChildren<QPushButton*>()) {
+            if (b->toolTip().contains(QStringLiteral("faqat siz uchun yashirish"))) {
+                yashir = b;
+            }
+        }
+        QVERIFY(yashir);
+        const auto tugmalar = yashir->parentWidget()->findChildren<QPushButton*>();
+        QVERIFY(tugmalar.size() >= 6);
+        for (QPushButton* b : tugmalar) {
+            if (b->isVisible()) {
+                QVERIFY2(ichida(b), qPrintable(b->text()));
+            }
+        }
+        // Dastur matnni o'zi almashtirsa, eski to'liq matn qaytib kelmaydi.
+        QPushButton* oxirgi = tugmalar.last();
+        oxirgi->setText(QStringLiteral("Yangi"));
+        QApplication::processEvents();
+        bar.resize(221, 400);
+        QApplication::processEvents();
+        QCOMPARE(oxirgi->text(), QStringLiteral("Yangi"));
     }
 
     // C13: ikki oynadagi sozlamalar bir-biriga mos turadi; tayyor bo'lmagan til tanlab bo'lmaydi.
