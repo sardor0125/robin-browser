@@ -1471,9 +1471,22 @@ QList<Suggestion> BrowserWindow::tabSuggestions() const
 
 void BrowserWindow::onSuggestion(const Suggestion& s)
 {
-    if (s.kind == Suggestion::Kind::Varaq && s.tabIndex >= 0) {
-        setCurrent(s.tabIndex);
-        return;
+    if (s.kind == Suggestion::Kind::Varaq) {
+        // Takliflar ro'yxati chizilgandan beri varaqlar surilgan bo'lishi mumkin — manzil bo'yicha tekshiriladi.
+        int idx = s.tabIndex;
+        if (idx < 0 || idx >= tabs_.size() || tabs_[idx]->url().toString() != s.url) {
+            idx = -1;
+            for (int i = 0; i < tabs_.size(); ++i) {
+                if (tabs_[i]->url().toString() == s.url) {
+                    idx = i;
+                    break;
+                }
+            }
+        }
+        if (idx >= 0) {
+            setCurrent(idx);
+            return;
+        }
     }
     BrowserTab* t = currentTab();
     if (!t) {

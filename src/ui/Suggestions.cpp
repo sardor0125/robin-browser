@@ -73,6 +73,27 @@ bool matches(const QString& text, const QString& title, const QString& url)
     return title.contains(text, Qt::CaseInsensitive) || url.contains(text, Qt::CaseInsensitive);
 }
 
+// B07: bir xil sahifani turli yozilishda ham bitta deb bilish uchun kalit
+// ("https://Example.com/" va "https://example.com" — bitta sahifa).
+QString urlKey(const QString& s)
+{
+    QUrl u(s);
+    if (!u.isValid() || u.scheme().isEmpty()) {
+        return s;
+    }
+    u.setHost(u.host().toLower());
+    QString k = u.adjusted(QUrl::RemoveFragment | QUrl::StripTrailingSlash | QUrl::NormalizePathSegments).toString();
+    if (k.startsWith(QLatin1String("http://"))) {
+        k.remove(0, 7);
+    } else if (k.startsWith(QLatin1String("https://"))) {
+        k.remove(0, 8);
+    }
+    if (k.startsWith(QLatin1String("www."))) {
+        k.remove(0, 4);
+    }
+    return k;
+}
+
 } // namespace
 
 Suggestions::Suggestions(QLineEdit* edit, QObject* parent)
@@ -107,11 +128,26 @@ QList<Suggestion> Suggestions::build(const QString& textIn, const QList<Suggesti
         return out;
     }
     QSet<QString> seen;
+    QSet<QString> typed;   // yozilgan manzilning o'zi — ochiq varaq bilan bir qatorda turishi mumkin
+    auto full = [&] { return out.size() >= limit; };
     auto add = [&](const Suggestion& s) {
-        if (out.size() >= limit || seen.contains(s.url)) {
+        if (full()) {
             return;
         }
-        seen.insert(s.url);
+        const QString key = urlKey(s.url);
+        if (seen.contains(key)) {
+            return;
+        }
+        if (s.kind == Suggestion::Kind::Manzil) {
+            // B07: yozilgan manzil ochiq varaqdagi bilan bir xil bo'lsa ham, keyin «Ochiq varaqqa o'tish»
+            // qatori yo'qolmasin — Manzil faqat o'zini belgilaydi.
+            typed.insert(key);
+        } else {
+            seen.insert(key);
+        }
+        if (s.kind != Suggestion::Kind::Manzil && s.kind != Suggestion::Kind::Varaq && typed.contains(key)) {
+            return;   // tarix/xatcho'p yozilgan manzilni takrorlamasin
+        }
         out << s;
     };
     // 1. Yozilgan matnning o'zi: manzil yoki qidiruv.
@@ -127,17 +163,38 @@ QList<Suggestion> Suggestions::build(const QString& textIn, const QList<Suggesti
             add({Suggestion::Kind::Manzil, QObject::tr("Manzilni ochish: %1").arg(alt.host()), alt.toString(), -1});
         }
     }
-    // 2. Ochiq varaqlar, 3. xatcho'plar, 4. tarix.
+    // 2. Ochiq varaqlar: yozilgan manzilga aynan mos varaq birinchi turadi.
+    QList<Suggestion> exact;
+    QList<Suggestion> rest;
     for (const Suggestion& t : tabs) {
-        if (matches(text, t.title, t.url)) {
-            add(t);
+        if (typed.contains(urlKey(t.url))) {
+            exact << t;
+        } else if (matches(text, t.title, t.url)) {
+            rest << t;
         }
     }
-    for (const Bookmark& b : Storage::instance().bookmarks(text)) {
-        add({Suggestion::Kind::Xatchop, b.title, b.url, -1});
+    for (const Suggestion& t : exact) {
+        add(t);
     }
-    for (const Visit& v : Storage::instance().suggestions(text, limit)) {
-        add({Suggestion::Kind::Tarix, v.title.isEmpty() ? v.url : v.title, v.url, -1});
+    for (const Suggestion& t : rest) {
+        add(t);
+    }
+    // 3. Xatcho'plar, 4. tarix — ro'yxat to'lsa bazadan ortiqcha o'qilmaydi.
+    if (!full()) {
+        for (const Bookmark& b : Storage::instance().bookmarks(text)) {
+            add({Suggestion::Kind::Xatchop, b.title, b.url, -1});
+            if (full()) {
+                break;
+            }
+        }
+    }
+    if (!full()) {
+        for (const Visit& v : Storage::instance().suggestions(text, limit)) {
+            add({Suggestion::Kind::Tarix, v.title.isEmpty() ? v.url : v.title, v.url, -1});
+            if (full()) {
+                break;
+            }
+        }
     }
     return out;
 }

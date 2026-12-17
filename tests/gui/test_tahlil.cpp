@@ -28,6 +28,7 @@
 #include "Notice.h"
 #include "SiteStyleStore.h"
 #include "Storage.h"
+#include "Suggestions.h"
 #include "DownloadManager.h"
 #include "NewTabPage.h"
 #include "Overlays.h"
@@ -45,6 +46,7 @@
 #include <algorithm>
 #include <QApplication>
 #include <QWheelEvent>
+#include <QAbstractItemView>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QLabel>
@@ -696,6 +698,74 @@ private slots:
         const auto r = s.suggestions(QStringLiteral("sarlavha.example"));
         QCOMPARE(r.size(), 1);
         QCOMPARE(r.first().title, QStringLiteral("Yangi sarlavha"));
+    }
+
+    // B07: ochiq varaqning manzilini aynan yozganda ham «Ochiq varaqqa o'tish» qatori qoladi va
+    // tanlansa yangi nusxa ochilmaydi — mavjud varaqqa o'tiladi.
+    void b07_ochiqVaraqqaOtish()
+    {
+        // Statik yig'ish: manzil satri + o'sha manzildagi ochiq varaq, ikkalasi ham bor.
+        Suggestion tab;
+        tab.kind = Suggestion::Kind::Varaq;
+        tab.title = QStringLiteral("B07 sahifa");
+        tab.url = QStringLiteral("http://b07.test/");
+        tab.tabIndex = 0;
+        const auto r = Suggestions::build(QStringLiteral("http://b07.test"), {tab});
+        QVERIFY(r.size() >= 2);
+        QCOMPARE(r.at(0).kind, Suggestion::Kind::Manzil);
+        QCOMPARE(r.at(1).kind, Suggestion::Kind::Varaq);
+        QCOMPARE(r.at(1).tabIndex, 0);
+        // Tarixdagi bir xil manzil takrorlanmaydi; ro'yxat chegarasi oshmaydi.
+        Storage::instance().addVisit(QStringLiteral("http://b07.test/"), QStringLiteral("B07 tarix"));
+        const auto r2 = Suggestions::build(QStringLiteral("http://b07.test"), {tab});
+        int tarix = 0;
+        for (const auto& x : r2) {
+            tarix += x.kind == Suggestion::Kind::Tarix && x.url.startsWith(QLatin1String("http://b07.test")) ? 1 : 0;
+        }
+        QCOMPARE(tarix, 0);
+        for (int i = 0; i < 20; ++i) {
+            Storage::instance().addVisit(QStringLiteral("http://b07ko.test/%1").arg(i), QStringLiteral("B07 ko'p %1").arg(i));
+        }
+        QVERIFY(Suggestions::build(QStringLiteral("b07ko"), {}, 3).size() <= 3);
+
+        // Oyna orqali: birinchi varaqdagi manzil ikkinchi varaqda yoziladi — yangi varaq ochilmaydi.
+        g_server->addFile(QStringLiteral("/b07.html"), "<!doctype html><title>B07 birinchi</title><p>bir");
+        BrowserWindow w(false);
+        w.resize(1100, 760);
+        w.show();
+        BrowserTab* a = w.addTab(page(QStringLiteral("b07.html"), QStringLiteral("b07.test")));
+        QVERIFY(loaded(a, QStringLiteral("B07 birinchi")));
+        BrowserTab* b = w.addTab();
+        QVERIFY(test::waitFor([&] { return w.currentTab() == b; }));
+        const int oldin = w.tabCount();
+        auto* edit = w.findChild<QLineEdit*>(QStringLiteral("AddressEdit"));
+        QVERIFY(edit);
+        edit->setFocus();
+        edit->setText(a->url().toString());
+        emit edit->textEdited(edit->text());
+        auto* popup = w.findChild<QAbstractItemView*>(QStringLiteral("SuggestionPopup"));
+        if (!popup) {
+            const auto views = QApplication::topLevelWidgets();
+            for (QWidget* v : views) {
+                if (v->objectName() == QLatin1String("SuggestionPopup")) {
+                    popup = qobject_cast<QAbstractItemView*>(v);
+                }
+            }
+        }
+        QVERIFY(popup);
+        QVERIFY(test::waitFor([&] { return popup->model() && popup->model()->rowCount() >= 2; }));
+        int row = -1;
+        for (int i = 0; i < popup->model()->rowCount(); ++i) {
+            if (popup->model()->index(i, 0).data(Qt::UserRole + 2).toInt() == int(Suggestion::Kind::Varaq)) {
+                row = i;
+            }
+        }
+        QVERIFY(row >= 1);
+        popup->setCurrentIndex(popup->model()->index(row, 0));
+        QTest::keyClick(popup, Qt::Key_Return);
+        QVERIFY(test::waitFor([&] { return w.currentTab() == a; }));
+        QCOMPARE(w.tabCount(), oldin);
+        g_server->removeFile(QStringLiteral("/b07.html"));
     }
 
     // B06: eski (4-versiya) baza 5-ga o'tadi; tutuq belgilari va kirill registridan
