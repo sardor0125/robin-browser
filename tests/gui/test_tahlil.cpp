@@ -48,6 +48,9 @@
 #include <QWheelEvent>
 #include <QAbstractItemView>
 #include <QComboBox>
+#include "SettingsKit.h"
+#include <QCheckBox>
+#include <QStandardItemModel>
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -766,6 +769,78 @@ private slots:
         QVERIFY(test::waitFor([&] { return w.currentTab() == a; }));
         QCOMPARE(w.tabCount(), oldin);
         g_server->removeFile(QStringLiteral("/b07.html"));
+    }
+
+    // C13: ikki oynadagi sozlamalar bir-biriga mos turadi; tayyor bo'lmagan til tanlab bo'lmaydi.
+    void c13_sozlamalarIkkiOynada()
+    {
+        Settings& st = Settings::instance();
+        const QString eskiEngine = st.searchEngine().key;
+        const QString eskiStart = st.startup();
+        const bool eskiMotion = st.reduceMotion();
+        const double eskiZoom = st.defaultZoom();
+        const QString eskiTheme = st.theme();
+        SettingsPage a(false);
+        SettingsPage b(false);
+        a.resize(900, 700);
+        b.resize(900, 700);
+        auto combo = [](SettingsPage& p, const char* name) { return p.findChild<QComboBox*>(QString::fromLatin1(name)); };
+
+        // Qidiruv tizimi: birinchi oynada o'zgaradi — ikkinchisida ham.
+        QComboBox* engA = nullptr;
+        QComboBox* engB = nullptr;
+        for (QComboBox* c : a.findChildren<QComboBox*>()) {
+            if (c->findData(QStringLiteral("duckduckgo")) >= 0) {
+                engA = c;
+            }
+        }
+        for (QComboBox* c : b.findChildren<QComboBox*>()) {
+            if (c->findData(QStringLiteral("duckduckgo")) >= 0) {
+                engB = c;
+            }
+        }
+        QVERIFY(engA && engB);
+        const QString yangi = eskiEngine == QLatin1String("bing") ? QStringLiteral("duckduckgo") : QStringLiteral("bing");
+        engA->setCurrentIndex(engA->findData(yangi));
+        QCOMPARE(st.searchEngine().key, yangi);
+        QCOMPARE(engB->currentData().toString(), yangi);
+
+        // Ishga tushish rejimi, harakat va masshtab.
+        auto* startA = a.findChild<SegmentedControl*>(QStringLiteral("StartupMode"));
+        auto* startB = b.findChild<SegmentedControl*>(QStringLiteral("StartupMode"));
+        QVERIFY(startA && startB);
+        const QString keyingi = eskiStart == QLatin1String("restore") ? QStringLiteral("newtab") : QStringLiteral("restore");
+        startA->setCurrent(keyingi);
+        emit startA->currentChanged(keyingi);
+        QCOMPARE(startB->current(), keyingi);
+        auto* motionB = b.findChild<QCheckBox*>(QStringLiteral("ReduceMotion"));
+        QVERIFY(motionB);
+        a.findChild<QCheckBox*>(QStringLiteral("ReduceMotion"))->setChecked(!eskiMotion);
+        QCOMPARE(motionB->isChecked(), !eskiMotion);
+        st.setDefaultZoom(1.25);   // tashqaridan o'zgarishi ham ko'rinadi
+        QCOMPARE(combo(a, "DefaultZoom")->currentData().toDouble(), 1.25);
+        QCOMPARE(combo(b, "DefaultZoom")->currentData().toDouble(), 1.25);
+        auto* themeB = b.findChild<SegmentedControl*>(QStringLiteral("ThemeMode"));
+        st.setTheme(eskiTheme == QLatin1String("light") ? QStringLiteral("dark") : QStringLiteral("light"));
+        QCOMPARE(themeB->current(), st.theme());
+
+        // Til: o'zbekcha tanlangan, boshqalari ko'rinadi, lekin o'chiq.
+        QComboBox* lang = combo(a, "UiLanguage");
+        QVERIFY(lang);
+        QCOMPARE(lang->currentData().toString(), QStringLiteral("uz"));
+        auto* m = qobject_cast<QStandardItemModel*>(lang->model());
+        QVERIFY(m);
+        QCOMPARE(lang->count(), 3);
+        QVERIFY(!(m->item(1)->flags() & Qt::ItemIsEnabled));
+        QVERIFY(!(m->item(2)->flags() & Qt::ItemIsEnabled));
+        QVERIFY(m->item(1)->text().contains(QStringLiteral("tez orada")));
+
+        st.setSearchEngine(eskiEngine);
+        st.setStartup(eskiStart);
+        st.setReduceMotion(eskiMotion);
+        st.setDefaultZoom(eskiZoom);
+        st.setTheme(eskiTheme);
+        QCOMPARE(engA->currentData().toString(), eskiEngine);
     }
 
     // B06: eski (4-versiya) baza 5-ga o'tadi; tutuq belgilari va kirill registridan

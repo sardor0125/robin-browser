@@ -33,7 +33,10 @@
 
 #include <QAction>
 #include <QButtonGroup>
+#include <QCheckBox>
 #include <QComboBox>
+#include <QStandardItemModel>
+#include <functional>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -48,6 +51,8 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QTimer>
+#include <functional>
+#include <QStandardItemModel>
 #include <QVariantAnimation>
 #include <QVBoxLayout>
 
@@ -77,6 +82,30 @@ ToggleSwitch* makeToggle(QWidget* parent, bool on, const char* name = nullptr)
     }
     t->setChecked(on);
     return t;
+}
+
+// C13: boshqa oynada (yoki boshqa joydan) sozlama o'zgarsa, shu oynadagi boshqaruv ham yangilanadi.
+// `load` qiymatni Settings'dan qayta o'qib, signal chiqarmasdan qo'yadi.
+void syncOnChange(QObject* ctx, std::function<void()> load)
+{
+    QObject::connect(&Settings::instance(), &Settings::changed, ctx, [load](const QString&) { load(); });
+}
+
+void setComboData(QComboBox* c, const QVariant& v)
+{
+    const int i = c->findData(v);
+    if (i >= 0 && i != c->currentIndex()) {
+        QSignalBlocker b(c);
+        c->setCurrentIndex(i);
+    }
+}
+
+void setToggle(QCheckBox* t, bool on)
+{
+    if (t->isChecked() != on) {
+        QSignalBlocker b(t);
+        t->setChecked(on);
+    }
 }
 
 QComboBox* makeCombo(QWidget* parent, const char* name = nullptr, int minWidth = 170)
@@ -378,6 +407,7 @@ void SettingsPage::buildGeneral()
     engine->setCurrentIndex(std::max(0, engine->findData(s.searchEngine().key)));
     connect(engine, &QComboBox::currentIndexChanged, this,
             [engine] { Settings::instance().setSearchEngine(engine->currentData().toString()); });
+    syncOnChange(engine, [engine] { setComboData(engine, Settings::instance().searchEngine().key); });
     card->addRow(tr("Qidiruv tizimi"), tr("Manzil qatoridagi takliflar faqat shu kompyuterdagi tarix va xatcho'plardan olinadi."),
                  engine);
 
@@ -387,30 +417,41 @@ void SettingsPage::buildGeneral()
     startup->addOption(QStringLiteral("restore"), tr("Oldingi varaqlar"));
     startup->setCurrent(s.startup() == QLatin1String("restore") ? QStringLiteral("restore") : QStringLiteral("newtab"));
     connect(startup, &SegmentedControl::currentChanged, this, [](const QString& k) { Settings::instance().setStartup(k); });
+    syncOnChange(startup, [startup] {
+        const QString want = Settings::instance().startup() == QLatin1String("restore") ? QStringLiteral("restore")
+                                                                                          : QStringLiteral("newtab");
+        if (startup->current() != want) {
+            QSignalBlocker b(startup);
+            startup->setCurrent(want);
+        }
+    });
     card->addRow(tr("Ishga tushganda"), tr("Tiklashda avval faol varaq yuklanadi, qolganlari ochganingizda."), startup);
 
     card->addToggle(tr("Yopilganda varaqlarni eslab qolish"), QString(), [&] {
         auto* t = makeToggle(card, s.saveSession(), "SaveSession");
         connect(t, &QCheckBox::toggled, this, [](bool on) { Settings::instance().setSaveSession(on); });
+        syncOnChange(t, [t] { setToggle(t, Settings::instance().saveSession()); });
         return t;
     }());
 
     auto* lang = makeCombo(card, "UiLanguage");
     lang->addItem(QStringLiteral("O'zbekcha"), QStringLiteral("uz"));
-    lang->addItem(QStringLiteral("Русский"), QStringLiteral("ru"));
-    lang->addItem(QStringLiteral("English"), QStringLiteral("en"));
-    connect(lang, &QComboBox::currentIndexChanged, this, [lang, this] {
-        if (lang->currentIndex() != 0) {
-            emit message(tr("Bu til hali tayyor emas. Interfeys o'zbekcha qoladi."));
-            QSignalBlocker b(lang);
-            lang->setCurrentIndex(0);
+    // C13: tayyor bo'lmagan tillar ro'yxatda ko'rinadi, lekin tanlab bo'lmaydi (tanlov o'zi qaytib ketmaydi).
+    lang->addItem(QStringLiteral("Русский — ") + tr("tez orada"), QStringLiteral("ru"));
+    lang->addItem(QStringLiteral("English — ") + tr("tez orada"), QStringLiteral("en"));
+    if (auto* m = qobject_cast<QStandardItemModel*>(lang->model())) {
+        for (int i = 1; i < m->rowCount(); ++i) {
+            m->item(i)->setFlags(m->item(i)->flags() & ~(Qt::ItemIsEnabled | Qt::ItemIsSelectable));
+            m->item(i)->setToolTip(tr("Bu til hali tayyor emas."));
         }
-    });
+    }
+    lang->setCurrentIndex(0);
     card->addRow(tr("Interfeys tili"), tr("Hozircha faqat o'zbekcha tayyor."), lang);
 
     auto* dirBtn = makeButton(tr("O'zgartirish"), card, "DownloadDirButton");
     SettingRow* dirRow = card->addRow(tr("Yuklamalar papkasi"), QDir::toNativeSeparators(s.downloadDir()), dirBtn);
     dirRow->addKeywords(tr("yuklama fayl papka"));
+    syncOnChange(dirRow, [dirRow] { dirRow->setDescription(QDir::toNativeSeparators(Settings::instance().downloadDir())); });
     connect(dirBtn, &QPushButton::clicked, this, [this, dirRow] {
         const QString d = QFileDialog::getExistingDirectory(this, tr("Yuklamalar papkasi"), Settings::instance().downloadDir());
         if (!d.isEmpty()) {
@@ -480,14 +521,17 @@ void SettingsPage::buildAppearance()
     zoom->setCurrentIndex(std::max(0, zoom->findData(s.defaultZoom())));
     connect(zoom, &QComboBox::currentIndexChanged, this,
             [zoom] { Settings::instance().setDefaultZoom(zoom->currentData().toDouble()); });
+    syncOnChange(zoom, [zoom] { setComboData(zoom, Settings::instance().defaultZoom()); });
     card->addRow(tr("Standart masshtab"), tr("Yangi ochilgan sahifalar shu o'lchamda ko'rinadi."), zoom);
 
     auto* motion = makeToggle(card, s.reduceMotion(), "ReduceMotion");
     connect(motion, &QCheckBox::toggled, this, [](bool on) { Settings::instance().setReduceMotion(on); });
+    syncOnChange(motion, [motion] { setToggle(motion, Settings::instance().reduceMotion()); });
     card->addToggle(tr("Animatsiyalarni kamaytirish"), tr("Panel va oynalar harakatsiz, darhol ochiladi."), motion);
 
     auto* smooth = makeToggle(card, s.smoothScroll(), "SmoothScrollCheck");
     connect(smooth, &QCheckBox::toggled, this, [](bool on) { Settings::instance().setSmoothScroll(on); });
+    syncOnChange(smooth, [smooth] { setToggle(smooth, Settings::instance().smoothScroll()); });
     card->addToggle(tr("Silliq aylantirish"), tr("Kuchsiz kompyuterda o'chiq turgani tezroq: sahifa g'ildirakka darhol ergashadi."),
                     smooth);
 
@@ -496,6 +540,7 @@ void SettingsPage::buildAppearance()
         Settings::instance().setCompactTitleBar(on);
         emit message(tr("Bu o'zgarish yangi oynada kuchga kiradi."));
     });
+    syncOnChange(compact, [compact] { setToggle(compact, Settings::instance().compactTitleBar()); });
     card->addToggle(tr("Ixcham oyna sarlavhasi"),
                     tr("Tajribaviy. O'chiq bo'lsa Windows'ning o'z sarlavhasi ishlaydi: Snap va Alt+F4 to'liq."),
                     compact);
@@ -548,6 +593,7 @@ void SettingsPage::buildSpeed()
         Settings::instance().setGraphicsMode(gpu->currentData().toString());
         gpuRow->setDescription(tr("Robin'ni yopib qayta ochganingizda kuchga kiradi."));
     });
+    syncOnChange(gpu, [gpu] { setComboData(gpu, Settings::instance().graphicsMode()); });
     auto* gpuBtn = makeButton(tr("Holatini ko'rish"), card, "GraphicsStatusButton");
     connect(gpuBtn, &QPushButton::clicked, this, [this] { emit openUrl(QUrl(QStringLiteral("chrome://gpu")), true); });
     card->addRow(tr("Video karta ishlayaptimi?"), tr("«Compositing» qatorida «Hardware accelerated» yozilgan bo'lishi kerak."),
@@ -573,9 +619,15 @@ void SettingsPage::buildSpeed()
     });
     connect(sleepMin, &QComboBox::currentIndexChanged, this,
             [sleepMin] { Settings::instance().setTabSleepMinutes(sleepMin->currentData().toInt()); });
+    syncOnChange(sleepOn, [sleepOn, sleepMin] {
+        setToggle(sleepOn, Settings::instance().tabSleepEnabled());
+        sleepMin->setEnabled(Settings::instance().tabSleepEnabled());
+        setComboData(sleepMin, Settings::instance().tabSleepMinutes());
+    });
 
     auto* lowMem = makeToggle(card, s.lowMemorySleep(), "LowMemorySleep");
     connect(lowMem, &QCheckBox::toggled, this, [](bool on) { Settings::instance().setLowMemorySleep(on); });
+    syncOnChange(lowMem, [lowMem] { setToggle(lowMem, Settings::instance().lowMemorySleep()); });
     card->addToggle(tr("Xotira tugay boshlasa uxlatish"),
                     tr("Kompyuter xotirasining %1% dan ko'pi band bo'lsa, 30 daqiqa ochilmagan fon varaqlari uxlaydi.")
                         .arg(BrowserWindow::kLowMemoryLoad),
@@ -624,6 +676,10 @@ void SettingsPage::buildFocus()
         }
     };
     connect(fc, &FocusController::changed, card, syncSites);
+    syncOnChange(def, [def, syncSites] {
+        setToggle(def, Settings::instance().focusDefaultOn());
+        syncSites();
+    });
     connect(def, &QCheckBox::toggled, this, [syncSites](bool on) {
         Settings::instance().setFocusDefaultOn(on);   // FocusController o'zi eshitadi
         syncSites();
@@ -801,6 +857,7 @@ void SettingsPage::buildDictionary()
 
     auto* hl = makeToggle(card, s.dictHighlight(), "DictHighlight");
     connect(hl, &QCheckBox::toggled, this, [](bool on) { Settings::instance().setDictHighlight(on); });
+    syncOnChange(hl, [hl] { setToggle(hl, Settings::instance().dictHighlight()); });
     card->addToggle(tr("Sahifada lug'atdagi so'zlarni belgilash"),
                     tr("O'rganayotgan so'zlaringiz ostiga nozik chiziq tortiladi, sichqoncha bilan ustiga borsangiz "
                        "izohingiz chiqadi. O'zingiz bilgan so'zlar belgilanmaydi."),
@@ -913,6 +970,11 @@ void SettingsPage::buildMemory()
     }
     size->setCurrentIndex(std::max(0, size->findData(s.memoryMaxMB())));
     card->addRow(tr("Eng ko'p hajm"), tr("Oshib ketsa, eng eskilari o'chadi."), size);
+    syncOnChange(on, [on, days, size] {
+        setToggle(on, Settings::instance().memoryEnabled());
+        setComboData(days, Settings::instance().memoryDays());
+        setComboData(size, Settings::instance().memoryMaxMB());
+    });
     auto* clear = makeButton(tr("O'chirish"), card, "Danger");
     clear->setAccessibleName(tr("Xotirani butunlay o'chirish"));
     card->addRow(tr("Xotirani butunlay o'chirish"), tr("Sahifalar, o'qilgan joylar va ish guruhlari o'chadi."), clear);
@@ -972,9 +1034,11 @@ void SettingsPage::buildLive()
                                  tr("Yangi varaqda kuzatilayotgan narx, kurs va boshqa qiymatlar"), QStringLiteral("green"));
     auto* pause = makeToggle(card, s.livePaused(), "LivePaused");
     connect(pause, &QCheckBox::toggled, this, [](bool on) { Settings::instance().setLivePaused(on); });
+    syncOnChange(pause, [pause] { setToggle(pause, Settings::instance().livePaused()); });
     card->addToggle(tr("Tekshiruvni to'xtatib turish"), tr("Kartalar oxirgi qiymatini vaqti bilan ko'rsatib turadi."), pause);
     auto* notify = makeToggle(card, s.liveSystemNotify(), "LiveSystemNotify");
     connect(notify, &QCheckBox::toggled, this, [](bool on) { Settings::instance().setLiveSystemNotify(on); });
+    syncOnChange(notify, [notify] { setToggle(notify, Settings::instance().liveSystemNotify()); });
     card->addToggle(tr("Windows bildirishnomasi"), tr("Faqat Robin oynasi faol bo'lmaganda chiqadi."), notify);
     auto* clear = makeButton(tr("O'chirish"), card, "Danger");
     clear->setAccessibleName(tr("Jonli kartalarni o'chirish"));
