@@ -41,7 +41,10 @@
 #include "TestPages.h"
 #include "Theme.h"
 
+#include <cmath>
+#include <algorithm>
 #include <QApplication>
+#include <QWheelEvent>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QLabel>
@@ -1332,8 +1335,11 @@ private slots:
                         "<div class=card>Valyuta bloki</div><div class=card>Ob-havo bloki</div>");
         QVERIFY(swapped != html);
         g_server->addFile(QStringLiteral("/g05.html"), swapped);
+        // Eski sahifaga belgi qo'yiladi: qayta yuklash haqiqatan tugaganini shu belgi yo'qolganidan bilamiz
+        // (aks holda reload hali boshlanmagan eski sahifada davom etib, keyin yangi sahifa ustidan yozilishi mumkin).
+        js(t, QStringLiteral("window.__g05eski=1;true"));
         t->reload();
-        QVERIFY(test::waitFor([&] { return !t->isLoading(); }));
+        QVERIFY(test::waitFor([&] { return !t->isLoading() && !js(t, QStringLiteral("!!window.__g05eski")).toBool(); }));
         QVERIFY(test::waitFor([&] { return shown(QStringLiteral("Ob-havo bloki")) == 0
                                            && shown(QStringLiteral("Yangiliklar bloki")) == 1; }, 4000));
 
@@ -1756,6 +1762,252 @@ private slots:
         QVERIFY(m.clearAll());
         QVERIFY(!m.hasAnyData());
         w->close();
+    }
+
+    // C05: Eclipse 1100 px chegarasida guruh sakramaydi (1100 da chapga, 1060 gacha chapda qoladi);
+    // qidiruv matni almashinuvda yo'qolmaydi; yon panel ochilsa markazga o'tadi.
+    void c05_eclipseChegarasi()
+    {
+        Settings& st = Settings::instance();
+        const QString eski = st.design();
+        st.setDesign(QStringLiteral("eclipse"));
+        QWidget host;
+        host.resize(640, 480);
+        auto* ntp = new NewTabPage(false, &host);
+        ntp->setGeometry(0, 0, 1099, 800);
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        ntp->searchEdit()->setText(QStringLiteral("robin qidiruv"));
+        ntp->searchEdit()->setCursorPosition(5);
+        auto at = [&](int w) {
+            ntp->resize(w, 800);
+            QCoreApplication::processEvents();
+            return ntp->isLeftAligned();
+        };
+        QVERIFY(!at(1099));
+        QVERIFY(at(NewTabPage::kEclipseLeftOn));
+        QVERIFY(at(1080));   // chegaradan biroz pastda ham chapda qoladi
+        QVERIFY(at(1099));
+        QVERIFY(!at(NewTabPage::kEclipseLeftOff - 1));
+        QVERIFY(!at(1080));  // qaytish uchun yana 1100 kerak
+        QVERIFY(at(1200));
+        QCOMPARE(ntp->searchEdit()->text(), QStringLiteral("robin qidiruv"));
+        QCOMPARE(ntp->searchEdit()->cursorPosition(), 5);
+        ntp->setReservedRight(400);
+        QCoreApplication::processEvents();
+        QVERIFY(!ntp->isLeftAligned());
+        QVERIFY(ntp->groupGeometry().right() <= ntp->width() - 400);
+        ntp->setReservedRight(0);
+        st.setDesign(eski);
+    }
+
+    // C09: ikki xil o'lcham almashib tursa fon qayta masshtablanmaydi; kesh 4 o'lchamdan oshmaydi.
+    void c09_fonKeshi()
+    {
+        Settings& st = Settings::instance();
+        const QString eski = st.design();
+        const QString eskiFon = st.ntpBackground();
+        st.setNtpBackground(QStringLiteral("wallpaper"));
+        st.setDesign(QStringLiteral("aurora"));
+        QWidget host;
+        host.resize(640, 480);
+        auto* ntp = new NewTabPage(false, &host);
+        ntp->setGeometry(0, 0, 900, 600);
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        auto chiz = [&](const QSize& s) {
+            ntp->resize(s);
+            // Sifatli nusxa o'lcham to'xtagach quriladi.
+            // (Har chizish kutish taymerini qaytadan boshlaydi — shuning uchun bir marta chiziladi.)
+            (void)ntp->grab();
+            QVERIFY(test::waitFor([&] { return ntp->wallpaperReady(); }, 5000));
+            (void)ntp->grab();
+        };
+        chiz({900, 600});
+        chiz({1000, 640});
+        const int keyin = NewTabPage::wallpaperScaleCount();
+        for (int i = 0; i < 3; ++i) {
+            chiz({900, 600});
+            chiz({1000, 640});
+        }
+        QCOMPARE(NewTabPage::wallpaperScaleCount(), keyin);
+        for (int i = 0; i < 4; ++i) {
+            chiz({700 + i * 40, 500});
+        }
+        QVERIFY(NewTabPage::wallpaperCacheEntries() <= 4);
+        QVERIFY(NewTabPage::wallpaperCacheEntries() >= 1);
+        st.setNtpBackground(eskiFon);
+        st.setDesign(eski);
+    }
+
+    // C02 C04 C06: 1024×640 oynada (yangi varaq maydoni ~1024×560) jonli kartalar, 10 ta havola
+    // va «Davom etish» bilan ham qidiruv, havolalar va taklif sig'adi, bir-birini yopmaydi.
+    // Pearl'da uzun nom kesiladi, to'liq nomi esa maslahat va ekran o'quvchi uchun qoladi.
+    void c02_qisqaOynadaHammaDizayn()
+    {
+        Settings& st = Settings::instance();
+        const QString eski = st.design();
+        const QList<QuickLink> eskiHavola = Storage::instance().quickLinks();
+        QList<QuickLink> l;
+        const QString uzun = QStringLiteral("O'zbekiston Respublikasi Davlat Kutubxonasi");   // 43 belgi
+        l << QuickLink{uzun, QStringLiteral("https://kutubxona.example/")};
+        for (int i = 1; i < 10; ++i) {
+            l << QuickLink{QStringLiteral("Havola %1").arg(i), QStringLiteral("https://h%1.example/").arg(i)};
+        }
+        QVERIFY(Storage::instance().setQuickLinks(l));
+        LiveStore::instance().clear();
+        for (int i = 0; i < 3; ++i) {
+            LiveItem it;
+            it.title = QStringLiteral("Jonli %1").arg(i);
+            it.url = QStringLiteral("https://jonli%1.example/").arg(i);
+            it.value = QStringLiteral("12 845");
+            it.valueAt = QDateTime::currentDateTime();
+            QVERIFY(LiveStore::instance().add(it) > 0);
+        }
+        NewTabPage::setResumeInfo(QStringLiteral("kechagi ish"), 7);
+
+        QWidget host;
+        host.resize(640, 480);
+        auto* ntp = new NewTabPage(false, &host);
+        ntp->setGeometry(0, 0, 1024, 560);
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        for (const DesignInfo& d : Theme::designs()) {
+            st.setDesign(d.id);
+            QCoreApplication::processEvents();
+            QVERIFY2(test::waitFor([&] { return ntp->linksFit(); }, 3000), qPrintable(d.id));
+            auto* search = ntp->findChild<QWidget*>(QStringLiteral("NtpSearch"));
+            QVERIFY(search && search->isVisible());
+            const QRect sr(search->mapTo(ntp, QPoint(0, 0)), search->size());
+            QVERIFY2(ntp->rect().contains(sr), qPrintable(d.id));
+            const QRect g = ntp->groupGeometry();
+            QVERIFY2(g.top() >= 0, qPrintable(d.id));
+            auto* resume = ntp->findChild<QWidget*>(QStringLiteral("ResumeBar"));
+            QVERIFY(resume);
+            QVERIFY2(resume->isVisible(), qPrintable(d.id));
+            QVERIFY2(resume->geometry().bottom() < ntp->height(), qPrintable(d.id));
+            const QRect vis = ntp->groupVisibleRect();
+            QVERIFY2(vis.bottom() <= resume->geometry().top() + 2,
+                     qPrintable(QStringLiteral("%1: guruh %2, taklif %3").arg(d.id).arg(vis.bottom()).arg(resume->geometry().top())));
+            if (ntp->groupOverflow() > 0) {
+                // Sig'magan qismi g'ildirak bilan ko'rinadi; oxirida eng pastki narsa ham ko'rinadi.
+                qInfo("%s: %d px aylantiriladi", qPrintable(d.id), ntp->groupOverflow());
+                QWheelEvent we(QPointF(500, 300), ntp->mapToGlobal(QPointF(500, 300)), QPoint(), QPoint(0, -2400),
+                               Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(ntp, &we);
+                QCOMPARE(ntp->groupScroll(), ntp->groupOverflow());
+                QWheelEvent up(QPointF(500, 300), ntp->mapToGlobal(QPointF(500, 300)), QPoint(), QPoint(0, 2400),
+                               Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(ntp, &up);
+                QCOMPARE(ntp->groupScroll(), 0);
+            }
+            // Tab bilan qidiruvdan havolalarga o'tiladi (fokus ko'rinadigan elementga tushadi).
+            const QList<QWidget*> tiles = ntp->linkTiles();
+            QVERIFY(tiles.size() >= 10);
+            QCOMPARE(tiles.first()->toolTip().section(QLatin1Char('\n'), 0, 0), uzun);
+            QCOMPARE(tiles.first()->accessibleName(), uzun);
+            QVERIFY(tiles.first()->focusPolicy() & Qt::TabFocus);
+            for (QWidget* t : tiles) {
+                QVERIFY2(t->isVisible(), qPrintable(d.id));
+            }
+        }
+        NewTabPage::clearResumeInfo();
+        LiveStore::instance().clear();
+        Storage::instance().setQuickLinks(eskiHavola);
+        st.setDesign(eski);
+    }
+
+    // C03 C06: yozuvlar (havola nomlari, «Robin», izoh) fonning eng yorug'/to'q joyida ham o'qiladi.
+    // Fon sahifaning o'zi chizgan qatlam (rasm + qoplama) bilan o'lchanadi; havola nomi soyali.
+    void c03_yozuvKontrasti()
+    {
+        Settings& st = Settings::instance();
+        const QString eski = st.design();
+        const QString eskiFon = st.ntpBackground();
+        st.setNtpBackground(QStringLiteral("wallpaper"));
+        auto lum = [](const QColor& c) {
+            auto ch = [](double v) {
+                v /= 255.0;
+                return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+            };
+            return 0.2126 * ch(c.red()) + 0.7152 * ch(c.green()) + 0.0722 * ch(c.blue());
+        };
+        auto ratio = [&](const QColor& a, const QColor& b) {
+            const double x = lum(a), y = lum(b);
+            return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
+        };
+        QWidget host;
+        host.resize(640, 480);
+        auto* ntp = new NewTabPage(false, &host);
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        const QList<QSize> sizes{{1024, 560}, {1366, 700}, {1920, 960}};
+        for (const DesignInfo& d : Theme::designs()) {
+            st.setDesign(d.id);
+            const NtpLook n = Theme::instance().ntp();
+            for (const QSize& s : sizes) {
+                ntp->resize(s);
+                QCoreApplication::processEvents();
+                (void)ntp->grab();
+                QTest::qWait(260);
+                QImage bg(ntp->size(), QImage::Format_ARGB32_Premultiplied);
+                bg.fill(Qt::black);
+                ntp->render(&bg, QPoint(), QRegion(), QWidget::DrawWindowBackground);   // bolalarsiz
+                // Hudud ichidagi eng yomon (matnga eng yaqin) 10% fon bilan solishtiriladi.
+                auto worst = [&](const QRect& r, const QColor& text) {
+                    QList<double> v;
+                    const QRect c = r.intersected(bg.rect());
+                    for (int y = c.top(); y <= c.bottom(); y += 2) {
+                        for (int x = c.left(); x <= c.right(); x += 2) {
+                            v << ratio(text, QColor(bg.pixel(x, y)));
+                        }
+                    }
+                    std::sort(v.begin(), v.end());
+                    return v.isEmpty() ? 21.0 : v.at(v.size() / 10);
+                };
+                const QString joy = QStringLiteral("%1 %2x%3").arg(d.id).arg(s.width()).arg(s.height());
+                if (qEnvironmentVariableIsSet("ROBIN_KONTRAST_RASM")) {
+                    bg.save(QStringLiteral("/tmp/kontrast-%1-%2.png").arg(d.id).arg(s.width()));
+                    ntp->grab().save(QStringLiteral("/tmp/kontrast-%1-%2-toliq.png").arg(d.id).arg(s.width()));
+                }
+                auto* wm = ntp->findChild<QWidget*>(QStringLiteral("Wordmark"));
+                if (wm && wm->isVisible()) {
+                    const double k = worst(QRect(wm->mapTo(ntp, QPoint(0, 0)), wm->size()), n.wordmark);
+                    qInfo("%s Robin yozuvi: %.2f", qPrintable(joy), k);
+                    QVERIFY2(k >= 3.0, qPrintable(joy));
+                }
+                auto* hint = ntp->findChild<QWidget*>(QStringLiteral("NtpHint"));
+                if (hint && hint->isVisible() && d.id != QStringLiteral("pearl")) {   // Pearl'da izoh o'z fonida
+                    const double k = worst(QRect(hint->mapTo(ntp, QPoint(0, 0)), hint->size()), n.yordamchi);
+                    qInfo("%s izoh: %.2f", qPrintable(joy), k);
+                    QVERIFY2(k >= 3.0, qPrintable(joy));
+                }
+                if (n.shakl != LinkShape::Tugma) {   // Pearl tugmalari nomni karta ichida yozadi
+                    for (QWidget* t : ntp->linkTiles()) {
+                        const QRect tr(t->mapTo(ntp, QPoint(0, 0)), t->size());
+                        const QRect nameR(tr.left() + 6, tr.bottom() - 26, tr.width() - 12, 20);
+                        const double k = worst(nameR, n.matn);
+                        // Original'da soya yo'q — 4.5; boshqalarida nom soyali — 3.
+                        const double kerak = d.id == QStringLiteral("original") ? 4.5 : 3.0;
+                        if (k < kerak) {
+                            qWarning("%s havola nomi: %.2f (%d,%d %dx%d)", qPrintable(joy), k, nameR.x(), nameR.y(), nameR.width(), nameR.height());
+                        }
+                        QVERIFY2(k >= kerak, qPrintable(joy));
+                    }
+                } else {
+                    QVERIFY2(ratio(n.kartaMatn, n.kartaFon) >= 4.5, qPrintable(joy));
+                }
+                // Qidiruv fokusi (urg'u rangi) fonda ko'rinadi.
+                auto* search = ntp->findChild<QWidget*>(QStringLiteral("NtpSearch"));
+                const QRect sr(search->mapTo(ntp, QPoint(0, 0)), search->size());
+                const double f = worst(sr.adjusted(-4, -4, 4, 4).intersected(QRect(sr.left() - 4, sr.top() - 4, sr.width() + 8, 4)),
+                                       Theme::instance().palette().urgu);
+                qInfo("%s fokus chizig'i: %.2f", qPrintable(joy), f);
+                QVERIFY2(f >= 1.5, qPrintable(joy));
+            }
+        }
+        st.setNtpBackground(eskiFon);
+        st.setDesign(eski);
     }
 };
 

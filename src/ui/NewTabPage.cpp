@@ -11,6 +11,10 @@
 #include "Theme.h"
 #include "UrlInput.h"
 
+#include <QApplication>
+#include <algorithm>
+#include <cmath>
+#include <QWheelEvent>
 #include <QStyle>
 #include <QAbstractButton>
 #include <QAction>
@@ -379,31 +383,59 @@ namespace {
 
 // Fon rasmlari butun dastur uchun bir marta o'qiladi (har yangi varaqda PNG qayta o'qilmasin).
 // Ko'pi bilan ikkita: hozirgi va oldingi dizayn (tanlagichda oldinga-orqaga o'tganda tez bo'lsin).
+// C09: to'lganda faqat eng uzoq ishlatilmagani chiqariladi (avval hammasi tozalanardi).
 const QPixmap& wallpaperSource(const QString& path)
 {
     static QHash<QString, QPixmap> cache;
+    static QStringList order;   // oxirgi ishlatilgan boshida
     auto it = cache.find(path);
     if (it == cache.end()) {
-        if (cache.size() >= 2) {
-            cache.clear();
+        while (cache.size() >= 2 && !order.isEmpty()) {
+            cache.remove(order.takeLast());
         }
         it = cache.insert(path, QPixmap(path));
     }
+    order.removeAll(path);
+    order.prepend(path);
     return it.value();
 }
 
-// Oyna o'lchamiga moslangan nusxa ham umumiy: barcha yangi varaqlar bir xil o'lchamda.
+// Oyna o'lchamiga moslangan nusxalar ham umumiy: barcha yangi varaqlar bir xil o'lchamda.
 // Kalit: rasm + haqiqiy o'lcham + DPR. Sifatli (silliq) masshtablash qimmat, shuning uchun
 // o'lcham o'zgarganda avval tez chiziladi, sifatli nusxa esa o'lcham to'xtagach tayyorlanadi.
+// C09: bir nechta o'lcham saqlanadi (ikki monitor, ikki xil oyna) — xotira chegarasi bilan.
 struct ScaledWallpaper {
     QString key;
     QPixmap pixmap;
 };
 
-ScaledWallpaper& scaledCache()
+constexpr int kScaledMaxEntries = 4;
+constexpr qint64 kScaledMaxBytes = 96LL * 1024 * 1024;
+
+QList<ScaledWallpaper>& scaledCache()   // oxirgi ishlatilgan boshida
 {
-    static ScaledWallpaper c;
+    static QList<ScaledWallpaper> c;
     return c;
+}
+
+int& scaleCounter()
+{
+    static int n = 0;
+    return n;
+}
+
+const QPixmap* findScaled(const QString& key)
+{
+    QList<ScaledWallpaper>& c = scaledCache();
+    for (int i = 0; i < c.size(); ++i) {
+        if (c.at(i).key == key) {
+            if (i > 0) {
+                c.move(i, 0);
+            }
+            return &c.first().pixmap;
+        }
+    }
+    return nullptr;
 }
 
 QString cacheKey(const QString& path, const QSize& target, qreal dpr)
@@ -422,9 +454,8 @@ QRectF coverRect(const QSizeF& src, const QSizeF& dst, const QPointF& fokus)
 
 void buildScaledWallpaper(const QString& path, const QPointF& fokus, const QSize& target, qreal dpr)
 {
-    ScaledWallpaper& c = scaledCache();
     const QString key = cacheKey(path, target, dpr);
-    if (c.key == key) {
+    if (findScaled(key)) {
         return;
     }
     const QPixmap& src = wallpaperSource(path);
@@ -432,9 +463,102 @@ void buildScaledWallpaper(const QString& path, const QPointF& fokus, const QSize
         return;
     }
     const QRect from = coverRect(src.size(), target, fokus).toAlignedRect().intersected(src.rect());
-    c.pixmap = src.copy(from).scaled(target, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-    c.pixmap.setDevicePixelRatio(dpr);
-    c.key = key;
+    ScaledWallpaper e;
+    e.pixmap = src.copy(from).scaled(target, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    e.pixmap.setDevicePixelRatio(dpr);
+    e.key = key;
+    ++scaleCounter();
+    QList<ScaledWallpaper>& c = scaledCache();
+    c.prepend(e);
+    auto bytes = [](const ScaledWallpaper& w) {
+        return qint64(w.pixmap.width()) * w.pixmap.height() * std::max(1, w.pixmap.depth() / 8);
+    };
+    qint64 total = 0;
+    for (const ScaledWallpaper& w : std::as_const(c)) {
+        total += bytes(w);
+    }
+    while (c.size() > 1 && (c.size() > kScaledMaxEntries || total > kScaledMaxBytes)) {
+        total -= bytes(c.last());
+        c.removeLast();
+    }
+}
+
+// C03 C06: och rangli havola nomlari fonning yorug' joyiga tushsa (Aurora'ning yashil nuri,
+// Samarqand naqshi) ostiga yumshoq qoramtir qatlam kerak. Qancha qoraytirish kerakligi fonning
+// shu qismidan bir marta hisoblanadi (o'lcham va joylashuv bo'yicha keshda): fon to'q bo'lsa
+// qatlam umuman chizilmaydi va ko'rinish o'zgarmaydi.
+double srgbLum(QRgb c, double k = 1.0)
+{
+    auto ch = [k](int v) {
+        const double x = v / 255.0 * k;
+        return x <= 0.03928 ? x / 12.92 : std::pow((x + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * ch(qRed(c)) + 0.7152 * ch(qGreen(c)) + 0.0722 * ch(qBlue(c));
+}
+
+int nameScrimAlpha(const QString& path, const QPixmap& src, const QPointF& fokus, const QSize& page,
+                   const QList<QRect>& names, const QColor& text)
+{
+    static QHash<QString, int> cache;
+    QString key = QStringLiteral("%1|%2x%3|%4").arg(path).arg(page.width()).arg(page.height()).arg(text.rgb());
+    for (const QRect& r : names) {
+        key += QStringLiteral("|%1,%2,%3,%4").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height());
+    }
+    const auto it = cache.constFind(key);
+    if (it != cache.constEnd()) {
+        return *it;
+    }
+    if (cache.size() > 64) {
+        cache.clear();
+    }
+    const QRectF from = coverRect(src.size(), page, fokus);
+    const double k = from.width() / page.width();
+    // Har nom ostidagi fon alohida: bitta yorug' joydagi nom ham hisobga kiradi.
+    QList<QList<QRgb>> parts;
+    for (const QRect& n : names) {
+        const QRect part = QRectF(from.left() + n.left() * k, from.top() + n.top() * k, n.width() * k, n.height() * k)
+                               .toAlignedRect().intersected(src.rect());
+        if (part.isEmpty()) {
+            continue;
+        }
+        const QImage img = src.copy(part).toImage().scaled(std::max(1, part.width() / 2), std::max(1, part.height() / 2));
+        QList<QRgb> px;
+        px.reserve(img.width() * img.height());
+        for (int y = 0; y < img.height(); ++y) {
+            for (int x = 0; x < img.width(); ++x) {
+                px << img.pixel(x, y);
+            }
+        }
+        parts << px;
+    }
+    const double lt = srgbLum(text.rgb());
+    auto worst = [&](const QList<QRgb>& px, double keep) {
+        QList<double> r;
+        r.reserve(px.size());
+        for (QRgb c : px) {
+            const double lb = srgbLum(c, keep);
+            r << (std::max(lt, lb) + 0.05) / (std::min(lt, lb) + 0.05);
+        }
+        std::sort(r.begin(), r.end());
+        return r.isEmpty() ? 21.0 : r.at(r.size() / 10);
+    };
+    // Eng yorug' 10% piksel ustida ham har nom 4.5:1 dan kam bo'lmasin (qatlam 0.6 dan oshmaydi).
+    int alpha = 0;
+    for (; alpha < 150; alpha += 6) {
+        const double keep = 1.0 - alpha / 255.0;
+        bool ok = true;
+        for (const QList<QRgb>& px : std::as_const(parts)) {
+            if (worst(px, keep) < 4.5) {
+                ok = false;
+                break;
+            }
+        }
+        if (ok) {
+            break;
+        }
+    }
+    cache.insert(key, alpha);
+    return alpha;
 }
 
 // Tez (sifati pastroq) chizish: manba rasmdan kerakli qismini to'g'ridan-to'g'ri cho'zib chizadi.
@@ -461,6 +585,8 @@ NewTabPage::NewTabPage(bool maxfiy, QWidget* parent)
     // (Original — markazda, Eclipse keng oynada — chapda, yon panel ochiq bo'lsa — qolgan joyda).
     group_ = new QWidget(this);
     group_->installEventFilter(this);
+    // C02: Tab bilan ko'rinmay qolgan havola yoki kartaga o'tilsa, guruh shu joyga aylanadi.
+    connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* now) { ensureVisibleInGroup(now); });
     group_->setObjectName(QStringLiteral("NtpGroup"));
     groupLayout_ = new QVBoxLayout(group_);
     groupLayout_->setContentsMargins(0, 0, 0, 0);
@@ -582,6 +708,15 @@ NewTabPage::NewTabPage(bool maxfiy, QWidget* parent)
     updateResume();
 }
 
+int NewTabPage::wallpaperScaleCount() { return scaleCounter(); }
+
+bool NewTabPage::wallpaperReady() const
+{
+    const qreal dpr = devicePixelRatioF();
+    return findScaled(cacheKey(look().wallpaper, size() * dpr, dpr)) != nullptr;
+}
+int NewTabPage::wallpaperCacheEntries() { return int(scaledCache().size()); }
+
 NtpLook NewTabPage::look() const
 {
     // Maxfiy oyna o'z belgisini saqlaydi: doim to'q Original ko'rinishi (binafsha fon ustida).
@@ -601,6 +736,52 @@ void NewTabPage::setReservedRight(int px)
 QRect NewTabPage::groupGeometry() const
 {
     return group_->geometry();
+}
+
+QRect NewTabPage::groupVisibleRect() const
+{
+    return overflow_ > 0 ? group_->geometry().intersected(area_) : group_->geometry();
+}
+
+void NewTabPage::placeGroup()
+{
+    scrollY_ = std::clamp(scrollY_, 0, overflow_);
+    group_->move(group_->x(), groupY_ - scrollY_);
+    if (overflow_ > 0) {
+        // Ajratilgan hududdan chiqqan qismi ko'rinmaydi («Davom etish» ostiga tushmaydi).
+        group_->setMask(QRegion(area_.translated(-group_->pos())));
+    } else {
+        group_->clearMask();
+    }
+    update();
+}
+
+void NewTabPage::ensureVisibleInGroup(QWidget* w)
+{
+    if (overflow_ <= 0 || !w || !group_->isAncestorOf(w)) {
+        return;
+    }
+    const QRect r(w->mapTo(group_, QPoint(0, 0)), w->size());
+    const int top = groupY_ + r.top() - scrollY_;
+    const int bottom = groupY_ + r.bottom() - scrollY_;
+    if (top < area_.top()) {
+        scrollY_ -= area_.top() - top + 8;
+    } else if (bottom > area_.bottom()) {
+        scrollY_ += bottom - area_.bottom() + 8;
+    }
+    placeGroup();
+}
+
+void NewTabPage::wheelEvent(QWheelEvent* e)
+{
+    if (overflow_ <= 0) {
+        QWidget::wheelEvent(e);
+        return;
+    }
+    const int dy = e->pixelDelta().isNull() ? e->angleDelta().y() / 2 : e->pixelDelta().y();
+    scrollY_ -= dy;
+    placeGroup();
+    e->accept();
 }
 
 QString NewTabPage::wallpaperKey() const
@@ -941,7 +1122,10 @@ void NewTabPage::relayout()
     const int availW = std::max(320, width() - reservedRight_);
     // Eclipse: keng oynada guruh chapda (o'ngdagi quyosh tutilishi ochiq qoladi);
     // tor oynada yoki yon panel ochiq bo'lsa — bo'sh joyning markazida.
-    chapda_ = n.chapga && !maxfiy_ && reservedRight_ == 0 && availW >= 1100;
+    // C05: 1100 px dan kengayganda chapga o'tadi, 1060 px dan torayganda markazga qaytadi —
+    // chegarada bir-ikki piksel o'zgarish qidiruv maydonini sakratmaydi.
+    const int chegara = chapda_ ? kEclipseLeftOff : kEclipseLeftOn;
+    chapda_ = n.chapga && !maxfiy_ && reservedRight_ == 0 && availW >= chegara;
     links_->setLeftAligned(chapda_);
     const Qt::Alignment al = chapda_ ? Qt::AlignLeft : Qt::AlignHCenter;
     for (QWidget* w : {brand_, static_cast<QWidget*>(searchFrame_), static_cast<QWidget*>(live_),
@@ -996,8 +1180,13 @@ void NewTabPage::relayout()
     }
     const int gh = measure();
     const int free = std::max(0, areaH - gh);
-    const int y = areaTop + free * n.yuqoriVazn / std::max(1, n.yuqoriVazn + n.pastkiVazn);
-    group_->setGeometry(x, y, groupW, gh);
+    // C02: guruh sig'masa (past oyna, ko'p jonli karta) — yuqoridan boshlanadi va g'ildirak yoki
+    // Tab bilan aylantiriladi; «Davom etish» qatori ostida hech narsa qolib ketmaydi.
+    overflow_ = std::max(0, gh - areaH);
+    area_ = QRect(0, areaTop, width(), areaH);
+    groupY_ = areaTop + free * n.yuqoriVazn / std::max(1, n.yuqoriVazn + n.pastkiVazn);
+    group_->setGeometry(x, groupY_ - std::clamp(scrollY_, 0, overflow_), groupW, gh);
+    placeGroup();
     layoutOverlays();
 }
 
@@ -1045,8 +1234,8 @@ void NewTabPage::paintEvent(QPaintEvent*)
             // Rasm bir marta o'qiladi va kesilgan nusxasi hamma varaqlar uchun umumiy.
             const qreal dpr = devicePixelRatioF();
             const QSize target = size() * dpr;
-            if (scaledCache().key == cacheKey(n.wallpaper, target, dpr)) {
-                p.drawPixmap(0, 0, scaledCache().pixmap);
+            if (const QPixmap* ready = findScaled(cacheKey(n.wallpaper, target, dpr))) {
+                p.drawPixmap(0, 0, *ready);
             } else {
                 drawWallpaperFast(p, rect(), src, n.fokus);
                 if (!wallpaperTimer_) {
@@ -1075,6 +1264,32 @@ void NewTabPage::paintEvent(QPaintEvent*)
                 for (int i = 0; i < 4; ++i) {
                     p.setBrush(QColor(6, 6, 8, 38));
                     p.drawRoundedRect(g.adjusted(i * 10, i * 8, -i * 10, -i * 8), 40, 40);
+                }
+            }
+            // C03 C06: och havola nomlari yorug' fon ustida o'qilishi uchun (kerak bo'lsagina).
+            if (links_->isVisible() && n.shakl != LinkShape::Tugma && n.matn.lightness() > 150) {
+                const QPixmap& src = wallpaperSource(n.wallpaper);
+                const QRect names(links_->mapTo(this, QPoint(0, 0)), links_->size());
+                QList<QRect> strips;   // har havola nomi turgan joy
+                for (QWidget* t : linkTiles()) {
+                    const QRect tr(t->mapTo(this, QPoint(0, 0)), t->size());
+                    strips << QRect(tr.left() + 4, tr.bottom() - 28, tr.width() - 8, 24);
+                }
+                const int a = src.isNull() ? 0 : nameScrimAlpha(n.wallpaper, src, n.fokus, size(), strips, n.matn);
+                if (a > 0) {
+                    QRect tiles;
+                    for (QWidget* t : linkTiles()) {
+                        tiles |= QRect(t->mapTo(this, QPoint(0, 0)), t->size());
+                    }
+                    const QRectF g = QRectF(tiles.isEmpty() ? names : tiles).adjusted(-10, -4, 10, 2);
+                    p.setPen(Qt::NoPen);
+                    // Olti qavat: chetlari sezilmay yo'qoladi, o'rtasi kerakli darajada qoramtir.
+                    constexpr int kQavat = 6;
+                    for (int i = 0; i < kQavat; ++i) {
+                        const qreal e = (kQavat - 1 - i) * 7.0;
+                        p.setBrush(QColor(4, 10, 8, std::min(255, a / kQavat + 2)));
+                        p.drawRoundedRect(g.adjusted(-e, -e * 0.8, e, e * 0.8), 26 + e, 26 + e);
+                    }
                 }
             }
             // Pearl: qidiruv ostida yengil soya.

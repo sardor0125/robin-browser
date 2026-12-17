@@ -45,7 +45,18 @@ public:
     QList<QWidget*> linkTiles() const;   // havola tugmalari (oxirgisi — «Qo'shish»)
     int linkRows() const;
     bool linksFit() const;               // havolalar maydoni to'liq ko'rinadi (nomlar kesilmagan)
+    // C02: past oynada guruh joyga sig'masa — ko'rinib turgan qismi va aylantirish imkoni.
+    QRect groupVisibleRect() const;
+    int groupOverflow() const { return overflow_; }
+    int groupScroll() const { return scrollY_; }
     QString wallpaperKey() const;   // hozir chizilayotgan fon (sinov va keshni tekshirish uchun)
+    bool isLeftAligned() const { return chapda_; }   // Eclipse: guruh chapda
+    // C09: sifatli masshtablash necha marta bajarilgani va keshdagi o'lchamlar soni.
+    bool wallpaperReady() const;   // hozirgi o'lcham uchun sifatli fon tayyor (sinov uchun)
+    static int wallpaperScaleCount();
+    static int wallpaperCacheEntries();
+    static constexpr int kEclipseLeftOn = 1100;    // shundan kengayganda chapga
+    static constexpr int kEclipseLeftOff = 1060;   // shundan torayganda markazga
 
     // «Davom etish» qatori: faqat haqiqiy ma'lumot bo'lsa ko'rsatiladi.
     static void setResumeInfo(const QString& label, int tabCount);
@@ -62,6 +73,7 @@ protected:
     void paintEvent(QPaintEvent* e) override;
     void resizeEvent(QResizeEvent* e) override;
     bool eventFilter(QObject* obj, QEvent* e) override;
+    void wheelEvent(QWheelEvent* e) override;
 
 private:
     void rebuildLinks();
@@ -72,6 +84,8 @@ private:
     bool saveLinks(const QList<QuickLink>& l);   // xatoda sababini aytadi, eski ro'yxat qoladi
     void updateResume();
     void relayout();
+    void placeGroup();                    // aylantirish o'zgarganda guruhni joyiga qo'yadi
+    void ensureVisibleInGroup(QWidget* w);
     NtpLook look() const;
 
     bool maxfiy_;
@@ -85,6 +99,10 @@ private:
     int reservedRight_ = 0;
     bool chapda_ = false;     // guruh chapda (Eclipse, keng oyna)
     bool ixcham_ = false;
+    int overflow_ = 0;        // guruh balandligidan ko'rinadigan joy qancha kam
+    int scrollY_ = 0;         // guruh qancha yuqoriga surilgan
+    QRect area_;              // guruh uchun ajratilgan hudud (yuqori va pastki chegaralar)
+    int groupY_ = 0;          // aylantirishsiz guruh y koordinatasi
     bool relayoutQueued_ = false;     // past oyna: logotip va oraliqlar kichikroq
     int shape_ = -1;          // havolalar qaysi shaklda qurilgan
     QLabel* logo_;
