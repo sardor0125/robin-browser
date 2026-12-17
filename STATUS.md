@@ -2,7 +2,7 @@
 
 **Sana:** 2026-12-16 · **Versiya:** 0.1.0 (Debug) · **Bosqich:** A tayyor, sizning tekshiruvingiz kutilmoqda.
 
-**Keyingi qadam:** siz Windows’da yig‘ib tekshirasiz (pastdagi 6-bo‘lim). Tasdiqlaganingizdan keyingina B bosqichi boshlanadi. Release paket, `windeployqt`, `Robin-Windows-x64.zip` va installer ham faqat ruxsatingiz bilan tayyorlanadi.
+**Keyingi qadam:** siz tayyor `Robin-Windows-x64` paketini ochib tekshirasiz (pastdagi 1a-bo‘lim). Tasdiqlaganingizdan keyingina B bosqichi boshlanadi. Installer faqat ruxsatingiz bilan tayyorlanadi.
 
 Belgilar: **O‘tdi** — ishlaydi va dalil bor. **Qisman** — ishlaydi, lekin cheklov bor. **Sinab bo‘lmadi** — kod yozilgan, lekin bu muhitda tekshirib bo‘lmaydi (Windows ro‘yxatiga qo‘shilgan). **Xato** — ishlamaydi.
 
@@ -31,6 +31,20 @@ tools/make_screenshots.sh /tmp/build-gui docs/screenshots        # 20 ta skrinsh
 `QTWEBENGINE_DISABLE_SANDBOX=1` faqat konteynerda kerak (u yerda hamma narsa root nomidan ishlaydi). Dastur kodida va CMake’da sandbox o‘chirilmaydi.
 
 Yadro AddressSanitizer bilan ham tekshirilgan: bitta xato topilib tuzatildi (commit `0febc04`).
+
+---
+
+## 1a. Windows paketi (2026-12-17, ruxsatingiz bilan: «Tayyor exe qil»)
+
+| | |
+|---|---|
+| Qayerda yig‘iladi | GitHub Actions, `windows-2022` (private repo `sardor0125/robin-browser`), fayl: `.github/workflows/windows.yml` |
+| Vositalar | MSVC 2022 x64, Qt 6.8.3 (WebEngine), Ninja, CMake |
+| Yig‘ish turi | **Release** (Debug WebEngine DLL’lari juda katta va sekin; ishlab chiqish Debug’da davom etadi) |
+| Paket | `windeployqt --release` + MSVC runtime DLL’lari. Natija: `Robin` papkasi, ichida `Robin.exe`. Hech narsa o‘rnatilmaydi. Installer yo‘q |
+| Sinovlar Windows’da | core 25/25 o‘tdi, GUI 4/4 dastur o‘tdi (`test_browser` 15 holat bilan, haqiqiy Windows oynasida) — MSVC bilan birinchi urinishda xatosiz yig‘ildi |
+| Toza papkada tekshiruv | Zip ochildi, PATH’dan Qt va MSVC olib tashlandi, `Robin.exe https://example.com` 30 soniya ishladi, oyna sarlavhasi «Example Domain — Robin», haqiqiy sayt ko‘rindi (skrinshot: ish loglarida) |
+| Tekshirilmagan | Sizning kompyuteringiz (Windows 11). Exe imzolanmagan, shuning uchun SmartScreen ogohlantirishi mumkin |
 
 ---
 
@@ -254,7 +268,7 @@ Bu bandlarni konteynerda tekshirib bo‘lmadi. Iltimos, `README_UZ.md` bo‘yich
 - Ruscha va inglizcha tarjimalar — fayllar tayyor, matnlar tarjima qilinmagan.
 - Uch xil tarixning uchinchisi (kontent xotirasi) — B bosqichida.
 
-**Ruxsatingizni kutayotganlar:** Release yig‘ish, paketlash skripti (`windeployqt` bilan), `Robin-Windows-x64.zip`, installer, B va C bosqichlari.
+**Ruxsatingizni kutayotganlar:** installer, B va C bosqichlari. (Windows paketi 1a-bo‘limda — tayyor.)
 
 ---
 
