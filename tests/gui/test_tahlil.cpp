@@ -359,6 +359,27 @@ private slots:
         w->close();
     }
 
+    // C07: havolalarni yashirish Settings orqali — boshqa ochiq yangi varaqlar ham yangilanadi.
+    void c07_havolalarHammaVaraqda()
+    {
+        Settings::instance().setNtpShowLinks(true);
+        NewTabPage a(false);
+        NewTabPage b(false);
+        a.resize(1000, 700);
+        b.resize(1000, 700);
+        a.show();
+        b.show();
+        auto* la = a.findChild<QWidget*>(QStringLiteral("QuickLinks"));
+        auto* lb = b.findChild<QWidget*>(QStringLiteral("QuickLinks"));
+        QVERIFY(la && lb);
+        QVERIFY(la->isVisibleTo(&a) && lb->isVisibleTo(&b));
+        Settings::instance().setNtpShowLinks(false);
+        QVERIFY(!la->isVisibleTo(&a));
+        QVERIFY(!lb->isVisibleTo(&b));
+        Settings::instance().setNtpShowLinks(true);
+        QVERIFY(lb->isVisibleTo(&b));
+    }
+
     // C08: tezkor havolalar bitta tranzaksiyada; xatoda eski ro'yxat qoladi, signal chiqmaydi.
     void c08_tezkorHavolalarTranzaksiyada()
     {

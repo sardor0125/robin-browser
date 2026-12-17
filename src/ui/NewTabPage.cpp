@@ -516,6 +516,7 @@ NewTabPage::NewTabPage(bool maxfiy, QWidget* parent)
 
     // Tezkor havolalar yoki maxfiy oyna izohi
     links_ = new QuickLinksArea(group_);
+    links_->setObjectName(QStringLiteral("QuickLinks"));
     groupLayout_->addWidget(links_);
     if (maxfiy_) {
         privateInfo_ = new QLabel(group_);
@@ -737,7 +738,7 @@ void NewTabPage::rebuildLinks()
     if (maxfiy_) {
         return;
     }
-    const bool show = Settings::instance().raw().value(QStringLiteral("ntp/showLinks"), true).toBool();
+    const bool show = Settings::instance().ntpShowLinks();
     links_->setVisible(show);
     if (!show) {
         relayout();
@@ -876,7 +877,7 @@ void NewTabPage::showCustomizeMenu()
     m.addSeparator();
     QAction* links = m.addAction(tr("Tezkor havolalarni ko'rsatish"));
     links->setCheckable(true);
-    links->setChecked(Settings::instance().raw().value(QStringLiteral("ntp/showLinks"), true).toBool());
+    links->setChecked(Settings::instance().ntpShowLinks());
     QAction* addLink = m.addAction(Icons::get(Ic::Plus), tr("Tezkor havola qo'shish…"));
     if (maxfiy_) {
         links->setEnabled(false);
@@ -893,8 +894,8 @@ void NewTabPage::showCustomizeMenu()
     } else if (a == plain) {
         Settings::instance().setNtpBackground(QStringLiteral("gradient"));
     } else if (a == links) {
-        Settings::instance().raw().setValue(QStringLiteral("ntp/showLinks"), links->isChecked());
-        rebuildLinks();
+        // Settings orqali: changed() signali boshqa ochiq yangi varaqlarni ham yangilaydi.
+        Settings::instance().setNtpShowLinks(links->isChecked());
     } else if (a == addLink) {
         editLink(-1);
     } else if (a->data().isValid()) {

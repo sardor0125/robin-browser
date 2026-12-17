@@ -102,6 +102,8 @@ void Settings::setSidebarCollapsed(bool on) { set(QStringLiteral("ui/sidebarColl
 
 QString Settings::ntpBackground() const { return s_.value(QStringLiteral("ui/ntpBackground"), QStringLiteral("wallpaper")).toString(); }
 void Settings::setNtpBackground(const QString& v) { set(QStringLiteral("ui/ntpBackground"), v); }
+bool Settings::ntpShowLinks() const { return s_.value(QStringLiteral("ntp/showLinks"), true).toBool(); }
+void Settings::setNtpShowLinks(bool on) { set(QStringLiteral("ntp/showLinks"), on); }
 
 QString Settings::graphicsMode() const { return s_.value(QStringLiteral("graphics/mode"), QStringLiteral("auto")).toString(); }
 void Settings::setGraphicsMode(const QString& v)

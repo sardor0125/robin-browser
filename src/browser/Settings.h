@@ -58,6 +58,9 @@ public:
 
     QString ntpBackground() const;  // "wallpaper" yoki "gradient"
     void setNtpBackground(const QString& v);
+    // C07: yangi varaqda tezkor havolalar. O'zgarsa changed("ntp/showLinks") — barcha oynalar yangilanadi.
+    bool ntpShowLinks() const;
+    void setNtpShowLinks(bool on);
 
     bool smoothScroll() const;      // silliq (animatsiyali) aylantirish; standart o'chiq — sekin kompyuterlarda qotiradi
     void setSmoothScroll(bool on);
