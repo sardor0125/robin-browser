@@ -112,10 +112,27 @@ inline void dumpGpu(const QString& path, std::function<void()> done)
         }
         *finished = true;
         QTimer::singleShot(5000, v, [v, path, done] {
-            v->page()->toPlainText([v, path, done](const QString& text) {
+            // Yangi Chromium'da chrome://gpu matni shadow DOM ichida: toPlainText uni ko'rmaydi,
+            // shuning uchun matn barcha shadowRoot'lar bo'ylab yig'iladi.
+            static const char* kWalk = R"JS(
+(function walk(n) {
+  let s = '';
+  if (n.shadowRoot) s += walk(n.shadowRoot);
+  for (const c of n.childNodes) {
+    if (c.nodeType === 3) s += c.textContent;
+    else if (c.nodeType === 1 || c.nodeType === 11) {
+      if (c.nodeType === 1 && /^(STYLE|SCRIPT|TEMPLATE)$/.test(c.tagName)) continue;
+      s += walk(c);
+    }
+  }
+  if (n.nodeType === 1 && /^(DIV|P|LI|TR|H[1-6]|TABLE|UL|DT|DD|SPAN)$/.test(n.tagName)) s += '\n';
+  return s;
+})(document.documentElement).replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n')
+)JS";
+            v->page()->runJavaScript(QString::fromUtf8(kWalk), [v, path, done](const QVariant& r) {
                 QFile f(path);
                 if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-                    f.write(text.toUtf8());
+                    f.write(r.toString().toUtf8());
                 }
                 v->deleteLater();
                 done();
