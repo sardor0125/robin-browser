@@ -438,6 +438,7 @@ void BrowserTab::onLoading(const QWebEngineLoadingInfo& info)
             showNewTab();
         }
         emit changed();
+        emit loadAbandoned(info.url());
         return;
     case QWebEngineLoadingInfo::LoadSucceededStatus: {
         loading_ = false;
@@ -459,6 +460,7 @@ void BrowserTab::onLoading(const QWebEngineLoadingInfo& info)
         return;
     }
     case QWebEngineLoadingInfo::LoadFailedStatus:
+        emit loadAbandoned(info.url());
         break;
     }
 

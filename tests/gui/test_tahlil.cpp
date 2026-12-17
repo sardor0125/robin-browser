@@ -966,6 +966,37 @@ private slots:
         g_server->removeFile(QStringLiteral("/e04.html"));
     }
 
+    // F04: xotiradagi joyga qaytish faqat o'sha sahifa yuklanishiga tegishli. A tiklanayotganda B
+    // ochilsa, B o'zi siljimaydi va keyin oddiy ochilgan A ham siljimaydi; oddiy tiklash ishlaydi.
+    void f04_tiklashFaqatOshaYuklash()
+    {
+        BrowserWindow w(false);
+        w.resize(1000, 700);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("nav_a.html")));
+        QVERIFY(loaded(t, QStringLiteral("Sahifa A")));
+        MemoryTarget tg;
+        tg.url = page(QStringLiteral("memory_article.html")).toString();
+        tg.anchor = QStringLiteral("kontrast eng muhim qoida: matn va fon orasidagi farq");
+        QSignalSpy restored(&w, &BrowserWindow::memoryRestored);
+        QCOMPARE(w.openMemoryTarget(tg, false), t);
+        t->load(page(QStringLiteral("nav_b.html")));   // tiklash yuklanishi to'xtatilib, boshqa sahifa
+        QVERIFY(loaded(t, QStringLiteral("Sahifa B")));
+        QTest::qWait(800);
+        QCOMPARE(restored.count(), 0);
+        t->load(page(QStringLiteral("memory_article.html")));
+        QVERIFY(loaded(t, QStringLiteral("Dizayn qo'llanmasi")));
+        QTest::qWait(800);
+        QCOMPARE(restored.count(), 0);
+        QCOMPARE(js(t, QStringLiteral("window.scrollY")).toInt(), 0);
+        // Oddiy tiklash: yangi varaqda ochiladi va joyiga boradi.
+        BrowserTab* n = w.openMemoryTarget(tg, true);
+        QVERIFY(n && n != t);
+        QVERIFY(test::waitFor([&] { return restored.count() == 1; }, 10000));
+        QCOMPARE(restored.at(0).at(1).toBool(), true);
+        QVERIFY(js(n, QStringLiteral("window.scrollY")).toInt() > 300);
+    }
+
     // E03: saqlash xato bo'lsa tahrir oynasi yopilmaydi va soxta «saqlandi» chiqmaydi.
     void e03_jonliTahrirSaqlanmasa()
     {

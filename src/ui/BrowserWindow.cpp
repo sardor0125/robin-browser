@@ -723,6 +723,14 @@ void BrowserWindow::connectTab(BrowserTab* tab)
             addToDictionary(sel);
         }
     });
+    // F04: xotiradagi joyga qaytish faqat aynan o'sha sahifa yuklanishiga tegishli; u to'xtatilsa
+    // yoki xato bersa, vazifa tashlanadi — keyingi boshqa sahifa o'zi siljimaydi.
+    connect(tab, &BrowserTab::loadAbandoned, this, [this, tab](const QUrl& u) {
+        const auto it = pendingRestore_.constFind(tab);
+        if (it != pendingRestore_.constEnd() && sameMemoryPage(u, it->url)) {
+            pendingRestore_.remove(tab);
+        }
+    });
     connect(tab, &BrowserTab::loadSucceeded, this, [this, tab](const QUrl& u) {
         onMemoryLoad(tab, u);
         // Lug'at so'zlarini belgilash: kech chiqadigan matn uchun biroz kutib.
@@ -2206,10 +2214,29 @@ void BrowserWindow::closeEvent(QCloseEvent* e)
 
 // ------------------------------------------------------------------ Brauzer xotirasi
 
+// Yuklangan manzil xotiradagi sahifaning o'zimi: http/https va oxirgi «/» farqi hisobga olinmaydi.
+bool BrowserWindow::sameMemoryPage(const QUrl& loaded, const QString& target)
+{
+    const QUrl a = memtext::cleanUrl(loaded);
+    const QUrl b(target);
+    auto path = [](const QUrl& u) {
+        QString p = u.path();
+        while (p.endsWith(QLatin1Char('/'))) {
+            p.chop(1);
+        }
+        return p;
+    };
+    return a.host().compare(b.host(), Qt::CaseInsensitive) == 0 && path(a) == path(b) && a.query() == b.query();
+}
+
 void BrowserWindow::onMemoryLoad(BrowserTab* t, const QUrl& url)
 {
     if (!t) {
         return;
+    }
+    // F04: kutilgan sahifa emas, boshqasi yuklandi — eski vazifa unga tegishli emas.
+    if (pendingRestore_.contains(t) && !sameMemoryPage(url, pendingRestore_.value(t).url)) {
+        pendingRestore_.remove(t);
     }
     // 1) Xotiradan ochilgan sahifa: eslab qolingan joyga qaytamiz.
     if (pendingRestore_.contains(t)) {
