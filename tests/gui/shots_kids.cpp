@@ -3,11 +3,13 @@
 
 #include "AppInit.h"
 #include "BrowserWindow.h"
+#include "SettingsPage.h"
 #include "KidsMode.h"
 #include "KidsWindow.h"
 #include "Panels.h"
 
 #include <QApplication>
+#include <QHash>
 #include <QLineEdit>
 #include <QDir>
 #include <QLabel>
@@ -42,17 +44,17 @@ void shot(QWidget* w, const QString& name)
 
 void scrollSettingsTo(BrowserWindow* win, const QString& heading)
 {
-    for (QLabel* l : win->sidePanel()->findChildren<QLabel*>()) {
-        if (l->text() != heading) {
-            continue;
-        }
-        for (QWidget* p = l->parentWidget(); p; p = p->parentWidget()) {
-            if (auto* sa = qobject_cast<QScrollArea*>(p)) {
-                const QPoint pos = l->mapTo(sa->widget(), QPoint(0, 0));
-                sa->verticalScrollBar()->setValue(pos.y() - 8);
-                return;
-            }
-        }
+    // Eski bo'lim sarlavhalari -> yangi sozlamalar oynasidagi bo'lim.
+    static const QHash<QString, QString> ids = {
+        {QStringLiteral("TEJAMKORLIK"), QStringLiteral("tezlik")},
+        {QStringLiteral("BRAUZER XOTIRASI"), QStringLiteral("xotira")},
+        {QStringLiteral("JONLI BOSH SAHIFA"), QStringLiteral("jonli")},
+        {QStringLiteral("SAYTNI MOSLASH"), QStringLiteral("sayt")},
+        {QStringLiteral("TILDAN MUSTAQIL O'QISH"), QStringLiteral("lugat")},
+        {QStringLiteral("ROBIN KIDS"), QStringLiteral("kids")},
+    };
+    if (auto* sp = win->sidePanel()->findChild<SettingsPage*>()) {
+        sp->showSection(ids.value(heading, heading));
     }
 }
 

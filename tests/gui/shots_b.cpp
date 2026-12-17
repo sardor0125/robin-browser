@@ -12,6 +12,7 @@
 #include "BrowserTab.h"
 #include "LivePicker.h"
 #include "BrowserWindow.h"
+#include "SettingsPage.h"
 #include "DictDialog.h"
 #include "DictionaryStore.h"
 #include "LiveDialog.h"
@@ -26,6 +27,7 @@
 #include "Storage.h"
 
 #include <QApplication>
+#include <QHash>
 #include <QDateTime>
 #include <QDir>
 #include <QLabel>
@@ -71,41 +73,18 @@ QUrl page(const QString& file)
 
 void scrollSettingsTo(BrowserWindow* win, const QString& heading)
 {
-    for (QLabel* l : win->sidePanel()->findChildren<QLabel*>()) {
-        if (l->text() == heading) {
-            for (QWidget* p = l->parentWidget(); p; p = p->parentWidget()) {
-                if (auto* sa = qobject_cast<QScrollArea*>(p)) {
-                    // Sarlavha yuqoriga chiqsin
-                    const QPoint pos = l->mapTo(sa->widget(), QPoint(0, 0));
-                    sa->verticalScrollBar()->setValue(pos.y() - 8);
-                    sa->horizontalScrollBar()->setValue(0);
-                    if (qEnvironmentVariableIsSet("ROBIN_SHOTS_DEBUG")) {
-                        qInfo("viewport %d holder %d min %d", sa->viewport()->width(), sa->widget()->width(),
-                              sa->widget()->minimumSizeHint().width());
-                        QLayout* lay = sa->widget()->layout();
-                        for (int k = 0; k < lay->count(); ++k) {
-                            QLayoutItem* li = lay->itemAt(k);
-                            if (li->layout() && li->minimumSize().width() > 280) {
-                                QStringList names;
-                                for (int m = 0; m < li->layout()->count(); ++m) {
-                                    if (QWidget* w = li->layout()->itemAt(m)->widget()) {
-                                        names << QStringLiteral("%1:%2").arg(QString::fromLatin1(w->metaObject()->className())).arg(w->minimumSizeHint().width());
-                                    }
-                                }
-                                qInfo("  layout %d min %d [%s]", k, li->minimumSize().width(), qPrintable(names.join(QLatin1Char(' '))));
-                            }
-                        }
-                        for (QWidget* c : sa->widget()->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
-                            if (c->minimumSizeHint().width() > 300) {
-                                qInfo("  %s %s min %d", c->metaObject()->className(), qPrintable(c->objectName()),
-                                      c->minimumSizeHint().width());
-                            }
-                        }
-                    }
-                    return;
-                }
-            }
-        }
+    // Eski bo'lim sarlavhalari -> yangi sozlamalar oynasidagi bo'lim.
+    static const QHash<QString, QString> ids = {
+        {QStringLiteral("TEJAMKORLIK"), QStringLiteral("tezlik")},
+        {QStringLiteral("BRAUZER XOTIRASI"), QStringLiteral("xotira")},
+        {QStringLiteral("JONLI BOSH SAHIFA"), QStringLiteral("jonli")},
+        {QStringLiteral("SAYTNI MOSLASH"), QStringLiteral("sayt")},
+        {QStringLiteral("TILDAN MUSTAQIL O'QISH"), QStringLiteral("lugat")},
+        {QStringLiteral("BOLALAR BO'LIMI"), QStringLiteral("kids")},
+        {QStringLiteral("ROBIN KIDS"), QStringLiteral("kids")},
+    };
+    if (auto* sp = win->sidePanel()->findChild<SettingsPage*>()) {
+        sp->showSection(ids.value(heading, heading));
     }
 }
 

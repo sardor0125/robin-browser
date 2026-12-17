@@ -126,12 +126,12 @@ Toolbar::Toolbar(bool maxfiy, QWidget* parent)
 
     focus_ = new QToolButton(this);
     focus_->setObjectName(QStringLiteral("FocusButton"));
-    focus_->setText(tr("Faqat keraklisi"));
+    focus_->setText(QStringLiteral("RF"));
     focus_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     focus_->setIconSize(QSize(18, 18));
     focus_->setFixedHeight(38);
     focus_->setCursor(Qt::PointingHandCursor);
-    focus_->setAccessibleName(tr("Faqat keraklisi"));
+    focus_->setAccessibleName(QStringLiteral("Robin Focus"));
     connect(focus_, &QToolButton::clicked, this, &Toolbar::focusClicked);
     lay->addWidget(focus_);
     lay->addSpacing(2);
@@ -318,13 +318,13 @@ void Toolbar::setFocusState(FocusState s)
     focus_->setProperty("active", s == FocusState::Yoqilgan);
     switch (s) {
     case FocusState::Yoqilgan:
-        focus_->setToolTip(tr("«Faqat keraklisi» yoqilgan — bu saytda chalg'ituvchi bloklar yashirilgan.\nBosing — sozlash yoki o'chirish"));
+        focus_->setToolTip(tr("Robin Focus (Ctrl+Shift+F)\nYoqilgan: bu saytda chalg'ituvchi bloklar yashirilgan. Bosing — sozlash yoki o'chirish"));
         break;
     case FocusState::Ochiq:
-        focus_->setToolTip(tr("«Faqat keraklisi» o'chiq. Bosing — yoqish"));
+        focus_->setToolTip(tr("Robin Focus (Ctrl+Shift+F)\nO'chiq. Bosing — yoqish"));
         break;
     case FocusState::QoidaYoq:
-        focus_->setToolTip(tr("«Faqat keraklisi»: bu sahifa uchun qoida yo'q"));
+        focus_->setToolTip(tr("Robin Focus (Ctrl+Shift+F)\nBu saytda hozircha ishlamaydi. Bosing — qaysi saytlarda ishlashini ko'rish"));
         break;
     }
     repolish(focus_);
@@ -388,7 +388,7 @@ void Toolbar::resizeEvent(QResizeEvent* e)
 void Toolbar::applyWidth()
 {
     const int w = width();
-    // Tor oyna: avval «Faqat keraklisi» matni yashiriladi, keyin tugma menyuga o'tadi.
+    // Tor oyna: avval «RF» yozuvi yashiriladi, keyin tugma menyuga o'tadi.
     focus_->setToolButtonStyle(w < 880 ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
     focus_->setMinimumWidth(w < 880 ? 38 : 0);
     focus_->setMaximumWidth(w < 880 ? 38 : QWIDGETSIZE_MAX);

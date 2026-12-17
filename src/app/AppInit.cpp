@@ -16,7 +16,7 @@
 #include <QSystemTrayIcon>
 #include <QTimer>
 
-// Statik kutubxonadagi resurslar (logo, fon, «Faqat keraklisi» qoidalari) aniq ulanadi.
+// Statik kutubxonadagi resurslar (logo, fon, Robin Focus qoidalari) aniq ulanadi.
 static void initRobinResources()
 {
     Q_INIT_RESOURCE(robin);

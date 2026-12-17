@@ -5,5 +5,7 @@
         <file alias="assets/Robin.ico">../assets/Robin.ico</file>
         <file alias="focus/rules.json">focus/rules.json</file>
         <file alias="focus/focus.js">focus/focus.js</file>
+        <file alias="ui/chevron_dark.svg">ui/chevron_dark.svg</file>
+        <file alias="ui/chevron_light.svg">ui/chevron_light.svg</file>
     </qresource>
 </RCC>

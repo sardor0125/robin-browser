@@ -32,6 +32,7 @@ class LoadingBar;
 class PermissionBar;
 class StatusBubble;
 class FocusController;
+class FocusPopup;
 class DownloadManager;
 class LivePicker;
 class SiteEditor;
@@ -69,6 +70,8 @@ public:
     CommandPalette* palette() const { return palette_; }
     void openPanel(const QString& key);
     void toggleFocusMode();
+    // Robin Focus oynachasi (anchor bo'sh bo'lsa — RF tugmasi yoki «Ko'proq» menyusi ostida).
+    FocusPopup* showFocusPopup(QWidget* anchor = nullptr);
     void showToast(const QString& text);
 
     // Kompyuter xotirasining shu foizi band bo'lsa, uxlatish o'chiq bo'lsa ham eski fon varaqlari uxlaydi.

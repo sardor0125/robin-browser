@@ -1,7 +1,7 @@
 // Toolbar — yuqori asboblar qatori: orqaga / oldinga / yangilash-to'xtatish,
-// sayt ma'lumoti, keng manzil satri, yulduzcha, «Faqat keraklisi», «Ko'proq»
+// sayt ma'lumoti, keng manzil satri, yulduzcha, Robin Focus («RF»), «Ko'proq»
 // menyusi va (faqat ixcham sarlavha rejimida) oyna tugmalari.
-// Tor oynada «Faqat keraklisi» matni yashiriladi, yanada torda menyuga o'tadi.
+// Tor oynada «RF» yozuvi yashiriladi, yanada torda menyuga o'tadi.
 #pragma once
 
 #include <QUrl>

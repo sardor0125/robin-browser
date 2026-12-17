@@ -5,7 +5,7 @@
 //     U maxfiy oynalardagi sahifalardan UZOQROQ yashaydi (ilova yopilguncha),
 //     chunki Qt profil sahifalardan oldin o'chirilsa ogohlantiradi va buziladi.
 //
-// Har profil o'zining FocusController («Faqat keraklisi») va DownloadManager'iga ega.
+// Har profil o'zining FocusController (Robin Focus) va DownloadManager'iga ega.
 #pragma once
 
 #include <QObject>

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "_izoh": "«Faqat keraklisi» qoidalari. Har bir variant CSS tanlovchilari ro'yxati: ular faqat yashiriladi (display:none), sahifadan hech narsa o'chirilmaydi. Har tanlovchi alohida qoida bo'lib qo'shiladi, shuning uchun eski dvigatel tushunmagan bitta tanlovchi qolganlarini buzmaydi.",
+  "_izoh": "Robin Focus qoidalari. Har bir variant CSS tanlovchilari ro'yxati: ular faqat yashiriladi (display:none), sahifadan hech narsa o'chirilmaydi. Har tanlovchi alohida qoida bo'lib qo'shiladi, shuning uchun eski dvigatel tushunmagan bitta tanlovchi qolganlarini buzmaydi.",
   "sites": [
     {
       "id": "youtube",
@@ -45,14 +45,6 @@
           "selectors": [
             "ytd-watch-flexy ytd-comments#comments"
           ]
-        },
-        {
-          "key": "autoplay",
-          "label": "Avtomatik ijro",
-          "hint": "Keyingi bosqichda: sahifa sozlamasini o'zgartirmasdan, xavfsiz usulda qilinadi",
-          "default": false,
-          "available": false,
-          "selectors": []
         }
       ]
     },
@@ -108,6 +100,57 @@
           "selectors": [
             "shreddit-ad-post",
             "shreddit-comments-page-ad"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "linkedin",
+      "name": "LinkedIn",
+      "domains": ["linkedin.com"],
+      "options": [
+        {
+          "key": "news",
+          "label": "LinkedIn yangiliklari",
+          "hint": "Lenta o'ng tomonidagi «LinkedIn News» bloki",
+          "default": true,
+          "selectors": [
+            "#feed-news-module",
+            "aside.scaffold-layout__aside .news-module"
+          ]
+        },
+        {
+          "key": "follow",
+          "label": "Kimni kuzatish",
+          "hint": "«Lentangizga qo'shing» tavsiyalari",
+          "default": true,
+          "selectors": [
+            ".feed-follows-module"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "instagram",
+      "name": "Instagram",
+      "domains": ["instagram.com"],
+      "options": [
+        {
+          "key": "reels",
+          "label": "Reels",
+          "hint": "Menyudagi Reels bo'limi",
+          "default": true,
+          "selectors": [
+            "a[href=\"/reels/\"]"
+          ]
+        },
+        {
+          "key": "explore",
+          "label": "Ko'rib chiqish (Explore)",
+          "hint": "Menyudagi tasodifiy postlar bo'limi",
+          "default": true,
+          "selectors": [
+            "a[href=\"/explore/\"]"
           ]
         }
       ]

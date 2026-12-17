@@ -124,6 +124,15 @@ QStringList Settings::focusDisabledDomains() const { return s_.value(QStringLite
 void Settings::setFocusDisabledDomains(const QStringList& d) { set(QStringLiteral("focus/disabled"), d); }
 bool Settings::focusOption(const QString& key, bool def) const { return s_.value(QStringLiteral("focus/opt/") + key, def).toBool(); }
 void Settings::setFocusOption(const QString& key, bool on) { set(QStringLiteral("focus/opt/") + key, on); }
+void Settings::clearFocusOptions()
+{
+    s_.remove(QStringLiteral("focus/opt"));
+    s_.remove(QStringLiteral("focus/enabled"));
+    s_.remove(QStringLiteral("focus/disabled"));
+    emit changed(QStringLiteral("focus/opt"));
+}
+bool Settings::dictHighlight() const { return s_.value(QStringLiteral("dict/highlight"), true).toBool(); }
+void Settings::setDictHighlight(bool on) { set(QStringLiteral("dict/highlight"), on); }
 
 bool Settings::memoryEnabled() const { return s_.value(QStringLiteral("memory/enabled"), false).toBool(); }
 void Settings::setMemoryEnabled(bool on) { set(QStringLiteral("memory/enabled"), on); }

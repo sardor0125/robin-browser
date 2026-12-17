@@ -1,5 +1,7 @@
 #include "Overlays.h"
 
+#include <algorithm>
+
 #include "Icons.h"
 #include "Theme.h"
 
@@ -220,6 +222,8 @@ void Toast::show(const QString& text, const QString& action, std::function<void(
 {
     close_->setIcon(Icons::get(Ic::Close, Theme::instance().palette().yordamchiMatn));
     text_->setText(text);
+    // Qisqa xabar bir qatorda tursin: o'ralish faqat 460 px dan uzun matnda.
+    text_->setMinimumWidth(std::min(460, text_->fontMetrics().horizontalAdvance(text) + 4));
     action_->setVisible(!action.isEmpty());
     action_->setText(action);
     onAction_ = std::move(onAction);

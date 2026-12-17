@@ -97,6 +97,22 @@ QString body(Ic nom)
         return QStringLiteral(R"(<path d="M3.8 5.6c3-1.1 5.6-.8 8.2 1.1 2.6-1.9 5.2-2.2 8.2-1.1v13.6c-3-1.1-5.6-.8-8.2 1.1-2.6-1.9-5.2-2.2-8.2-1.1z"/><path d="M12 6.7v13.6"/>)");
     case Ic::Dictionary:
         return QStringLiteral(R"(<path d="M3.5 18 8 6h1.2l4.5 12"/><path d="M5.2 14h6.6"/><path d="M16 9.5h4.5M16 13.5h4.5M16 17.5h4.5"/>)");
+    case Ic::Palette:
+        return QStringLiteral(R"(<path d="M12 3.8a8.2 8.2 0 1 0 0 16.4c1.2 0 1.8-.8 1.8-1.7 0-1.3-1.2-1.6-1.2-2.8 0-1 .8-1.7 1.8-1.7h2a3.8 3.8 0 0 0 3.8-3.8c0-3.5-3.7-6.4-8.2-6.4z"/><circle cx="7.8" cy="11" r="1"/><circle cx="10.4" cy="7.4" r="1"/><circle cx="14.6" cy="7.6" r="1"/>)");
+    case Ic::Gauge:
+        return QStringLiteral(R"(<path d="M4.6 17.5a8.4 8.4 0 1 1 14.8 0"/><path d="M12 13.4l4-4.3"/><circle cx="12" cy="14" r="1.4"/>)");
+    case Ic::Pulse:
+        return QStringLiteral(R"(<path d="M3.5 12.5h3.6l2.2-5.5 4 10.5 2.4-5H20.5"/>)");
+    case Ic::Kids:
+        return QStringLiteral(R"(<circle cx="12" cy="12" r="8.3"/><path d="M8.6 14.2c.9 1.3 2 1.9 3.4 1.9s2.5-.6 3.4-1.9"/><path d="M9.3 9.8v.6M14.7 9.8v.6"/>)");
+    case Ic::Shield:
+        return QStringLiteral(R"(<path d="M12 3.6 5 6.2v5.3c0 4.3 2.9 7.6 7 8.9 4.1-1.3 7-4.6 7-8.9V6.2z"/><path d="m9.2 12 2 2 3.8-4"/>)");
+    case Ic::Focus:
+        return QStringLiteral(R"(<path d="M4 8.5V5.5A1.5 1.5 0 0 1 5.5 4h3M15.5 4h3A1.5 1.5 0 0 1 20 5.5v3M20 15.5v3a1.5 1.5 0 0 1-1.5 1.5h-3M8.5 20h-3A1.5 1.5 0 0 1 4 18.5v-3"/><circle cx="12" cy="12" r="3.2"/>)");
+    case Ic::Brush:
+        return QStringLiteral(R"(<path d="M14.5 4.5 19.5 9.5 11 18l-5-5z"/><path d="M6 13c-2 .4-2.5 2-2.5 3.3 0 1.4-.6 2.2-1 2.7 2.7.6 5.6.2 6.8-2.3"/>)");
+    case Ic::Download2:
+        return QStringLiteral(R"(<path d="M12 4.5v10M7.8 10.6 12 14.8l4.2-4.2"/><path d="M5 16.5v2A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-2"/>)");
     case Ic::Puzzle:
         return QStringLiteral(R"(<path d="M5 8.5h3.2a2.2 2.2 0 1 1 4.4 0H16v3.4a2.2 2.2 0 1 1 0 4.4V19.5H5z"/>)");
     }

@@ -77,7 +77,7 @@ public:
     bool compactTitleBar() const;   // tajribaviy: o'z sarlavha paneli
     void setCompactTitleBar(bool on);
 
-    // «Faqat keraklisi»
+    // Robin Focus
     bool focusDefaultOn() const;    // yangi saytlarda avtomatik yoqish
     void setFocusDefaultOn(bool on);
     QStringList focusEnabledDomains() const;
@@ -86,6 +86,11 @@ public:
     void setFocusDisabledDomains(const QStringList& d);
     bool focusOption(const QString& key, bool def = true) const;   // masalan "youtube/recommendations"
     void setFocusOption(const QString& key, bool on);
+    void clearFocusOptions();      // hamma saytdagi tanlovlarni boshlang'ich holatga
+
+    // Lug'at: sahifada lug'atdagi so'zlarni belgilash
+    bool dictHighlight() const;
+    void setDictHighlight(bool on);
 
     // Tejamkorlik: uzoq ishlatilmagan varaqlarni uxlatish (faqat foydalanuvchi yoqsa).
     bool tabSleepEnabled() const;

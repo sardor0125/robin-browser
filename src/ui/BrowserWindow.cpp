@@ -281,7 +281,7 @@ void BrowserWindow::buildUi()
     toolbar_->focusButton()->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(toolbar_->focusButton(), &QWidget::customContextMenuRequested, this, [this] {
         if (auto* t = currentTab()) {
-            (new FocusPopup(focus_, t->url(), this))->popupUnder(toolbar_->focusButton());
+            showFocusPopup(toolbar_->focusButton());
         }
     });
     connect(toolbar_, &Toolbar::moreClicked, this, &BrowserWindow::showMoreMenu);
@@ -1064,13 +1064,13 @@ void BrowserWindow::showMoreMenu()
     m.addAction(Icons::get(Ic::Star, pal.iliq), tr("Robin Kids"), this, [] { KidsWindow::enter(); });
     m.addSeparator();
     if (toolbar_->focusInMenu() && t) {
-        QAction* f = m.addAction(Icons::get(Ic::Filter, pal.matn), tr("Faqat keraklisi"), this, &BrowserWindow::toggleFocusMode);
+        QAction* f = m.addAction(Icons::get(Ic::Filter, pal.matn), tr("Robin Focus"), this, &BrowserWindow::toggleFocusMode);
         f->setCheckable(true);
         f->setChecked(focus_->siteFor(t->url()) && focus_->isEnabled(t->url()));
     }
     if (t) {
-        m.addAction(tr("«Faqat keraklisi» sozlamalari…"), this, [this, t] {
-            (new FocusPopup(focus_, t->url(), this))->popupUnder(toolbar_->moreButton());
+        m.addAction(tr("Robin Focus sozlamalari…"), this, [this, t] {
+            showFocusPopup(toolbar_->moreButton());
         });
     }
     m.addAction(Icons::get(Ic::Search, pal.matn), tr("Buyruqlar paneli"), QKeySequence(QStringLiteral("Ctrl+K")), this, [this] { palette_->open(); });
@@ -1327,7 +1327,7 @@ QList<PaletteItem> BrowserWindow::paletteItems()
     });
     action(Ic::Star, tr("Robin Kids'ni ochish"), QString(), [] { KidsWindow::enter(); });
     action(Ic::Reopen, tr("Yopilgan varaqni qayta ochish"), QStringLiteral("Ctrl+Shift+T"), [this] { reopenClosedTab(); });
-    action(Ic::Filter, tr("«Faqat keraklisi»ni almashtirish"), QStringLiteral("Ctrl+Shift+F"), [this] { toggleFocusMode(); });
+    action(Ic::Filter, tr("Robin Focus: yoqish yoki o'chirish"), QStringLiteral("Ctrl+Shift+F"), [this] { toggleFocusMode(); });
     action(Ic::History, tr("Tarix"), QStringLiteral("Ctrl+H"), [this] { openPanel(QStringLiteral("history")); });
     action(Ic::Memory, tr("Xotira (eslab qolingan sahifalardan qidirish)"), QStringLiteral("Ctrl+Shift+M"),
            [this] { openPanel(QStringLiteral("memory")); });
@@ -1374,6 +1374,22 @@ void BrowserWindow::openPanel(const QString& key)
     layoutOverlays();
 }
 
+FocusPopup* BrowserWindow::showFocusPopup(QWidget* anchor)
+{
+    BrowserTab* t = currentTab();
+    if (!t) {
+        return nullptr;
+    }
+    if (!anchor) {
+        anchor = toolbar_->focusInMenu() ? toolbar_->moreButton() : toolbar_->focusButton();
+    }
+    auto* p = new FocusPopup(focus_, t->url(), this, t->page());
+    connect(p, &FocusPopup::openSettingsRequested, this, [this] { openPanel(QStringLiteral("settings/focus")); });
+    connect(p, &FocusPopup::siteEditRequested, this, [this] { startSiteEdit(); });
+    p->popupUnder(anchor);
+    return p;
+}
+
 void BrowserWindow::toggleFocusMode()
 {
     BrowserTab* t = currentTab();
@@ -1382,17 +1398,14 @@ void BrowserWindow::toggleFocusMode()
     }
     const QUrl u = t->url();
     if (!focus_->siteFor(u)) {
-        (new FocusPopup(focus_, u, this))->popupUnder(toolbar_->focusInMenu() ? toolbar_->moreButton() : toolbar_->focusButton());
+        showFocusPopup(nullptr);
         return;
     }
     const bool on = !focus_->isEnabled(u);
     focus_->setEnabled(u, on);   // changed() -> barcha sahifalarga qayta yuklamasdan qo'llanadi
-    toast_->show(on ? tr("«Faqat keraklisi» yoqildi: %1").arg(focus_->ruleDomain(u))
-                    : tr("«Faqat keraklisi» o'chirildi — sahifa asl holida"),
-                 tr("Sozlash"), [this, u] {
-                     (new FocusPopup(focus_, u, this))->popupUnder(toolbar_->focusInMenu() ? toolbar_->moreButton()
-                                                                                           : toolbar_->focusButton());
-                 });
+    toast_->show(on ? tr("Robin Focus yoqildi: %1").arg(focus_->ruleDomain(u))
+                    : tr("Robin Focus o'chirildi — sahifa asl holida"),
+                 tr("Sozlash"), [this] { showFocusPopup(nullptr); });
 }
 
 void BrowserWindow::startCapture()

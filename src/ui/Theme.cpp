@@ -238,7 +238,7 @@ QFrame#AddressFrame { background: %sirt2%; border: 1px solid %chegara%; border-r
 QFrame#AddressFrame[focused="true"] { border: 2px solid %urgu%; }
 QLineEdit#AddressEdit { background: transparent; border: none; font-size: 15px; color: %matn%; selection-background-color: %faol%; }
 
-/* «Faqat keraklisi» */
+/* Robin Focus */
 QToolButton#FocusButton { border: 1px solid %urguChegara%; border-radius: 10px; padding: 6px 12px; font-size: 14px; font-weight: 600; }
 QToolButton#FocusButton:hover { background: %sirt3%; }
 QToolButton#FocusButton[active="true"] { background: %urguYumshoq%; border: 2px solid %urgu%; color: %matn%; font-weight: 600; }
@@ -308,7 +308,10 @@ QListWidget::item, QTreeWidget::item { border-radius: 8px; padding: 6px 8px; }
 QListWidget::item:hover, QTreeWidget::item:hover { background: %sirt3%; }
 QListWidget::item:selected, QTreeWidget::item:selected { background: %urguYumshoq%; color: %matn%; }
 
-QComboBox { background: %sirt%; border: 1px solid %chegara%; border-radius: 10px; padding: 6px 10px; color: %matn%; }
+QComboBox { background: %sirt%; border: 1px solid %chegara%; border-radius: 10px; padding: 6px 28px 6px 10px; color: %matn%; }
+QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: center right; width: 26px; border: none; background: transparent; }
+QComboBox::down-arrow { image: url(:/robin/ui/chevron_%chevron%.svg); width: 12px; height: 12px; }
+QComboBox::down-arrow:on { top: 1px; }
 QComboBox:focus { border: 2px solid %urgu%; }
 QComboBox QAbstractItemView { background: %sirt2%; border: 1px solid %chegara%; selection-background-color: %urguYumshoq%; color: %matn%; }
 /* Hududdan olish (Alt+C) */
@@ -351,6 +354,51 @@ QScrollBar:horizontal { height: 0; }
 QDialog { background: %sirt2%; }
 QProgressBar { background: %sirt3%; border: none; border-radius: 3px; height: 6px; text-align: center; }
 QProgressBar::chunk { background: %urgu%; border-radius: 3px; }
+
+/* ---- Sozlamalar oynasi (ui/SettingsPage, ui/SettingsKit) ---- */
+QScrollArea#SettingsScroll, QScrollArea#SettingsScroll > QWidget#qt_scrollarea_viewport, QWidget#SettingsHolder { background: transparent; }
+QLineEdit#SettingsSearch { background: %sirt2%; border-radius: 12px; padding: 9px 12px; font-size: 14px; }
+QPushButton#SettingsNavButton { text-align: left; padding: 8px 12px; border: none; border-radius: 10px;
+    background: transparent; color: %yordamchi%; font-size: 13px; }
+QPushButton#SettingsNavButton:hover { background: %sirt2%; color: %matn%; }
+QPushButton#SettingsNavButton:checked { background: %urguYumshoq%; color: %matn%; font-weight: 600; }
+QPushButton#SettingsNavButton:focus { border: 2px solid %urgu%; }
+QFrame#SettingsCard { background: %sirt2%; border: 1px solid %chegara%; border-radius: 16px; }
+QLabel#CardTitle { font-size: 16px; font-weight: 600; }
+QLabel#CardSubtitle { color: %yordamchi%; font-size: 12px; }
+QLabel#CardIcon { background: %urguYumshoq%; border: 1px solid %urguChegara%; border-radius: 11px; }
+QLabel#CardIcon[tone="warm"] { background: %iliqYumshoq%; border-color: %iliqChegara%; }
+QLabel#CardIcon[tone="green"] { background: %yashilYumshoq%; border-color: %yashilChegara%; }
+QLabel#CardIcon[tone="violet"] { background: %binafshaYumshoq%; border-color: %binafshaChegara%; }
+QFrame#SettingRow { background: transparent; border: none; border-top: 1px solid %chegaraYumshoq%; }
+QFrame#SettingRow[first="true"] { border-top: none; }
+QLabel#SettingTitle { font-size: 14px; }
+QLabel#SettingDesc, QLabel#CardNote, QLabel#FocusHint { color: %yordamchi%; font-size: 12px; }
+QLabel#CardNote { padding: 2px 0 12px 0; }
+QFrame#Segmented { background: %sirt%; border: 1px solid %chegara%; border-radius: 10px; }
+QPushButton#SegmentButton { background: transparent; border: none; border-radius: 7px; padding: 5px 12px;
+    color: %yordamchi%; min-height: 0; }
+QPushButton#SegmentButton:hover { color: %matn%; background: %sirt3%; }
+QPushButton#SegmentButton:checked { background: %faol%; color: %faolMatn%; font-weight: 600; }
+QPushButton#SegmentButton:focus { border: 2px solid %urgu%; }
+QLabel#Badge { background: %urguYumshoq%; border: 1px solid %urguChegara%; border-radius: 10px; padding: 2px 10px; font-size: 12px; }
+QLabel#Badge[tone="warm"] { background: %iliqYumshoq%; border-color: %iliqChegara%; }
+QLabel#Badge[tone="green"] { background: %yashilYumshoq%; border-color: %yashilChegara%; }
+QFrame#StatTile { background: %sirt%; border: 1px solid %chegara%; border-radius: 12px; }
+QLabel#StatValue { font-size: 20px; font-weight: 600; color: %urgu%; }
+QFrame#StatTile[tone="warm"] QLabel#StatValue { color: %iliq%; }
+QFrame#StatTile[tone="green"] QLabel#StatValue { color: %yashil%; }
+QLabel#StatCaption { color: %yordamchi%; font-size: 12px; }
+QLabel#SettingTitle:disabled, QLabel#SettingDesc:disabled, QLabel#FocusHint:disabled { color: %ochiq%; }
+/* Robin Focus oynachasi (ui/FocusPopup) */
+QFrame#FocusPopup { background: %sirt2%; border: 1px solid %chegara%; border-radius: 16px; }
+QFrame#FocusOptions { background: %sirt%; border: 1px solid %chegara%; border-radius: 12px; }
+QFrame#FocusOptionRow { background: transparent; border: none; border-top: 1px solid %chegaraYumshoq%; }
+QFrame#FocusOptionRow[first="true"] { border-top: none; }
+QLabel#FocusCount { background: %urguYumshoq%; border: 1px solid %urguChegara%; border-radius: 10px; padding: 0 7px;
+    font-size: 12px; font-weight: 600; }
+QLabel#FocusStatus { color: %yordamchi%; font-size: 13px; }
+QLabel#FocusStatus[on="true"] { color: %matn%; }
 )");
 
     const bool d = p.qorongi;
@@ -361,6 +409,7 @@ QProgressBar::chunk { background: %urgu%; border-radius: 3px; }
     const QString hoverRgb = d ? QStringLiteral("255,255,255,20") : QStringLiteral("20,34,58,16");
     const QString ntpChegara = d ? QStringLiteral("#3A4560") : p.chegara.name();
 
+    s.replace(QLatin1String("%chevron%"), d ? QStringLiteral("dark") : QStringLiteral("light"));
     s.replace(QLatin1String("%matn%"), p.matn.name());
     s.replace(QLatin1String("%sirt%"), p.asosiySirt.name());
     s.replace(QLatin1String("%sirt2%"), p.ikkinchiSirt.name());
@@ -375,6 +424,11 @@ QProgressBar::chunk { background: %urgu%; border-radius: 3px; }
     s.replace(QLatin1String("%yashilYumshoq%"), mix(p.muvaffaqiyat, p.asosiySirt, d ? 0.80 : 0.86).name());
     s.replace(QLatin1String("%yashilChegara%"), mix(p.muvaffaqiyat, p.asosiySirt, d ? 0.55 : 0.6).name());
     s.replace(QLatin1String("%urguChegara%"), urguChegara.name());
+    s.replace(QLatin1String("%binafshaYumshoq%"), mix(p.maxfiy, p.asosiySirt, d ? 0.80 : 0.88).name());
+    s.replace(QLatin1String("%binafshaChegara%"), mix(p.maxfiy, p.asosiySirt, d ? 0.55 : 0.62).name());
+    s.replace(QLatin1String("%chegaraYumshoq%"), mix(p.chegara, p.ikkinchiSirt, 0.45).name());
+    s.replace(QLatin1String("%iliq%"), (d ? p.iliq : p.iliq.darker(108)).name());
+    s.replace(QLatin1String("%yashil%"), p.muvaffaqiyat.name());
     s.replace(QLatin1String("%urgu%"), urgu.name());
     s.replace(QLatin1String("%faolHover%"), faol.lighter(112).name());
     s.replace(QLatin1String("%faolMatn%"), p.faolVaraqMatn.name());

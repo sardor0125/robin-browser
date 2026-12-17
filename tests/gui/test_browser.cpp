@@ -44,6 +44,13 @@
 #include "CaptureOverlay.h"
 #include "OcrEngine.h"
 #include "WebPage.h"
+#include "FocusController.h"
+#include "FocusPopup.h"
+#include "SettingsKit.h"
+#include "SettingsPage.h"
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 #include <QAbstractButton>
 #include <QMouseEvent>
@@ -472,7 +479,7 @@ private slots:
         QCOMPARE(t->nav()->forwardEntries(10).size(), 2);
     }
 
-    void faqatKeraklisiIkkiMarta()
+    void robinFocusIkkiMarta()
     {
         BrowserWindow w(false);
         w.show();
@@ -2206,6 +2213,118 @@ private slots:
         QVERIFY(w.findChild<QPushButton*>(QStringLiteral("SiteStyleExport"))->isEnabled());
         st.clearAll();
         QVERIFY(test::waitFor([&] { return list->count() == 0; }));
+    }
+    void robinFocusOynachasi()
+    {
+        FocusController* fc = ProfileManager::instance().focus(false);
+        fc->resetAll();
+        BrowserWindow w(false);
+        w.resize(1100, 760);
+        w.show();
+        BrowserTab* t = w.addTab(page(QString(), QStringLiteral("www.youtube.com")));
+        QVERIFY(loaded(t, QStringLiteral("YouTube (mahalliy sinov nusxasi)")));
+
+        // Sahifadagi bloklar soni (yashirilmagan holatda ham sanaladi).
+        QHash<QString, int> soni;
+        bool tayyor = false;
+        fc->countBlocks(t->page(), QStringLiteral("youtube"), [&](const QHash<QString, int>& r) {
+            soni = r;
+            tayyor = true;
+        });
+        QVERIFY(test::waitFor([&] { return tayyor; }, 5000));
+        QCOMPARE(soni.value(QStringLiteral("recommendations")), 1);
+        QCOMPARE(soni.value(QStringLiteral("shorts")), 1);
+
+        // Oynacha: sarlavha "Robin Focus", kalit yoqadi, variant kaliti faqat o'sha blokni qaytaradi.
+        FocusPopup* p = w.showFocusPopup();
+        QVERIFY(p);
+        QVERIFY(test::waitFor([&] { return p->isVisible(); }, 3000));
+        auto* sarlavha = p->findChild<QLabel*>(QStringLiteral("CardTitle"));
+        QVERIFY(sarlavha && sarlavha->text() == QStringLiteral("Robin Focus"));
+        auto* kalit = p->findChild<QCheckBox*>(QStringLiteral("FocusSiteSwitch"));
+        QVERIFY(kalit && !kalit->isChecked());
+        kalit->click();
+        QVERIFY(fc->isEnabled(t->url()));
+        const QString shorts = QStringLiteral(
+            "getComputedStyle(document.querySelector('ytd-rich-shelf-renderer[is-shorts]')).display");
+        QVERIFY(test::waitFor([&] { return js(t, shorts).toString() == QLatin1String("none"); }, 5000));
+        auto* holat = p->findChild<QLabel*>(QStringLiteral("FocusStatus"));
+        QVERIFY(holat);
+        QVERIFY(test::waitFor([&] { return holat->text().contains(QStringLiteral("yashirildi")); }, 5000));
+        auto* sh = p->findChild<QCheckBox*>(QStringLiteral("FocusOption_shorts"));
+        QVERIFY(sh && sh->isChecked());
+        sh->click();
+        QVERIFY(!fc->option(QStringLiteral("youtube"), QStringLiteral("shorts")));
+        QVERIFY(test::waitFor([&] { return js(t, shorts).toString() != QLatin1String("none"); }, 5000));
+
+        // «Asliga qaytarish»: variantlar asliga, Focus o'chadi.
+        auto* reset = p->findChild<QPushButton*>(QStringLiteral("FocusReset"));
+        QVERIFY(reset);
+        reset->click();
+        QVERIFY(fc->option(QStringLiteral("youtube"), QStringLiteral("shorts")));
+        QVERIFY(!fc->isEnabled(t->url()));
+        QVERIFY(!kalit->isChecked());
+        p->close();
+        QCOMPARE(t->nav()->entries().size(), 1);   // sahifa qayta yuklanmagan
+        fc->resetAll();
+    }
+
+    void robinFocusQoidalari()
+    {
+        QFile f(QStringLiteral(":/robin/focus/rules.json"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString matn = QString::fromUtf8(f.readAll());
+        QVERIFY(!matn.contains(QStringLiteral("Faqat keraklisi")));
+        FocusController* fc = ProfileManager::instance().focus(false);
+        QStringList idlar;
+        for (const FocusSite& s : fc->sites()) {
+            idlar << s.id;
+        }
+        QVERIFY(idlar.contains(QStringLiteral("linkedin")));
+        QVERIFY(idlar.contains(QStringLiteral("instagram")));
+        QVERIFY(fc->siteFor(QUrl(QStringLiteral("https://www.linkedin.com/feed/"))));
+        QVERIFY(fc->siteFor(QUrl(QStringLiteral("https://www.instagram.com/"))));
+        const FocusSite* yt = fc->siteFor(QUrl(QStringLiteral("https://www.youtube.com/")));
+        QVERIFY(yt);
+        for (const auto& o : yt->options) {
+            QVERIFY(o.key != QLatin1String("autoplay"));   // ishlamaydigan variant olib tashlangan
+        }
+    }
+
+    void sozlamalarQidiruvVaBolimlar()
+    {
+        BrowserWindow w(false);
+        w.resize(1100, 760);
+        w.show();
+        w.addTab(page(QStringLiteral("article.html")));
+        w.openPanel(QStringLiteral("settings/lugat"));
+        auto* sp = w.findChild<SettingsPage*>();
+        QVERIFY(sp);
+        auto* qidiruv = sp->findChild<QLineEdit*>(QStringLiteral("SettingsSearch"));
+        QVERIFY(qidiruv);
+        // Qidiruv: faqat mos kartalar qoladi, yashirin xulosa yashirin qoladi.
+        sp->setFilter(QStringLiteral("so'z"));
+        QCOMPARE(qidiruv->text(), QStringLiteral("so'z"));
+        auto* dictCount = sp->findChild<QLabel*>(QStringLiteral("DictCount"));
+        QVERIFY(dictCount && dictCount->isHidden());
+        sp->setFilter(QStringLiteral("hechqandaymosnarsayoq"));
+        QVERIFY(!dictCount->isVisible());
+        sp->setFilter(QString());
+        QVERIFY(qidiruv->text().isEmpty());
+        // Lug'at belgilash sozlamasi.
+        auto* hl = sp->findChild<QCheckBox*>(QStringLiteral("DictHighlight"));
+        QVERIFY(hl);
+        const bool oldin = Settings::instance().dictHighlight();
+        hl->click();
+        QCOMPARE(Settings::instance().dictHighlight(), !oldin);
+        hl->click();
+        QCOMPARE(Settings::instance().dictHighlight(), oldin);
+        // Robin Focus bo'limi to'liq nom bilan.
+        bool topildi = false;
+        for (QLabel* l : sp->findChildren<QLabel*>(QStringLiteral("CardTitle"))) {
+            topildi = topildi || l->text() == QStringLiteral("Robin Focus");
+        }
+        QVERIFY(topildi);
     }
 };
 

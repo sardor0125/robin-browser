@@ -36,6 +36,13 @@ FocusController::FocusController(QWebEngineProfile* profile, bool maxfiy, QObjec
         }
     }
     updateBootScript();
+    // «O'zi yoqilsin» sozlamasi o'zgarsa, ochiq sahifalarga darhol qo'llanadi.
+    connect(&Settings::instance(), &Settings::changed, this, [this](const QString& key) {
+        if (key == QLatin1String("focus/defaultOn")) {
+            updateBootScript();
+            emit changed();
+        }
+    });
 }
 
 void FocusController::loadRules()
@@ -175,6 +182,22 @@ void FocusController::resetOptions(const QString& siteId)
     emit changed();
 }
 
+void FocusController::resetAll()
+{
+    enabled_.clear();
+    disabled_.clear();
+    for (const FocusSite& s : sites_) {
+        for (const FocusOption& o : s.options) {
+            options_.insert(s.id + QLatin1Char('/') + o.key, o.byDefault && o.available);
+        }
+    }
+    if (!maxfiy_) {
+        Settings::instance().clearFocusOptions();
+    }
+    updateBootScript();
+    emit changed();
+}
+
 QString FocusController::cssFor(const QString& siteId) const
 {
     QString css;
@@ -243,6 +266,51 @@ void FocusController::applyTo(QWebEnginePage* page) const
         return;
     }
     page->runJavaScript(script(QStringLiteral("live")), QWebEngineScript::ApplicationWorld);
+}
+
+void FocusController::countBlocks(QWebEnginePage* page, const QString& siteId,
+                                  const std::function<void(const QHash<QString, int>&)>& done) const
+{
+    const FocusSite* site = nullptr;
+    for (const FocusSite& s : sites_) {
+        if (s.id == siteId) {
+            site = &s;
+        }
+    }
+    if (!page || !site) {
+        done({});
+        return;
+    }
+    QJsonObject map;
+    for (const FocusOption& o : site->options) {
+        if (o.available) {
+            map.insert(o.key, QJsonArray::fromStringList(o.selectors));
+        }
+    }
+    const QString js = QStringLiteral(R"((function () {
+    var o = %1, r = {};
+    for (var k in o) {
+        var s = new Set();
+        o[k].forEach(function (sel) {
+            try { document.querySelectorAll(sel).forEach(function (e) { s.add(e); }); } catch (e) { }
+        });
+        var n = 0;
+        s.forEach(function (e) {
+            for (var p = e.parentElement; p; p = p.parentElement) { if (s.has(p)) { return; } }
+            n++;
+        });
+        r[k] = n;
+    }
+    return JSON.stringify(r);
+})())").arg(QString::fromUtf8(QJsonDocument(map).toJson(QJsonDocument::Compact)));
+    page->runJavaScript(js, QWebEngineScript::ApplicationWorld, [done](const QVariant& v) {
+        QHash<QString, int> out;
+        const QJsonObject r = QJsonDocument::fromJson(v.toString().toUtf8()).object();
+        for (auto it = r.begin(); it != r.end(); ++it) {
+            out.insert(it.key(), it.value().toInt());
+        }
+        done(out);
+    });
 }
 
 } // namespace robin

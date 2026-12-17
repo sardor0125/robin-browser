@@ -1,4 +1,4 @@
-// «Faqat keraklisi» — sahifaga alohida (izolyatsiya qilingan) dunyoda qo'shiladi.
+// Robin Focus — sahifaga alohida (izolyatsiya qilingan) dunyoda qo'shiladi.
 // Sahifa skriptlari bu kodni ko'rmaydi va unga ta'sir qila olmaydi.
 // Faqat bitta <style id="robin-focus-style"> qo'shiladi yoki olib tashlanadi:
 // hech bir element o'chirilmaydi, shuning uchun o'chirilganda sahifa asliga qaytadi.

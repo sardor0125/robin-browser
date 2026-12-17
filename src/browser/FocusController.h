@@ -1,4 +1,4 @@
-// FocusController — «Faqat keraklisi» rejimi.
+// FocusController — Robin Focus rejimi.
 //
 // Ishlash tartibi:
 //   1. Qoidalar :/robin/focus/rules.json dan o'qiladi (sayt -> variantlar -> CSS tanlovchilar).
@@ -16,6 +16,8 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+
+#include <functional>
 
 class QWebEngineProfile;
 class QWebEnginePage;
@@ -56,9 +58,16 @@ public:
     bool option(const QString& siteId, const QString& key) const;
     void setOption(const QString& siteId, const QString& key, bool on);
     void resetOptions(const QString& siteId);
+    // Hamma saytlar: yoqilgan/o'chirilgan ro'yxati va tanlovlar boshlang'ich holatga.
+    void resetAll();
 
     // Joriy holatni sahifaga qo'llash (qayta yuklamasdan).
     void applyTo(QWebEnginePage* page) const;
+
+    // Sahifada har variant bo'yicha nechta blok topilganini sanaydi (yashirilgan bo'lsa ham).
+    // Ichma-ich mos kelgan elementlar bitta hisoblanadi. Natija: variant kaliti -> son.
+    void countBlocks(QWebEnginePage* page, const QString& siteId,
+                     const std::function<void(const QHash<QString, int>&)>& done) const;
 
     // Sinovlar uchun: sayt uchun yig'ilgan CSS.
     QString cssFor(const QString& siteId) const;

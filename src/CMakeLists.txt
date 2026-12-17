@@ -59,6 +59,8 @@ add_library(robin_browser STATIC
     ui/NewTabPage.h                 ui/NewTabPage.cpp
     ui/Overlays.h                   ui/Overlays.cpp
     ui/Panels.h                     ui/Panels.cpp
+    ui/SettingsKit.h                ui/SettingsKit.cpp
+    ui/SettingsPage.h               ui/SettingsPage.cpp
     ui/SiteDialogs.h                ui/SiteDialogs.cpp
     ui/SiteEditBar.h                ui/SiteEditBar.cpp
     ui/Sidebar.h                    ui/Sidebar.cpp

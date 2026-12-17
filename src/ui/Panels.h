@@ -10,6 +10,7 @@
 #include <QUrl>
 
 #include "MemoryCapture.h"
+#include "SettingsPage.h"
 
 class QComboBox;
 class QLabel;
@@ -73,19 +74,6 @@ private:
     QLabel* folder_;
     QVBoxLayout* list_;
     QLabel* empty_;
-};
-
-class SettingsPage : public QWidget {
-    Q_OBJECT
-public:
-    explicit SettingsPage(bool maxfiy, QWidget* parent = nullptr);
-
-signals:
-    void message(const QString& text);
-    void openUrl(const QUrl& url, bool newTab);
-
-private:
-    bool maxfiy_;
 };
 
 class SidePanel : public QFrame {
