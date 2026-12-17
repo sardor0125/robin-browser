@@ -68,12 +68,53 @@ const char* kEngine = R"JS(
     if (cur.indexOf(tok) < 0) cur.push(tok);
     el.setAttribute('data-robin-ss', cur.join(' '));
   }
+  var NAMES = { img: 'rasm', picture: 'rasm', a: 'havola', button: 'tugma', nav: 'menyu', aside: 'yon blok',
+    header: 'yuqori qism', footer: 'pastki qism', video: 'video', ul: 'ro\'yxat', ol: 'ro\'yxat', li: 'ro\'yxat bandi',
+    table: 'jadval', p: 'matn', h1: 'sarlavha', h2: 'sarlavha', h3: 'sarlavha', h4: 'sarlavha', h5: 'sarlavha',
+    h6: 'sarlavha', iframe: 'ichki oyna', form: 'forma', span: 'matn', section: 'bo\'lim', article: 'maqola' };
+  S.norm = function (s) { return (s || '').replace(/\s+/g, ' ').trim(); };
+  var norm = S.norm;
+  S.labelOf = function (el) {
+    var tag = el.tagName.toLowerCase(), name = NAMES[tag] || 'blok';
+    var t = norm(el.getAttribute('aria-label') || el.getAttribute('alt') || (el.textContent || '').slice(0, 300)).slice(0, 48);
+    return t ? name + ' «' + t + '»' : name;
+  }
   function find(sel) { try { return document.querySelector(sel); } catch (e) { return null; } }
+  // G05: qoida yo'li joyga bog'liq. Sayt bloklarning o'rnini almashtirsa, yo'l boshqa blokni ko'rsatadi —
+  // shunda tavsifi (label) aynan mos keladigan yagona blok qidiriladi. Topilmasa — yo'ldagi element qoladi
+  // (masalan, blok o'rni o'sha, faqat ichidagi matn yangilangan).
+  function lastTag(sel) {
+    var last = String(sel || '').split('>').pop().trim();
+    return /^[a-z][a-z0-9-]*/.test(last) ? last.match(/^[a-z][a-z0-9-]*/)[0] : '';
+  }
+  S.similar = function (el, want, limit) {
+    var tag = el ? el.tagName.toLowerCase() : '', out = [];
+    if (!tag || !want) return out;
+    var all = document.getElementsByTagName(tag);
+    if (all.length > 3000) return out;
+    for (var i = 0; i < all.length && out.length < (limit || 50); i++) {
+      var c = all[i];
+      if (c.closest('[data-robin-ss-ui],[data-robin-ss-block]')) continue;
+      if (norm(S.labelOf(c)).slice(0, 80) === want) out.push(c);
+    }
+    return out;
+  };
+  function locate(r) {
+    var el = find(r.selector);
+    var want = norm(r.label || '').slice(0, 80);
+    var tag = lastTag(r.selector);
+    if (!want || !tag) return el;
+    if (el && norm(S.labelOf(el)).slice(0, 80) === want) return el;
+    var probe = el || document.createElement(tag);
+    var same = S.similar(probe, want, 2);
+    if (same.length === 1) return same[0];
+    return el;
+  }
   S.run = function () {
     S.clear();
     var css = BASE, res = { applied: 0, skipped: 0, missing: 0, reasons: [] };
     for (var i = 0; i < S.rules.length; i++) {
-      var r = S.rules[i], el = find(r.selector);
+      var r = S.rules[i], el = locate(r);
       if (!el) { res.missing++; continue; }
       var why = S.unsafe(el);
       if (why) { res.skipped++; if (res.reasons.indexOf(why) < 0) res.reasons.push(why); continue; }
@@ -107,7 +148,7 @@ const char* kEngine = R"JS(
   function complete() {
     if (!document.getElementById('robin-site-style')) return false;
     for (var i = 0; i < S.rules.length; i++) {
-      var r = S.rules[i], el = find(r.selector);
+      var r = S.rules[i], el = locate(r);
       if (!el) { if (S.last && S.last.missing === 0) return false; continue; }
       if (r.action === 'note' || r.action === 'heading' || r.action === 'divider') {
         if (!document.querySelector('[data-robin-ss-rule="' + i + '"]')) return false;
@@ -175,16 +216,7 @@ const char* kPicker = R"JS(
     'background:#1f2328;color:#fff;font:12px/1.4 "Segoe UI",system-ui,sans-serif;padding:4px 8px;border-radius:6px;' +
     'white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
   document.documentElement.appendChild(P.tip);
-  var NAMES = { img: 'rasm', picture: 'rasm', a: 'havola', button: 'tugma', nav: 'menyu', aside: 'yon blok',
-    header: 'yuqori qism', footer: 'pastki qism', video: 'video', ul: 'ro\'yxat', ol: 'ro\'yxat', li: 'ro\'yxat bandi',
-    table: 'jadval', p: 'matn', h1: 'sarlavha', h2: 'sarlavha', h3: 'sarlavha', h4: 'sarlavha', h5: 'sarlavha',
-    h6: 'sarlavha', iframe: 'ichki oyna', form: 'forma', span: 'matn', section: 'bo\'lim', article: 'maqola' };
-  function norm(s) { return (s || '').replace(/\s+/g, ' ').trim(); }
-  function labelOf(el) {
-    var tag = el.tagName.toLowerCase(), name = NAMES[tag] || 'blok';
-    var t = norm(el.getAttribute('aria-label') || el.getAttribute('alt') || (el.textContent || '').slice(0, 300)).slice(0, 48);
-    return t ? name + ' «' + t + '»' : name;
-  }
+  var norm = S.norm, labelOf = S.labelOf;
   function okTag(t) { return /^[a-z][a-z0-9-]{0,39}$/.test(t); }
   function pathOf(el) {
     var parts = [], whole = false;
@@ -227,7 +259,9 @@ const char* kPicker = R"JS(
     P.sel = el;
     place(P.selBox, el);
     var path = pathOf(el);
-    P.queue.push({ path: path, label: labelOf(el), reason: path ? S.unsafe(el) : 'Bu elementning manzilini aniqlab bo\'lmadi — atrofidagi blokni tanlang.' });
+    var lab = labelOf(el);
+    var sim = path ? S.similar(el, norm(lab).slice(0, 80), 50).length : 0;
+    P.queue.push({ path: path, label: lab, similar: Math.max(0, sim - 1), reason: path ? S.unsafe(el) : 'Bu elementning manzilini aniqlab bo\'lmadi — atrofidagi blokni tanlang.' });
   };
   P.onMove = function (e) {
     var el = target(e);
@@ -296,8 +330,9 @@ QString pickerPoll()
 {
     return QStringLiteral(
         "(function(){var P=window.__robinSS&&window.__robinSS.pick; if(!P) return '[{\"missing\":true}]';"
-        " if(P.sel && !P.sel.isConnected){P.sel=null;} P.onScroll();"
-        " var q=P.queue; P.queue=[]; return JSON.stringify(q);})()");
+        " var q=P.queue; P.queue=[];"
+        " if(P.sel && !P.sel.isConnected){P.sel=null; q.push({lost:true});} P.onScroll();"
+        " return JSON.stringify(q);})()");
 }
 
 QString pickerParent()

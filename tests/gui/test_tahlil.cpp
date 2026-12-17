@@ -2,6 +2,8 @@
 // Har sinov nomi tahlildagi band raqami bilan boshlanadi. Internetga chiqilmaydi.
 #include "AppInit.h"
 #include "DesignPicker.h"
+#include "SiteEditBar.h"
+#include "SiteEditor.h"
 #include "BrowserWindow.h"
 #include "BrowserTab.h"
 #include "FocusPopup.h"
@@ -1242,6 +1244,97 @@ private slots:
         QCOMPARE(js(t, count).toInt(), 0);
         QVERIFY(!js(t, hidden).toBool());
         fc->resetAll();
+    }
+
+
+    // G05: o'xshash bloklar soni ko'rsatiladi; sayt bloklar tartibini qayta chizsa ham qoida o'sha blokda qoladi;
+    // tanlangan blok yo'qolsa qayta tanlash taklif qilinadi; «Asliga qaytarish» hammasini qaytaradi.
+    void g05_saytMuharririOxshashBloklar()
+    {
+        SiteStyleStore::instance().clearAll();
+        const QByteArray html =
+            "<!doctype html><meta charset=utf-8><title>G05 sinovi</title><body>"
+            "<div id=wrap><div class=card>Ob-havo bloki</div><div class=card>Valyuta bloki</div>"
+            "<div class=card>Valyuta bloki</div><div class=card>Yangiliklar bloki</div></div>"
+            "<script>window.reorder=function(){var w=document.getElementById('wrap');"
+            "w.innerHTML='<div class=card>Yangiliklar bloki</div><div class=card>Valyuta bloki</div>"
+            "<div class=card>Valyuta bloki</div><div class=card>Ob-havo bloki</div>';}</script>";
+        g_server->addFile(QStringLiteral("/g05.html"), html);
+        BrowserWindow w(false);
+        w.resize(1100, 760);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("g05.html"), QStringLiteral("g05.test")));
+        QVERIFY(loaded(t, QStringLiteral("G05 sinovi")));
+        w.startSiteEdit();
+        SiteEditor* ed = w.siteEditor();
+        QVERIFY(ed);
+        QVERIFY(test::waitFor([&] { return js(t, QStringLiteral("!!document.querySelector('[data-robin-ss-ui]')")).toBool(); }));
+        auto click = [&](int i) {
+            js(t, QStringLiteral("document.querySelectorAll('#wrap .card')[%1].click()").arg(i));
+        };
+        auto shown = [&](const QString& text) {
+            return js(t, QStringLiteral("(function(){var r=[];document.querySelectorAll('#wrap .card').forEach(function(e){"
+                                        "if(e.textContent==='%1'&&e.getClientRects().length>0)r.push(1);});return r.length;})()")
+                             .arg(text))
+                .toInt();
+        };
+        auto* selText = w.siteEditBar()->findChild<QLabel*>(QStringLiteral("EditSelection"));
+        QVERIFY(selText);
+
+        // Yagona blok: o'xshashi yo'q. Takrorlanuvchi blok: «yana 1 ta» deyiladi.
+        click(0);
+        QVERIFY(test::waitFor([&] { return ed->selectionLabel().contains(QStringLiteral("Ob-havo")); }));
+        QCOMPARE(ed->selectionSimilar(), 0);
+        click(1);
+        QVERIFY(test::waitFor([&] { return ed->selectionLabel().contains(QStringLiteral("Valyuta")); }));
+        QCOMPARE(ed->selectionSimilar(), 1);
+        QVERIFY(test::waitFor([&] { return selText->text().contains(QStringLiteral("yana 1 ta")); }));
+
+        // «Ob-havo» yashiriladi va saqlanadi.
+        click(0);
+        QVERIFY(test::waitFor([&] { return ed->selectionLabel().contains(QStringLiteral("Ob-havo")); }));
+        ed->hideSelected();
+        QVERIFY(test::waitFor([&] { return shown(QStringLiteral("Ob-havo bloki")) == 0; }));
+        ed->save();
+        QVERIFY(!ed->dirty());
+
+        // Sayt bloklarni yangi tartibda qayta chizadi: yashirilgani o'sha «Ob-havo» bo'lib qoladi,
+        // uning eski o'rniga kelgan «Yangiliklar» ko'rinadi.
+        click(1);
+        QVERIFY(test::waitFor([&] { return ed->hasSelection(); }));
+        js(t, QStringLiteral("reorder();true"));
+        QVERIFY(test::waitFor([&] { return shown(QStringLiteral("Ob-havo bloki")) == 0
+                                           && shown(QStringLiteral("Yangiliklar bloki")) == 1; }, 4000));
+        QCOMPARE(shown(QStringLiteral("Valyuta bloki")), 2);
+        // Tanlangan blok qayta chizish bilan yo'qoldi — tanlov tozalanadi va qayta tanlash so'raladi.
+        QVERIFY(test::waitFor([&] { return !ed->hasSelection(); }, 3000));
+        QVERIFY(w.siteEditBar()->statusText().contains(QStringLiteral("qaytadan")));
+
+        // Qayta yuklanganda ham (yangi tartib serverdan keladi) qoida to'g'ri blokka tushadi.
+        w.finishSiteEdit();
+        QVERIFY(test::waitFor([&] { return !w.siteEditor(); }));
+        QByteArray swapped = html;
+        swapped.replace("<div class=card>Ob-havo bloki</div><div class=card>Valyuta bloki</div>"
+                        "<div class=card>Valyuta bloki</div><div class=card>Yangiliklar bloki</div>",
+                        "<div class=card>Yangiliklar bloki</div><div class=card>Valyuta bloki</div>"
+                        "<div class=card>Valyuta bloki</div><div class=card>Ob-havo bloki</div>");
+        QVERIFY(swapped != html);
+        g_server->addFile(QStringLiteral("/g05.html"), swapped);
+        t->reload();
+        QVERIFY(test::waitFor([&] { return !t->isLoading(); }));
+        QVERIFY(test::waitFor([&] { return shown(QStringLiteral("Ob-havo bloki")) == 0
+                                           && shown(QStringLiteral("Yangiliklar bloki")) == 1; }, 4000));
+
+        // «Asliga qaytarish»: hamma blok ko'rinadi.
+        w.startSiteEdit();
+        ed = w.siteEditor();
+        QVERIFY(ed);
+        ed->resetSite();
+        QVERIFY(test::waitFor([&] { return shown(QStringLiteral("Ob-havo bloki")) == 1; }));
+        ed->save();
+        w.finishSiteEdit();
+        QVERIFY(SiteStyleStore::instance().rules(QStringLiteral("g05.test")).isEmpty());
+        g_server->removeFile(QStringLiteral("/g05.html"));
     }
 
 };

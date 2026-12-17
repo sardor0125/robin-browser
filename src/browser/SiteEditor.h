@@ -35,6 +35,8 @@ public:
     bool hasSelection() const { return !selPath_.isEmpty() && selReason_.isEmpty(); }
     QString selectionLabel() const { return selLabel_; }
     QString selectionReason() const { return selReason_; }
+    // G05: sahifada tanlanganga aynan o'xshash (shu teg, shu tavsif) yana nechta blok bor.
+    int selectionSimilar() const { return selSimilar_; }
     QList<SiteRule> draft() const { return draft_; }
     bool dirty() const { return draft_ != saved_; }
     bool canUndo() const { return !undo_.isEmpty(); }
@@ -70,6 +72,7 @@ private:
     QTimer* timer_ = nullptr;
     bool active_ = false;
     QString selPath_, selLabel_, selReason_;
+    int selSimilar_ = 0;
     QList<SiteRule> saved_, draft_;
     QList<QList<SiteRule>> undo_;
 };

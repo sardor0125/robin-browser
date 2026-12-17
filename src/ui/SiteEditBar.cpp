@@ -180,7 +180,10 @@ void SiteEditBar::refresh()
     if (!editor_->selectionReason().isEmpty()) {
         selection_->setText(tr("Tanlangan: %1 — bu qismni o'zgartirib bo'lmaydi.").arg(editor_->selectionLabel()));
     } else if (sel) {
-        selection_->setText(tr("Tanlangan: %1").arg(editor_->selectionLabel()));
+        const int sim = editor_->selectionSimilar();
+        selection_->setText(sim > 0 ? tr("Tanlangan: %1 · sahifada shunga o'xshash yana %2 ta blok bor — faqat shu biri o'zgaradi.")
+                                          .arg(editor_->selectionLabel()).arg(sim)
+                                    : tr("Tanlangan: %1").arg(editor_->selectionLabel()));
     } else {
         selection_->setText(tr("Sahifadagi elementni bosing — u sariq ramka bilan belgilanadi. Havolalar bu rejimda ochilmaydi."));
     }

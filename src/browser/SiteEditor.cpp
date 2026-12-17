@@ -105,6 +105,7 @@ void SiteEditor::poll()
                         self->selPath_.clear();
                         self->selLabel_.clear();
                         self->selReason_.clear();
+                        self->selSimilar_ = 0;
                         emit self->selectionChanged();
                     }
                 }
@@ -114,6 +115,19 @@ void SiteEditor::poll()
                 emit self->closeRequested();
                 return;
             }
+            if (o.value(QStringLiteral("lost")).toBool()) {
+                // G05: sayt tanlangan blokni qayta chizdi yoki olib tashladi — eski tanlov endi hech narsani ko'rsatmaydi.
+                if (!self->selPath_.isEmpty() || !self->selReason_.isEmpty()) {
+                    self->selPath_.clear();
+                    self->selLabel_.clear();
+                    self->selReason_.clear();
+                    self->selSimilar_ = 0;
+                    emit self->selectionChanged();
+                    emit self->message(tr("Tanlangan blok sahifadan yo'qoldi (sayt uni yangiladi) — uni qaytadan bosib tanlang."),
+                                       true);
+                }
+                continue;
+            }
             QString path = o.value(QStringLiteral("path")).toString();
             QString reason = o.value(QStringLiteral("reason")).toString();
             if (reason.isEmpty() && !site::validSelector(path.toStdString())) {
@@ -122,6 +136,7 @@ void SiteEditor::poll()
             self->selPath_ = path;
             self->selLabel_ = o.value(QStringLiteral("label")).toString().simplified().left(80);
             self->selReason_ = reason;
+            self->selSimilar_ = o.value(QStringLiteral("similar")).toInt();
             emit self->selectionChanged();
             if (!reason.isEmpty()) {
                 emit self->message(reason, true);
