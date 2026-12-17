@@ -6,6 +6,7 @@
 #include "FocusController.h"
 #include "Graphics.h"
 #include "NewTabPage.h"
+#include "ProcessStats.h"
 #include "ProfileManager.h"
 #include "Settings.h"
 #include "Storage.h"
@@ -228,6 +229,7 @@ void BrowserTab::setupPage(WebPage* p)
     connect(p, &QWebEnginePage::loadFinished, this, [](bool ok) {
         if (ok) {
             graphics::noteWebPageShown();   // video karta yo'li ishlayotganini belgilash uchun
+            ProcessStats::markFirstPageReady();   // D06: «birinchi sahifa tayyor» o'lchovi
         }
     });
     connect(p, &QWebEnginePage::loadProgress, this, [this](int v) {

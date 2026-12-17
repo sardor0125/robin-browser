@@ -2,6 +2,7 @@
 // interfeys oqimining qotishi. Natija JSON. Faqat sinov uchun (paketga kirmaydi).
 //
 //   robin_perf --out natija.json https://example.com https://en.wikipedia.org/wiki/Tashkent
+//   robin_perf --tabs 10 --out natija.json file:///.../sahifa.html   (D06: N varaq birga ochiladi)
 //
 // Vaqtinchalik profil: ROBIN_PROFILE_DIR muhit o'zgaruvchisi bilan beriladi.
 
@@ -10,6 +11,7 @@
 #include "AppInit.h"
 #include "BrowserTab.h"
 #include "BrowserWindow.h"
+#include "ProcessStats.h"
 
 #include <QApplication>
 #include "WebPage.h"
@@ -47,6 +49,64 @@ int main(int argc, char* argv[])
         // Faqat video karta holatini yozib chiqish rejimi.
         perf::dumpGpu(gpu, [&app] { app.quit(); });
         return app.exec();
+    }
+
+    if (const int nTabs = perf::tabsCount(args); nTabs > 0 && !urls.isEmpty()) {
+        // D06: bir xil sahifa N ta varaqda birga ochiladi; hammasi yuklanguncha vaqt va keyingi xotira.
+        QTimer::singleShot(0, &app, [&, w, nTabs, tMain] {
+            const double firstFrame = perf::nowMs() - tMain;
+            const double t0 = perf::nowMs();
+            auto left = std::make_shared<int>(nTabs);
+            auto okCount = std::make_shared<int>(0);
+            auto finished = std::make_shared<bool>(false);
+            auto report = [&, w, nTabs, t0, firstFrame, okCount, finished] {
+                if (*finished) {
+                    return;
+                }
+                *finished = true;
+                const double all = perf::nowMs() - t0;
+                QTimer::singleShot(2000, w, [&, nTabs, all, firstFrame, okCount] {
+                    const MemoryUsage mu = ProcessStats::memory();
+                    QJsonObject o;
+                    o.insert(QStringLiteral("dastur"), QStringLiteral("robin"));
+                    o.insert(QStringLiteral("varaqlar"), nTabs);
+                    o.insert(QStringLiteral("yuklangan"), *okCount);
+                    o.insert(QStringLiteral("birinchi_kadr_ms"), firstFrame);
+                    o.insert(QStringLiteral("hammasi_yuklandi_ms"), all);
+                    o.insert(QStringLiteral("xotira_mb"), mu.ok ? double(mu.bytes) / (1024.0 * 1024.0) : -1.0);
+                    o.insert(QStringLiteral("xotira_turi"), ProcessStats::memoryKind());
+                    o.insert(QStringLiteral("jarayonlar"), mu.processes);
+                    perf::write(outFile, o);
+                    QApplication::quit();
+                });
+            };
+            const QUrl u = QUrl::fromUserInput(urls.first());
+            for (int i = 0; i < nTabs; ++i) {
+                BrowserTab* tab = w->addTab(u, i == 0, false);
+                auto once = std::make_shared<bool>(false);
+                if (QWebEnginePage* p = tab ? tab->page() : nullptr) {
+                    QObject::connect(p, &QWebEnginePage::loadFinished, w, [left, okCount, once, report](bool ok) {
+                        if (*once) {
+                            return;
+                        }
+                        *once = true;
+                        *okCount += ok ? 1 : 0;
+                        if (--*left == 0) {
+                            report();
+                        }
+                    });
+                } else {
+                    --*left;
+                }
+            }
+            if (*left == 0) {
+                report();
+            }
+            QTimer::singleShot(120000, w, report);
+        });
+        const int rc = app.exec();
+        shutdownApplication();
+        return rc;
     }
 
     QJsonObject start;

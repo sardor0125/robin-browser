@@ -24,6 +24,7 @@ QElapsedTimer& startTimer()
     return t;
 }
 qint64 g_startupMs = -1;
+qint64 g_firstPageMs = -1;
 } // namespace
 
 void ProcessStats::markStart()
@@ -41,6 +42,27 @@ void ProcessStats::markFirstWindowShown()
 qint64 ProcessStats::startupMs()
 {
     return g_startupMs;
+}
+
+void ProcessStats::markFirstPageReady()
+{
+    if (g_firstPageMs < 0 && startTimer().isValid()) {
+        g_firstPageMs = startTimer().elapsed();
+    }
+}
+
+qint64 ProcessStats::firstPageMs()
+{
+    return g_firstPageMs;
+}
+
+QString ProcessStats::memoryKind()
+{
+#ifdef Q_OS_WIN
+    return QStringLiteral("Windows shaxsiy xotirasi (Private Bytes)");
+#else
+    return QStringLiteral("rezident xotira (RSS)");
+#endif
 }
 
 #ifdef Q_OS_WIN

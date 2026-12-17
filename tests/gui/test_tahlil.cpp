@@ -33,6 +33,7 @@
 #include "NewTabPage.h"
 #include "Overlays.h"
 #include "Panels.h"
+#include "ProcessStats.h"
 #include "ProfileManager.h"
 #include "SessionKeeper.h"
 #include "SessionStore.h"
@@ -762,6 +763,31 @@ private slots:
         QVERIFY(test::waitFor([&] { return w.currentTab() == a; }));
         QCOMPARE(w.tabCount(), oldin);
         g_server->removeFile(QStringLiteral("/b07.html"));
+    }
+
+    // D06: tezlik raqamlari nimani o'lchashini aniq aytadi; birinchi sahifa tayyorligi alohida.
+    void d06_olchovNomlari()
+    {
+        QVERIFY(!ProcessStats::memoryKind().isEmpty());
+        if (ProcessStats::startupMs() < 0) {
+            ProcessStats::markStart();
+        }
+        SettingsPage sp(false);
+        sp.resize(900, 700);
+        sp.show();
+        QApplication::processEvents();
+        QStringList captions;
+        for (QLabel* l : sp.findChildren<QLabel*>(QStringLiteral("StatCaption"))) {
+            captions << l->text();
+        }
+        const QString all = captions.join(QLatin1Char('|'));
+        QVERIFY2(all.contains(ProcessStats::memoryKind()), qPrintable(all));
+        QVERIFY2(all.contains(QStringLiteral("birinchi sahifa")), qPrintable(all));
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("nav_a.html")));
+        QVERIFY(test::waitFor([&] { return !t->isLoading() && ProcessStats::firstPageMs() >= 0; }));
+        QVERIFY(ProcessStats::firstPageMs() >= ProcessStats::startupMs());
     }
 
     // C16: tor panelda uzun so'z va katta shrift — tugma qator chegarasidan chiqmaydi,

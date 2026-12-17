@@ -228,6 +228,36 @@ jobs:
             Start-Sleep -Seconds 2
           }
 
+      - name: Varaqlar soni bo'yicha o'lchov (1, 10, 30 varaq; har biri 5 marta)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          # D06: bir xil kompyuter va bir xil lokal sahifa bilan; o'rtadagi natija va eng sekini yoziladi.
+          $heavy = "file:///" + ((Join-Path (Join-Path $env:RUNNER_TEMP "perfpages") "heavy.html") -replace '\\','/')
+          New-Item -ItemType Directory -Force perf | Out-Null
+          foreach ($n in @(1, 10, 30)) {
+            $times = @(); $mems = @(); $frames = @()
+            foreach ($round in 1..5) {
+              $prof = Join-Path $env:RUNNER_TEMP "perftabs-$n-$round"
+              Remove-Item -Recurse -Force $prof -ErrorAction SilentlyContinue
+              $env:ROBIN_PROFILE_DIR = $prof
+              $out = Join-Path (Resolve-Path perf) "tabs-$n-$round.json"
+              $p = Start-Process -FilePath "build\tests\perf\robin_perf.exe" -ArgumentList @("--tabs", "$n", "--out", $out, $heavy) -PassThru
+              if (-not $p.WaitForExit(180000)) { Stop-Process -Id $p.Id -Force; Write-Host "$n varaq, $round-urinish: vaqt tugadi" }
+              Get-Process QtWebEngineProcess -ErrorAction SilentlyContinue | Stop-Process -Force
+              if (Test-Path $out) {
+                $j = Get-Content $out | ConvertFrom-Json
+                $times += [double]$j.hammasi_yuklandi_ms; $mems += [double]$j.xotira_mb; $frames += [double]$j.birinchi_kadr_ms
+              }
+            }
+            if ($times.Count -gt 0) {
+              $mid = { param($a) $s = $a | Sort-Object; $s[[int][math]::Floor(($s.Count - 1) / 2)] }
+              Write-Host ("===== {0} varaq ({1} urinish): birinchi kadr o'rtacha {2:N0} ms; hammasi yuklandi o'rtacha {3:N0} ms, eng sekini {4:N0} ms; xotira (Windows shaxsiy xotirasi) o'rtacha {5:N0} MB, eng ko'pi {6:N0} MB =====" -f $n, $times.Count, (& $mid $frames), (& $mid $times), ($times | Measure-Object -Maximum).Maximum, (& $mid $mems), ($mems | Measure-Object -Maximum).Maximum)
+            } else {
+              Write-Host "===== $n varaq: natija yo'q ====="
+            }
+          }
+
       - name: Paketni yuklash
         uses: actions/upload-artifact@v4
         with:

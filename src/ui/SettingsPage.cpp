@@ -554,15 +554,22 @@ void SettingsPage::buildSpeed()
     SettingsCard* card = addCard(QStringLiteral("tezlik"), Ic::Gauge, tr("Tezlik va xotira"),
                                  tr("Video karta va uxlayotgan varaqlar"), QStringLiteral("green"));
 
-    auto memTile = makeStat(card, tr("Robin ishlatayotgan xotira"), QStringLiteral("green"));
+    // D06: har bir raqam nimani o'lchashi aniq yoziladi — Windows va Linux xotira hisobi bir xil emas,
+    // birinchi oyna esa sahifa tayyorligini bildirmaydi.
+    auto memTile = makeStat(card, tr("xotira: %1").arg(ProcessStats::memoryKind()), QStringLiteral("green"));
     auto tabTile = makeStat(card, tr("varaq ochiq, shundan uxlayotgani"), QStringLiteral("green"));
-    auto startTile = makeStat(card, tr("oxirgi ishga tushish"), QStringLiteral("green"));
+    auto startTile = makeStat(card, tr("ishga tushish, soniya: oyna / birinchi sahifa"), QStringLiteral("green"));
     card->addWidget(statRow(card, {memTile.frame, tabTile.frame, startTile.frame}));
     auto fill = [memTile, tabTile, startTile] {
         const MemoryUsage mu = ProcessStats::memory();
         memTile.value->setText(mu.ok ? QObject::tr("%1 MB").arg(QString::number(double(mu.bytes) / (1024.0 * 1024.0), 'f', 0))
                                      : QStringLiteral("—"));
-        memTile.frame->setToolTip(mu.ok ? QObject::tr("%1 ta jarayon").arg(mu.processes) : QString());
+        memTile.frame->setToolTip(
+            mu.ok ? QObject::tr("%1 — Robin va uning %2 ta jarayoni birga. Boshqa dastur yoki tizim o'lchovi bilan "
+                                "taqqoslab bo'lmaydi: hisoblash usuli boshqa.")
+                        .arg(ProcessStats::memoryKind())
+                        .arg(mu.processes)
+                  : QString());
         int dormant = 0;
         int total = 0;
         for (BrowserWindow* w : BrowserWindow::windows()) {
@@ -571,7 +578,12 @@ void SettingsPage::buildSpeed()
         }
         tabTile.value->setText(QStringLiteral("%1 / %2").arg(total).arg(dormant));
         const qint64 st = ProcessStats::startupMs();
-        startTile.value->setText(st >= 0 ? QObject::tr("%1 ms").arg(st) : QStringLiteral("—"));
+        const qint64 pg = ProcessStats::firstPageMs();
+        auto sec = [](qint64 ms) { return ms >= 0 ? QString::number(double(ms) / 1000.0, 'f', 1) : QStringLiteral("—"); };
+        startTile.value->setText(QObject::tr("%1 / %2 s").arg(sec(st), sec(pg)));
+        startTile.frame->setToolTip(QObject::tr("Dastur ishga tushganidan: birinchi oyna ekranga chiqquncha / "
+                                                "birinchi veb-sahifa to'liq yuklanguncha. Sahifa vaqti tarmoq va "
+                                                "saytga bog'liq; bosh sahifa bilan ochilsa — sayt ochilgandagi vaqt."));
     };
     auto* refresh = makeButton(tr("Yangilash"), card, "StatsRefresh");
     connect(refresh, &QPushButton::clicked, this, fill);

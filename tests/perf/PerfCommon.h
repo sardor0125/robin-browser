@@ -75,7 +75,7 @@ inline QStringList urlsFromArgs(const QStringList& args)
 {
     QStringList out;
     for (int i = 1; i < args.size(); ++i) {
-        if (args[i] == QLatin1String("--out") || args[i] == QLatin1String("--gpu")) {
+        if (args[i] == QLatin1String("--out") || args[i] == QLatin1String("--gpu") || args[i] == QLatin1String("--tabs")) {
             ++i;   // keyingi so'z — natija fayli
             continue;
         }
@@ -90,6 +90,13 @@ inline QString outPath(const QStringList& args)
 {
     const int i = args.indexOf(QStringLiteral("--out"));
     return (i >= 0 && i + 1 < args.size()) ? args[i + 1] : QString();
+}
+
+// D06: --tabs N — N ta varaqni bir vaqtda ochish o'lchovi (0 — bu rejim yo'q).
+inline int tabsCount(const QStringList& args)
+{
+    const int i = args.indexOf(QStringLiteral("--tabs"));
+    return (i >= 0 && i + 1 < args.size()) ? args[i + 1].toInt() : 0;
 }
 
 inline QString gpuPath(const QStringList& args)
