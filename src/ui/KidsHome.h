@@ -8,6 +8,7 @@
 #include <QUrl>
 #include <QWidget>
 
+class QBoxLayout;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -25,12 +26,20 @@ public:
              const QUrl& url, QWidget* parent = nullptr);
     QUrl url() const { return url_; }
     QString domain() const { return domain_; }
-    QSize sizeHint() const override { return {210, 176}; }
+    QString about() const { return about_; }
+    // Plitkada ko'rinadigan izoh (ko'pi bilan 2 qator, sig'masa «…» bilan).
+    QString shownAbout() const;
+    // Asosiy o'lcham 210×176; katta shriftda (kidstheme::textScale) shu nisbatda o'sadi.
+    QSize sizeHint() const override;
 
 protected:
     void paintEvent(QPaintEvent*) override;
     void enterEvent(QEnterEvent*) override;
     void leaveEvent(QEvent*) override;
+    // Enter/Space — ochadi; strelkalar — qo'shni plitkaga o'tadi.
+    void keyPressEvent(QKeyEvent* e) override;
+    // Fokus olgan plitka aylantiriladigan joyda ko'rinadigan qilinadi.
+    void focusInEvent(QFocusEvent* e) override;
 
 private:
     QString about_;
@@ -61,6 +70,7 @@ private:
     void rebuild();
     void fitGrid();
 
+    QVBoxLayout* content_ = nullptr;
     QLineEdit* search_ = nullptr;
     QWidget* grid_ = nullptr;
     FlowLayout* flow_ = nullptr;
@@ -83,9 +93,14 @@ signals:
 
 protected:
     void paintEvent(QPaintEvent*) override;
+    void resizeEvent(QResizeEvent* e) override;
 
 private:
+    void fitLayout();
+
     Kind kind_ = Kind::Blocked;
+    QBoxLayout* buttons_ = nullptr;
+    QVBoxLayout* body_ = nullptr;
     QLabel* logo_ = nullptr;
     QLabel* title_ = nullptr;
     QLabel* text_ = nullptr;

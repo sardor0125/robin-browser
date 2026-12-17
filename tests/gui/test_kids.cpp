@@ -8,6 +8,7 @@
 #include "KidsHome.h"
 #include "KidsMode.h"
 #include "KidsSettings.h"
+#include "KidsTheme.h"
 #include "KidsWindow.h"
 #include "Settings.h"
 #include "TestSupport.h"
@@ -438,6 +439,109 @@ private slots:
     }
 
     // X bilan yopilsa butun dastur yopiladi; keyingi ochilishda yana bolalar bo'limi.
+    // I03: katta shrift (150%), tor/past oyna, uzun nomlar va klaviatura bilan boshqarish.
+    void kichikOynaVaKattaShrift()
+    {
+        KidsMode& km = KidsMode::instance();
+        const QString uzun = QStringLiteral("juda-uzun-nomli-bolalar-sayti-misol-uchun.test");
+        QVERIFY(!km.addSite(uzun).isEmpty());
+        kidstheme::setTextScaleOverride(1.5);
+
+        KidsWindow* k = KidsWindow::enter();
+        QVERIFY(k);
+        QVERIFY(QTest::qWaitForWindowExposed(k));
+        // Eng kichik o'lcham 1366×768 ekranga 150% masshtabda ham sig'adi.
+        QVERIFY(k->minimumWidth() <= 720 && k->minimumHeight() <= 440);
+        k->resize(720, 440);
+        QTest::qWait(150);
+
+        // Yuqori panel: chiqish tugmasi to'liq ko'rinadi.
+        auto* exit = k->findChild<QPushButton*>(QStringLiteral("KidsExit"));
+        QVERIFY(exit && exit->isVisible());
+        const QRect exitR(exit->mapTo(k, QPoint(0, 0)), exit->size());
+        QVERIFY2(exitR.right() <= k->width(), qPrintable(QStringLiteral("chiqish: %1").arg(exitR.right())));
+        // Tugma matni qirqilmaydi: kerak bo'lsa qisqa «Chiqish», to'liq nomi ekran o'quvchida.
+        QVERIFY2(exit->width() >= exit->sizeHint().width(), qPrintable(exit->text()));
+        QCOMPARE(exit->accessibleName(), QStringLiteral("Robin Kids'dan chiqish"));
+        auto* name = k->findChild<QLabel*>(QStringLiteral("KidsName"));
+        QVERIFY(name);
+        QVERIFY(!name->isVisible() || name->width() >= name->sizeHint().width());
+
+        KidsHome* home = k->home();
+        const QList<KidsTile*> tiles = home->tiles();
+        QVERIFY(tiles.size() >= 2);
+        // Plitkalar shrift bilan birga kattalashdi va oynadan chiqmaydi.
+        QCOMPARE(tiles.first()->height(), qRound(176 * 1.5));
+        for (KidsTile* t : tiles) {
+            const QPoint tl = t->mapTo(home, QPoint(0, 0));
+            QVERIFY2(tl.x() >= 0 && tl.x() + t->width() <= home->width(),
+                     qPrintable(t->text() + QStringLiteral(" x=%1").arg(tl.x())));
+            // Izoh ko'pi bilan ikki qator; to'liq ma'no maslahat va ekran o'quvchida bor.
+            QVERIFY(!t->shownAbout().isEmpty());
+            QVERIFY(t->shownAbout().count(QLatin1Char('\n')) <= 1);
+            QCOMPARE(t->accessibleName(), t->text());
+            QVERIFY(t->toolTip().contains(t->about()) && t->toolTip().contains(t->domain()));
+            QVERIFY(t->accessibleDescription().contains(t->domain()));
+        }
+        // Qidiruv va salomlashish qatordan chiqmaydi.
+        QLineEdit* search = home->searchBox();
+        if (search->isVisible()) {
+            const QPoint sp = search->mapTo(home, QPoint(0, 0));
+            QVERIFY(sp.x() >= 0 && sp.x() + search->width() <= home->width());
+        }
+        auto* hello = home->findChild<QLabel*>(QStringLiteral("KidsHello"));
+        QVERIFY(hello && hello->wordWrap());
+        QVERIFY(hello->mapTo(home, QPoint(0, 0)).x() + hello->width() <= home->width());
+
+        // Klaviatura: strelka keyingi plitkaga o'tadi, Enter saytni ochadi.
+        k->activateWindow();
+        tiles.first()->setFocus(Qt::TabFocusReason);
+        QVERIFY(test::waitFor([&] { return tiles.first()->hasFocus(); }, 3000));
+        QTest::keyClick(tiles.first(), Qt::Key_Down);
+        KidsTile* second = qobject_cast<KidsTile*>(QApplication::focusWidget());
+        QVERIFY2(second && second != tiles.first(), "strelka bilan o'tilmadi");
+        QTest::keyClick(second, Qt::Key_Up);
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(tiles.first()));
+        QSignalSpy opened(home, &KidsHome::openUrl);
+        QTest::keyClick(tiles.first(), Qt::Key_Return);
+        QVERIFY(test::waitFor([&] { return opened.count() == 1; }, 3000));
+        QCOMPARE(opened.first().first().toUrl(), tiles.first()->url());
+        k->goHome();
+
+        KidsWindow::leave();
+        QVERIFY(test::waitFor([] { return KidsWindow::current() == nullptr; }));
+        km.removeSite(uzun);
+
+        // Xabar sahifasi tor va past oynada: tugmalar ustma-ust, hammasi sig'adi.
+        KidsNotice n;
+        n.setStyleSheet(kidstheme::styleSheet());
+        n.resize(460, 420);
+        n.showBlocked(QUrl(QStringLiteral("http://begona.test/")));
+        n.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&n));
+        QVERIFY(n.accessibleDescription().contains(n.titleText()));
+        const auto buttons = n.findChildren<QPushButton*>();
+        QCOMPARE(buttons.size(), 2);
+        for (QPushButton* b : buttons) {
+            QVERIFY(b->isVisible());
+            QVERIFY(!b->accessibleName().isEmpty());
+            const QPoint bp = b->mapTo(&n, QPoint(0, 0));
+            QVERIFY2(bp.x() >= 0 && bp.x() + b->width() <= n.width(), qPrintable(b->text()));
+            QVERIFY(b->height() >= b->sizeHint().height()); // siqilmagan (kerak bo'lsa aylantiriladi)
+        }
+        QVERIFY(buttons[0]->y() != buttons[1]->y()); // ustma-ust
+        for (QLabel* lbl : n.findChildren<QLabel*>()) {
+            if (lbl->isVisible() && lbl->wordWrap()) {
+                QVERIFY2(lbl->height() >= lbl->heightForWidth(lbl->width()), qPrintable(lbl->text()));
+            }
+        }
+        n.showTimeUp();
+        for (QPushButton* b : buttons) {
+            QVERIFY(!b->isVisible());
+        }
+        kidstheme::setTextScaleOverride(0);
+    }
+
     void xBilanYopish()
     {
         auto* w = new BrowserWindow(false);

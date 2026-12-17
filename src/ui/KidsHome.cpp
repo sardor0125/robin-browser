@@ -3,12 +3,14 @@
 #include "FlowLayout.h"
 
 #include <algorithm>
+#include <cmath>
 #include "Icons.h"
 #include "KidsMode.h"
 #include "KidsRules.h"
 #include "KidsTheme.h"
 
 #include <QEnterEvent>
+#include <QKeyEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -59,10 +61,52 @@ KidsTile::KidsTile(const QString& name, const QString& about, const QString& gly
     setText(name);
     setCursor(Qt::PointingHandCursor);
     setFocusPolicy(Qt::StrongFocus);
+    // Ekran o'quvchi va maslahat uchun to'liq ma'no matnda: nom, izoh va sayt.
     setAccessibleName(name);
-    setAccessibleDescription(about);
-    setToolTip(domain);
+    setAccessibleDescription(about.isEmpty() ? domain : about + QStringLiteral(". ") + domain);
+    setToolTip(about.isEmpty() ? name + QLatin1Char('\n') + domain
+                               : name + QLatin1Char('\n') + about + QLatin1Char('\n') + domain);
     setFixedSize(sizeHint());
+}
+
+QSize KidsTile::sizeHint() const
+{
+    return {kt::scaled(210), kt::scaled(176)};
+}
+
+QString KidsTile::shownAbout() const
+{
+    // Ikki qatorga sig'adigan qism; sig'masa oxiri «…».
+    const QFont f = kt::font(13);
+    const QFontMetrics fm(f);
+    const double s = height() / 176.0;
+    const int w = int(width() - 8 - 24 * s);
+    QStringList lines;
+    QString rest = about_.simplified();
+    for (int line = 0; line < 2 && !rest.isEmpty(); ++line) {
+        if (line == 1) {
+            lines << fm.elidedText(rest, Qt::ElideRight, w);
+            rest.clear();
+            break;
+        }
+        if (fm.horizontalAdvance(rest) <= w) {
+            lines << rest;
+            rest.clear();
+            break;
+        }
+        // So'z chegarasida bo'lamiz
+        int cut = rest.size();
+        while (cut > 0 && fm.horizontalAdvance(rest.left(cut)) > w) {
+            const int sp = rest.lastIndexOf(QLatin1Char(' '), cut - 1);
+            cut = sp > 0 ? sp : cut - 1;
+        }
+        if (cut <= 0) {
+            cut = 1;
+        }
+        lines << rest.left(cut).trimmed();
+        rest = rest.mid(cut).trimmed();
+    }
+    return lines.join(QLatin1Char('\n'));
 }
 
 void KidsTile::enterEvent(QEnterEvent* e)
@@ -79,10 +123,71 @@ void KidsTile::leaveEvent(QEvent* e)
     QAbstractButton::leaveEvent(e);
 }
 
+void KidsTile::keyPressEvent(QKeyEvent* e)
+{
+    const int k = e->key();
+    if (k == Qt::Key_Return || k == Qt::Key_Enter) {
+        animateClick();
+        return;
+    }
+    if (k != Qt::Key_Left && k != Qt::Key_Right && k != Qt::Key_Up && k != Qt::Key_Down) {
+        QAbstractButton::keyPressEvent(e);
+        return;
+    }
+    // Qo'shni plitkani joylashuv bo'yicha topamiz.
+    const QPoint me = geometry().center();
+    KidsTile* best = nullptr;
+    long bestScore = 0;
+    const auto siblings = parentWidget() ? parentWidget()->findChildren<KidsTile*>(QString(), Qt::FindDirectChildrenOnly)
+                                         : QList<KidsTile*>();
+    for (KidsTile* t : siblings) {
+        if (t == this || !t->isVisible()) {
+            continue;
+        }
+        const QPoint c = t->geometry().center();
+        const int dx = c.x() - me.x();
+        const int dy = c.y() - me.y();
+        bool ok = false;
+        long score = 0;
+        if (k == Qt::Key_Right || k == Qt::Key_Left) {
+            // Avval shu qatordan, so'ng keyingi/oldingi qatordan (o'qish tartibida).
+            const bool forward = (k == Qt::Key_Right);
+            const long order = (long(dy) * 100000 + dx) * (forward ? 1 : -1);
+            ok = order > 0;
+            score = order;
+        } else {
+            const bool down = (k == Qt::Key_Down);
+            ok = down ? dy > height() / 2 : dy < -height() / 2;
+            score = long(std::abs(dy)) * 100000 + std::abs(dx);
+        }
+        if (ok && (!best || score < bestScore)) {
+            best = t;
+            bestScore = score;
+        }
+    }
+    if (best) {
+        best->setFocus(Qt::TabFocusReason);
+    }
+    e->accept();
+}
+
+void KidsTile::focusInEvent(QFocusEvent* e)
+{
+    QAbstractButton::focusInEvent(e);
+    for (QWidget* w = parentWidget(); w; w = w->parentWidget()) {
+        if (auto* sa = qobject_cast<QScrollArea*>(w)) {
+            sa->ensureWidgetVisible(this, 8, 8);
+            break;
+        }
+    }
+    update();
+}
+
 void KidsTile::paintEvent(QPaintEvent*)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
+    const double s = height() / 176.0; // katta shriftda hamma o'lchov shu nisbatda
     const QColor base = kt::tileColor(glyph_, domain_);
     QRectF r = QRectF(rect()).adjusted(4, 4, -4, -8);
     if (hover_ || isDown()) {
@@ -96,25 +201,28 @@ void KidsTile::paintEvent(QPaintEvent*)
     p.setBrush(hover_ ? base.lighter(112) : base);
     p.drawRoundedRect(r, 26, 26);
     if (hasFocus()) {
-        p.setPen(QPen(kt::colors().matn, 3));
+        // Fokus faqat rang bilan emas: qalin to'q chiziq va ichida oq chiziq.
         p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(r.adjusted(-2, -2, 2, 2), 28, 28);
+        p.setPen(QPen(kt::colors().matn, 4));
+        p.drawRoundedRect(r.adjusted(-1, -1, 1, 1), 27, 27);
+        p.setPen(QPen(Qt::white, 2));
+        p.drawRoundedRect(r.adjusted(4, 4, -4, -4), 22, 22);
     }
     // Belgi: oq doira ichida rangli
-    const QPointF c(r.center().x(), r.top() + 52);
+    const QPointF c(r.center().x(), r.top() + 52 * s);
     p.setPen(Qt::NoPen);
     p.setBrush(Qt::white);
-    p.drawEllipse(c, 36, 36);
+    p.drawEllipse(c, 36 * s, 36 * s);
     const QString letter = domain_.isEmpty() ? QString() : domain_.left(1).toUpper();
-    kt::paintGlyph(p, QRectF(c.x() - 25, c.y() - 25, 50, 50), glyph_, base, letter);
+    kt::paintGlyph(p, QRectF(c.x() - 25 * s, c.y() - 25 * s, 50 * s, 50 * s), glyph_, base, letter);
     // Nom va izoh (oq matn)
     p.setPen(Qt::white);
     p.setFont(kt::font(19, QFont::Bold));
-    const QRectF nameR(r.left() + 10, r.top() + 96, r.width() - 20, 28);
+    const QRectF nameR(r.left() + 10, r.top() + 96 * s, r.width() - 20, 28 * s);
     p.drawText(nameR, Qt::AlignCenter, p.fontMetrics().elidedText(text(), Qt::ElideRight, int(nameR.width())));
     p.setFont(kt::font(13));
-    const QRectF aboutR(r.left() + 12, r.top() + 124, r.width() - 24, 36);
-    p.drawText(aboutR, Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, about_);
+    const QRectF aboutR(r.left() + 12 * s, r.top() + 124 * s, r.width() - 24 * s, r.bottom() - (r.top() + 124 * s));
+    p.drawText(aboutR, Qt::AlignHCenter | Qt::AlignTop, shownAbout());
 }
 
 // ---------------------------------------------------------------- KidsHome
@@ -135,6 +243,7 @@ KidsHome::KidsHome(QWidget* parent)
     auto* content = new QWidget(scroll);
     content->setAttribute(Qt::WA_TranslucentBackground);
     auto* l = new QVBoxLayout(content);
+    content_ = l;
     l->setContentsMargins(40, 44, 40, 40);
     l->setSpacing(14);
     scroll->setWidget(content);
@@ -143,6 +252,7 @@ KidsHome::KidsHome(QWidget* parent)
     hello->setObjectName(QStringLiteral("KidsHello"));
     hello->setFont(kt::font(34, QFont::Bold));
     hello->setAlignment(Qt::AlignHCenter);
+    hello->setWordWrap(true); // tor oynada yoki katta shriftda ikki qatorga o'tadi
     l->addWidget(hello);
 
     auto* sub = new QLabel(tr("O'yna, o'rgan va yangi narsalarni kashf qil. Bu yerda faqat kattalar tanlagan saytlar ochiladi."),
@@ -159,8 +269,8 @@ KidsHome::KidsHome(QWidget* parent)
     search_->setPlaceholderText(tr("Nima haqida bilmoqchisan? Yoz va Enter bos"));
     search_->setAccessibleName(tr("Robin Kids: xavfsiz qidiruv"));
     search_->setFont(kt::font(17));
-    search_->setMaximumWidth(620);
-    search_->setMinimumWidth(320);
+    search_->setMaximumWidth(kt::scaled(620));
+    search_->setMinimumWidth(200); // tor oynada ham qatordan chiqmaydi
     searchRow->addStretch();
     searchRow->addWidget(search_, 1);
     searchRow->addStretch();
@@ -193,6 +303,10 @@ KidsHome::KidsHome(QWidget* parent)
 void KidsHome::resizeEvent(QResizeEvent* e)
 {
     QWidget::resizeEvent(e);
+    // Tor oynada chetlar kichrayadi, shunda plitkalar va qidiruv sig'adi.
+    const int side = width() < 640 ? 16 : 40;
+    const int top = height() < 520 ? 20 : 44;
+    content_->setContentsMargins(side, top, side, side);
     fitGrid();
 }
 
@@ -205,7 +319,8 @@ void KidsHome::fitGrid()
     }
     const int sp = flow_->spacing();
     const int tw = all.first()->width();
-    const int avail = width() - 2 * 40 - 24;
+    const QMargins m = content_->contentsMargins();
+    const int avail = width() - m.left() - m.right() - 24;
     int cols = std::max(1, (avail + sp) / (tw + sp));
     cols = std::min<int>(cols, all.size());
     grid_->setFixedWidth(cols * (tw + sp) - sp);
@@ -272,7 +387,20 @@ KidsNotice::KidsNotice(QWidget* parent)
     : QWidget(parent)
 {
     setObjectName(QStringLiteral("KidsNotice"));
-    auto* l = new QVBoxLayout(this);
+    // Past oynada yoki katta shriftda matn siqilmasin: hammasi aylantiriladigan joyda.
+    auto* outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    auto* scroll = new QScrollArea(this);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setStyleSheet(QStringLiteral("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }"));
+    outer->addWidget(scroll);
+    auto* content = new QWidget(scroll);
+    content->setAttribute(Qt::WA_TranslucentBackground);
+    scroll->setWidget(content);
+    auto* l = new QVBoxLayout(content);
+    body_ = l;
     l->setContentsMargins(40, 40, 40, 40);
     l->setSpacing(14);
     l->addStretch(1);
@@ -301,16 +429,19 @@ KidsNotice::KidsNotice(QWidget* parent)
     site_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     l->addWidget(site_);
 
-    auto* row = new QHBoxLayout();
+    auto* row = new QBoxLayout(QBoxLayout::LeftToRight);
+    buttons_ = row;
     row->addStretch();
     back_ = new QPushButton(tr("Orqaga qaytish"), this);
     back_->setObjectName(QStringLiteral("KidsSecondary"));
     back_->setFont(kt::font(16, QFont::DemiBold));
     back_->setCursor(Qt::PointingHandCursor);
+    back_->setAccessibleName(tr("Orqaga qaytish"));
     home_ = new QPushButton(tr("Bosh sahifa"), this);
     home_->setObjectName(QStringLiteral("KidsPrimary"));
     home_->setFont(kt::font(16, QFont::DemiBold));
     home_->setCursor(Qt::PointingHandCursor);
+    home_->setAccessibleName(tr("Bosh sahifaga qaytish"));
     row->addWidget(back_);
     row->addSpacing(12);
     row->addWidget(home_);
@@ -333,6 +464,8 @@ void KidsNotice::showBlocked(const QUrl& url)
     site_->setVisible(!url.host().isEmpty());
     back_->setVisible(true);
     home_->setVisible(true);
+    setAccessibleDescription(title_->text() + QStringLiteral(". ") + text_->text());
+    home_->setFocus(Qt::OtherFocusReason); // klaviatura bilan darrov Enter bosish mumkin
 }
 
 void KidsNotice::showTimeUp()
@@ -345,6 +478,7 @@ void KidsNotice::showTimeUp()
     site_->setVisible(true);
     back_->setVisible(false);
     home_->setVisible(false);
+    setAccessibleDescription(title_->text() + QStringLiteral(". ") + text_->text());
 }
 
 QString KidsNotice::titleText() const
@@ -355,6 +489,25 @@ QString KidsNotice::titleText() const
 void KidsNotice::paintEvent(QPaintEvent*)
 {
     paintSky(this);
+}
+
+void KidsNotice::resizeEvent(QResizeEvent* e)
+{
+    QWidget::resizeEvent(e);
+    fitLayout();
+}
+
+// Tor yoki past oynada: tugmalar ustma-ust, chetlar kichikroq, rasm yashirinadi.
+void KidsNotice::fitLayout()
+{
+    // Ikki tugma yonma-yon sig'masa — ustma-ust.
+    const int row = back_->sizeHint().width() + home_->sizeHint().width() + 12 + 2 * 40;
+    const bool narrow = width() < row;
+    buttons_->setDirection(narrow ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    const bool low = height() < 500;
+    logo_->setVisible(!low);
+    const int side = narrow ? 16 : 40;
+    body_->setContentsMargins(side, low ? 16 : 40, side, low ? 16 : 40);
 }
 
 } // namespace robin

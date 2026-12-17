@@ -38,6 +38,13 @@ const Colors& colors();
 // Plitka rangi: boshlang'ich saytlar belgisi bo'yicha, qolganlari domen bo'yicha (doim bir xil rang).
 QColor tileColor(const QString& glyph, const QString& domain);
 
+// Robin Kids matnlari piksel o'lchamda, lekin Windows'dagi «Matn hajmi» (katta shrift)
+// oshirilgan bo'lsa shu nisbatda kattalashadi (1.0 … 1.75). Plitkalar ham shu nisbatda o'sadi.
+double textScale();
+// Sinovlar uchun: 0 dan katta qiymat o'rnatilsa, textScale() shuni qaytaradi; 0 — odatiy hisob.
+void setTextScaleOverride(double scale);
+// Nisbatga ko'paytirilgan butun o'lcham (piksel).
+int scaled(int px);
 QFont font(int pixelSize, int weight = QFont::Normal);
 
 // Bolalar oynasidagi barcha vidjetlar uchun QSS.

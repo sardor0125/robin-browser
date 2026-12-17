@@ -53,6 +53,8 @@ protected:
 private:
     KidsWindow();
     QWidget* buildBar();
+    // Tor oynada yoki katta shriftda panel sig'sin: avval «Chiqish» qisqa yoziladi, keyin nom yashirinadi.
+    void fitBar();
     void showBlocked(const QUrl& url);
     void showToast(const QString& text);
     void updateBar();

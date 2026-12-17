@@ -2,6 +2,7 @@
 
 #include "Theme.h"
 
+#include <QGuiApplication>
 #include <QPainter>
 #include <QPainterPath>
 #include <QtMath>
@@ -56,9 +57,38 @@ QColor tileColor(const QString& glyph, const QString& domain)
     return extra.at(static_cast<int>(qHash(domain) % static_cast<size_t>(extra.size())));
 }
 
+namespace {
+double g_scaleOverride = 0.0;
+}
+
+void setTextScaleOverride(double scale)
+{
+    g_scaleOverride = scale;
+}
+
+double textScale()
+{
+    if (g_scaleOverride > 0.0) {
+        return qBound(1.0, g_scaleOverride, 1.75);
+    }
+#ifdef Q_OS_WIN
+    // Windows tizim shrifti odatda 9 pt; «Matn hajmi» oshirilsa, Qt shu shriftni kattaroq oladi.
+    const double pt = QGuiApplication::font().pointSizeF();
+    if (pt > 0.0) {
+        return qBound(1.0, pt / 9.0, 1.75);
+    }
+#endif
+    return 1.0;
+}
+
+int scaled(int px)
+{
+    return qRound(px * textScale());
+}
+
 QFont font(int pixelSize, int weight)
 {
-    return Theme::instance().uiFont(pixelSize, weight);
+    return Theme::instance().uiFont(scaled(pixelSize), weight);
 }
 
 QString styleSheet()

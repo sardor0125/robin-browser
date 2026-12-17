@@ -189,7 +189,8 @@ KidsWindow::KidsWindow()
     setObjectName(QStringLiteral("KidsRoot"));
     setWindowTitle(tr("Robin Kids"));
     setWindowIcon(QIcon(QStringLiteral(":/robin/assets/Robin.ico")));
-    setMinimumSize(760, 560);
+    // 150% masshtabdagi 1366×768 ekranga ham sig'sin (mantiqiy ~910×480 joy).
+    setMinimumSize(720, 440);
     setStyleSheet(kt::styleSheet());
     setAutoFillBackground(true);
 
@@ -301,7 +302,7 @@ QWidget* KidsWindow::buildBar()
     auto* bar = new QWidget(this);
     bar->setObjectName(QStringLiteral("KidsBar"));
     bar->setAttribute(Qt::WA_StyledBackground);
-    bar->setFixedHeight(76);
+    bar->setFixedHeight(qMax(76, kt::scaled(56) + 20));
     auto* h = new QHBoxLayout(bar);
     h->setContentsMargins(18, 10, 18, 10);
     h->setSpacing(10);
@@ -311,6 +312,7 @@ QWidget* KidsWindow::buildBar()
     logo->setAccessibleName(tr("Robin"));
     h->addWidget(logo);
     auto* name = new QLabel(tr("Robin Kids"), bar);
+    name->setObjectName(QStringLiteral("KidsName"));
     name->setFont(kt::font(20, QFont::Bold));
     h->addWidget(name);
     h->addSpacing(14);
@@ -350,7 +352,7 @@ QWidget* KidsWindow::buildBar()
     exit_->setFont(kt::font(15, QFont::DemiBold));
     exit_->setCursor(Qt::PointingHandCursor);
     exit_->setAccessibleName(tr("Robin Kids'dan chiqish"));
-    exit_->setToolTip(tr("Oddiy Robin oynasiga qaytish"));
+    exit_->setToolTip(tr("Robin Kids'dan chiqish: oddiy Robin oynasiga qaytish"));
     h->addWidget(exit_);
     connect(exit_, &QPushButton::clicked, this, [] { KidsWindow::leave(); });
     return bar;
@@ -443,9 +445,28 @@ void KidsWindow::showToast(const QString& text)
     toastTimer_->start(4500);
 }
 
+void KidsWindow::fitBar()
+{
+    auto* name = bar_->findChild<QLabel*>(QStringLiteral("KidsName"));
+    const QString full = tr("Robin Kids'dan chiqish");
+    exit_->setText(full);
+    if (name) {
+        name->show();
+    }
+    bar_->layout()->invalidate();
+    if (bar_->layout()->minimumSize().width() > width()) {
+        exit_->setText(tr("Chiqish")); // to'liq nomi maslahat va ekran o'quvchida qoladi
+        bar_->layout()->invalidate();
+    }
+    if (name && bar_->layout()->minimumSize().width() > width()) {
+        name->hide(); // logotip baribir ko'rinadi
+    }
+}
+
 void KidsWindow::resizeEvent(QResizeEvent* e)
 {
     QWidget::resizeEvent(e);
+    fitBar();
     if (toast_->isVisible()) {
         toast_->move((width() - toast_->width()) / 2, height() - toast_->height() - 28);
     }
