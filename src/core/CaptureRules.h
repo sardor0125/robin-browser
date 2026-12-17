@@ -49,6 +49,19 @@ struct Swatch {
 };
 std::vector<Swatch> dominantColors(const std::vector<std::uint32_t>& argb, std::size_t maxColors = 5);
 
+// H08: ekran (mantiqiy) koordinatasidan rasm pikseliga o'tish, kasrli masshtabda ham (125%, 150%).
+// Nuqta — mantiqiy pikselning markazi tushgan rasm pikseli; chegaradan chiqmaydi.
+int pixelAt(int logical, double dpr, int size);
+// To'rtburchak — mantiqiy hududni to'liq qoplaydigan piksellar: chap/yuqori pastga, o'ng/past yuqoriga yaxlitlanadi.
+// Qism piksellar o'lchamini alohida yaxlitlash kabi bir piksel siljish yoki kesilish bo'lmaydi.
+struct PixelRect {
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+};
+PixelRect pixelRect(int x, int y, int w, int h, double dpr, int imageW, int imageH);
+
 // Yordamchilar (sinov uchun ochiq).
 std::uint32_t crc32(const std::string& data);
 std::string xmlEscape(const std::string& utf8);

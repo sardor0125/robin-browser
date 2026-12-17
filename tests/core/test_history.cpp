@@ -903,6 +903,51 @@ void oldinga_redirect()
     TENG(m.oldingilar(1).front().url, std::string("A"));
 }
 
+// H08: kasrli masshtabda mantiqiy nuqta va hudud rasm piksellariga to'g'ri o'tadi.
+void hudud_masshtab()
+{
+    using namespace robin::capture;
+    // 100%: o'zgarishsiz.
+    TENG(pixelAt(0, 1.0, 100), 0);
+    TENG(pixelAt(57, 1.0, 100), 57);
+    // 125%: mantiqiy piksel markazi ((x+0.5)*1.25).
+    TENG(pixelAt(0, 1.25, 200), 0);
+    TENG(pixelAt(1, 1.25, 200), 1);
+    TENG(pixelAt(2, 1.25, 200), 3);
+    TENG(pixelAt(3, 1.25, 200), 4);
+    TENG(pixelAt(4, 1.25, 200), 5);
+    // 150% va 200%.
+    TENG(pixelAt(1, 1.5, 200), 2);
+    TENG(pixelAt(2, 1.5, 200), 3);
+    TENG(pixelAt(3, 2.0, 200), 7);
+    // Chegara: rasmdan tashqariga chiqmaydi.
+    TENG(pixelAt(99, 1.5, 150), 149);
+    TENG(pixelAt(-3, 1.5, 150), 0);
+    TENG(pixelAt(5, 1.5, 0), -1);
+    // Hudud: 125% da x=2..5 (eni 4) → [2.5, 7.5) → 2..7 piksel (6 ta), siljishsiz.
+    PixelRect r = pixelRect(2, 2, 4, 4, 1.25, 100, 100);
+    TENG(r.x, 2);
+    TENG(r.w, 6);
+    // Butun songa tushadigan chegara ortiqcha piksel qo'shmaydi: 4*1.25 = 5, 8*1.25 = 10.
+    r = pixelRect(4, 0, 4, 8, 1.25, 100, 100);
+    TENG(r.x, 5);
+    TENG(r.w, 5);
+    TENG(r.h, 10);
+    // 150%: 10×10 → 15×15; ketma-ket ikki hudud orasida bo'shliq yo'q.
+    r = pixelRect(10, 10, 10, 10, 1.5, 100, 100);
+    TENG(r.x, 15);
+    TENG(r.w, 15);
+    const PixelRect a = pixelRect(0, 0, 3, 1, 1.5, 100, 100);
+    const PixelRect b = pixelRect(3, 0, 3, 1, 1.5, 100, 100);
+    TEKSHIR(a.x + a.w >= b.x);
+    // Rasm chetida kesiladi.
+    r = pixelRect(90, 90, 20, 20, 1.5, 140, 140);
+    TENG(r.x, 135);
+    TENG(r.w, 5);
+    r = pixelRect(200, 0, 5, 5, 1.5, 140, 140);
+    TENG(r.w, 0);
+}
+
 const std::map<std::string, std::function<void()>>& sinovlar()
 {
     static const std::map<std::string, std::function<void()>> s = {
@@ -931,6 +976,7 @@ const std::map<std::string, std::function<void()>>& sinovlar()
         {"sayt_qoidalari", sayt_qoidalari},
         {"lugat_qoidalari", lugat_qoidalari},
         {"hudud_qoidalari", hudud_qoidalari},
+        {"hudud_masshtab", hudud_masshtab},
         {"tarix_tolganda", tarix_tolganda},
         {"oldinga_redirect", oldinga_redirect},
     };

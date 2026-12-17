@@ -1,5 +1,8 @@
 #include "CaptureRules.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include "DictRules.h"
 #include "SiteRules.h"
 
@@ -443,6 +446,31 @@ std::vector<Swatch> dominantColors(const std::vector<std::uint32_t>& argb, std::
         res.push_back(o);
     }
     return res;
+}
+
+int pixelAt(int logical, double dpr, int size)
+{
+    if (size <= 0) {
+        return -1;
+    }
+    if (dpr <= 0) {
+        dpr = 1.0;
+    }
+    const int p = static_cast<int>(std::floor((logical + 0.5) * dpr));
+    return std::clamp(p, 0, size - 1);
+}
+
+PixelRect pixelRect(int x, int y, int w, int h, double dpr, int imageW, int imageH)
+{
+    if (dpr <= 0) {
+        dpr = 1.0;
+    }
+    constexpr double eps = 1e-6;   // 1.25 * 4 = 5.0000001 kabi suzuvchi xatolar uchun
+    const int l = std::clamp(static_cast<int>(std::floor(x * dpr + eps)), 0, std::max(0, imageW));
+    const int t = std::clamp(static_cast<int>(std::floor(y * dpr + eps)), 0, std::max(0, imageH));
+    const int r = std::clamp(static_cast<int>(std::ceil((x + w) * dpr - eps)), l, std::max(0, imageW));
+    const int b = std::clamp(static_cast<int>(std::ceil((y + h) * dpr - eps)), t, std::max(0, imageH));
+    return {l, t, r - l, b - t};
 }
 
 } // namespace robin::capture

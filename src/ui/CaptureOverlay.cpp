@@ -33,8 +33,10 @@ QColor CaptureOverlay::colorAt(const QPoint& p) const
     if (snap_.isNull() || !viewRect_.contains(p)) {
         return {};
     }
+    // H08: kasrli masshtabda (125%, 150%) mantiqiy pikselning markazi tushgan rasm pikseli olinadi.
     const qreal dpr = snap_.devicePixelRatio();
-    const QPoint q((p - viewRect_.topLeft()) * dpr);
+    const QPoint in = p - viewRect_.topLeft();
+    const QPoint q(capture::pixelAt(in.x(), dpr, snap_.width()), capture::pixelAt(in.y(), dpr, snap_.height()));
     if (!snap_.rect().contains(q)) {
         return {};
     }

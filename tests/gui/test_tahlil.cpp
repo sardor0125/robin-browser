@@ -1,6 +1,7 @@
 // Robin_Tahlil.md bo'yicha tuzatishlar sinovlari (A01–J06).
 // Har sinov nomi tahlildagi band raqami bilan boshlanadi. Internetga chiqilmaydi.
 #include "AppInit.h"
+#include "CaptureOverlay.h"
 #include "DesignPicker.h"
 #include "OcrEngine.h"
 #include "KidsSettings.h"
@@ -788,6 +789,40 @@ private slots:
         BrowserTab* t = w.addTab(page(QStringLiteral("nav_a.html")));
         QVERIFY(test::waitFor([&] { return !t->isLoading() && ProcessStats::firstPageMs() >= 0; }));
         QVERIFY(ProcessStats::firstPageMs() >= ProcessStats::startupMs());
+    }
+
+    // H08: kasrli masshtabda (125%, 150%, 175%) ma'lum rangli kataklardan har bir mantiqiy
+    // pikselda aynan o'sha katak rangi olinadi — bir piksel siljish yo'q.
+    void h08_rangKasrliMasshtab()
+    {
+        const QColor ranglar[4] = {QColor(220, 40, 40), QColor(30, 160, 60), QColor(40, 80, 220), QColor(240, 200, 20)};
+        for (const double dpr : {1.0, 1.25, 1.5, 1.75, 2.0}) {
+            const int logical = 40;
+            const int phys = int(std::ceil(logical * dpr));
+            QImage img(phys, phys, QImage::Format_RGB32);
+            for (int y = 0; y < phys; ++y) {
+                for (int x = 0; x < phys; ++x) {
+                    // Katak chegarasi mantiqiy 10 pikselda; fizik piksel markazi qaysi katakka tushsa — o'sha rang.
+                    const int cx = std::min(3, int(((x + 0.5) / dpr) / 10.0));
+                    const int cy = std::min(3, int(((y + 0.5) / dpr) / 10.0));
+                    img.setPixelColor(x, y, ranglar[(cx + cy) % 4]);
+                }
+            }
+            img.setDevicePixelRatio(dpr);
+            const QRect view(5, 7, logical, logical);
+            QWidget host;
+            CaptureOverlay ov(img, view, &host);
+            for (int ly = 0; ly < logical; ++ly) {
+                for (int lx = 0; lx < logical; ++lx) {
+                    const QColor want = ranglar[(lx / 10 + ly / 10) % 4];
+                    const QColor got = ov.colorAt(view.topLeft() + QPoint(lx, ly));
+                    QVERIFY2(got == want, qPrintable(QStringLiteral("dpr %1, nuqta %2,%3: %4 o'rniga %5")
+                                                         .arg(dpr).arg(lx).arg(ly).arg(want.name(), got.name())));
+                }
+            }
+            QVERIFY(!ov.colorAt(view.topLeft() - QPoint(1, 1)).isValid());
+            QVERIFY(!ov.colorAt(view.bottomRight() + QPoint(1, 1)).isValid());
+        }
     }
 
     // C16: tor panelda uzun so'z va katta shrift — tugma qator chegarasidan chiqmaydi,

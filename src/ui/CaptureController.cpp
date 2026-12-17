@@ -146,9 +146,11 @@ void CaptureController::onRegion(const QRect& overlayRect)
         return;
     }
     const QRect inView = overlayRect.translated(-viewRect_.topLeft());
+    // H08: hudud kasrli masshtabda ham to'liq piksellarga yoyiladi (bir piksel siljish yoki kesilishsiz).
     const qreal dpr = snapshot_.devicePixelRatio();
-    const QRect px(inView.topLeft() * dpr, inView.size() * dpr);
-    QImage region = snapshot_.copy(px);
+    const capture::PixelRect pr = capture::pixelRect(inView.x(), inView.y(), inView.width(), inView.height(), dpr,
+                                                     snapshot_.width(), snapshot_.height());
+    QImage region = snapshot_.copy(QRect(pr.x, pr.y, pr.w, pr.h));
     region.setDevicePixelRatio(1.0);
     finishOverlay();
     snapshot_ = QImage();
