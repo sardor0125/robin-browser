@@ -43,6 +43,8 @@ add_library(robin_core STATIC
     src/core/DictRules.cpp
     src/core/CaptureRules.h
     src/core/CaptureRules.cpp
+    src/core/KidsRules.h
+    src/core/KidsRules.cpp
 )
 target_include_directories(robin_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
 
