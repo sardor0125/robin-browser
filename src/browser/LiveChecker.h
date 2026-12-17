@@ -13,6 +13,7 @@
 #include <QHash>
 #include <QList>
 #include <QObject>
+#include <QSet>
 #include <QPointer>
 
 class QTimer;
@@ -63,6 +64,7 @@ private:
 
     QTimer* timer_ = nullptr;
     QList<qint64> queue_;
+    QSet<qint64> manual_;   // foydalanuvchi o'zi so'ragan (pauzada ham bajariladi)
     QList<qint64> batch_;             // hozir tekshirilayotgan (bir xil manzildagi) yozuvlar
     QPointer<QWebEnginePage> page_;
     QTimer* timeout_ = nullptr;

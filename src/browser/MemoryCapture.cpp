@@ -14,8 +14,11 @@
 #include <QNetworkRequest>
 #include <QPdfDocument>
 #include <QTemporaryFile>
+#include <QThread>
 #include <QTimer>
 #include <QWebEngineScript>
+
+#include <memory>
 
 namespace robin {
 
@@ -212,6 +215,16 @@ bool MemoryCapture::isPdfUrl(const QUrl& url)
     return url.path().endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive);
 }
 
+bool MemoryCapture::stillValid(quint64 generation, bool force, const QString& cleanUrl)
+{
+    // Kechikkan ish yozishdan oldin: xotira hali yoqiqmi, oradan tozalanmadi/o'chirilmadimi, sayt ruxsati turibdimi.
+    MemoryStore& ms = MemoryStore::instance();
+    if (!Settings::instance().memoryEnabled() || !ms.isOpen() || ms.generation() != generation) {
+        return false;
+    }
+    return force || ms.isSiteAllowed(memtext::siteKey(QUrl(cleanUrl)));
+}
+
 QNetworkAccessManager* MemoryCapture::net()
 {
     if (!net_) {
@@ -250,13 +263,22 @@ void MemoryCapture::capture(BrowserTab* tab, bool force, Done done)
     const QString clean = memtext::cleanUrl(url).toString();
     const QString title = tab->page()->title();
     QPointer<BrowserTab> self(tab);
+    const quint64 gen = MemoryStore::instance().generation();
     if (isPdfUrl(url)) {
-        capturePdf(self, url, title, done);
+        capturePdf(self, url, title, gen, force, done);
         return;
     }
+    // Varaq hali aynan shu sahifadami (boshqa sahifaga o'tib ketilmaganmi).
+    auto samePage = [self, clean] {
+        return self && self->page() && memtext::cleanUrl(self->page()->url()).toString() == clean;
+    };
     QPointer<MemoryCapture> me(this);
     tab->page()->runJavaScript(extractScript(), QWebEngineScript::ApplicationWorld, [=](const QVariant& v) {
         if (!me || !self) {
+            return;
+        }
+        if (!samePage()) {
+            fail(tr("Sahifa almashdi — saqlash bekor qilindi."));
             return;
         }
         const QJsonObject r = QJsonDocument::fromJson(v.toString().toUtf8()).object();
@@ -280,6 +302,10 @@ void MemoryCapture::capture(BrowserTab* tab, bool force, Done done)
                 fail(tr("Sahifada eslab qolinadigan matn topilmadi."));
                 return;
             }
+            if (!stillValid(gen, force, clean)) {
+                fail(tr("Xotira shu orada o'chirildi yoki tozalandi — sahifa saqlanmadi."));
+                return;
+            }
             const qint64 id = MemoryStore::instance().indexPage(clean, title, kind, all);
             if (done) {
                 done(id > 0 ? int(all.size()) : 0, id > 0 ? QString() : MemoryStore::instance().lastError());
@@ -291,11 +317,16 @@ void MemoryCapture::capture(BrowserTab* tab, bool force, Done done)
         }
         // Subtitrlar yuklanishi uchun bir oz kutamiz.
         QTimer::singleShot(1500, me, [=] {
-            if (!me || !self || !self->page()) {
+            // Kutish orasida boshqa sahifaga o'tilgan bo'lsa — subtitr yangi sahifadan olinmaydi.
+            if (!me || !samePage()) {
                 finish(chunks, MemoryKind::Sahifa);
                 return;
             }
             self->page()->runJavaScript(cuesScript(), QWebEngineScript::ApplicationWorld, [=](const QVariant& cv) {
+                if (!me || !samePage()) {
+                    finish(chunks, MemoryKind::Sahifa);
+                    return;
+                }
                 QList<MemoryChunk> all = chunks;
                 const QList<MemoryChunk> cc = cueChunks(QJsonDocument::fromJson(cv.toString().toUtf8()).array());
                 all += cc;
@@ -305,12 +336,14 @@ void MemoryCapture::capture(BrowserTab* tab, bool force, Done done)
     });
 }
 
-void MemoryCapture::capturePdf(QPointer<BrowserTab> tab, const QUrl& url, const QString& title, Done done)
+void MemoryCapture::capturePdf(QPointer<BrowserTab> tab, const QUrl& url, const QString& title, quint64 gen,
+                               bool force, Done done)
 {
+    Q_UNUSED(tab)
     const QString clean = memtext::cleanUrl(url).toString();
     const QString name = title.isEmpty() ? url.fileName() : title;
     if (url.isLocalFile()) {
-        indexPdfFile(url.toLocalFile(), clean, name, done);
+        indexPdfFile(url.toLocalFile(), clean, name, gen, force, done, nullptr);
         return;
     }
     // Tarmoqdagi PDF alohida (cookie'siz) yuklab olinadi: faqat ochiq PDF'lar eslab qolinadi.
@@ -327,7 +360,7 @@ void MemoryCapture::capturePdf(QPointer<BrowserTab> tab, const QUrl& url, const 
         }
         tmp->write(reply->readAll());
     });
-    connect(reply, &QNetworkReply::finished, this, [=] {
+    connect(reply, &QNetworkReply::finished, this, [=, this] {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
             if (done) {
@@ -337,43 +370,77 @@ void MemoryCapture::capturePdf(QPointer<BrowserTab> tab, const QUrl& url, const 
         }
         tmp->write(reply->readAll());
         tmp->flush();
-        indexPdfFile(tmp->fileName(), clean, name, done);
+        tmp->setParent(nullptr);   // ishchi oqim tugaguncha fayl o'chmasin
+        indexPdfFile(tmp->fileName(), clean, name, gen, force, done, tmp);
     });
 }
 
-void MemoryCapture::indexPdfFile(const QString& path, const QString& url, const QString& title, Done done)
+void MemoryCapture::indexPdfFile(const QString& path, const QString& url, const QString& title, quint64 gen,
+                                 bool force, Done done, QTemporaryFile* tmp)
 {
-    QPdfDocument doc;
-    if (doc.load(path) != QPdfDocument::Error::None) {
-        if (done) {
-            done(0, tr("PDF faylini ochib bo'lmadi."));
+    // Betlardan matn olish alohida oqimda: katta PDF interfeysni qotirmaydi.
+    struct Result {
+        bool opened = false;
+        QList<MemoryChunk> chunks;
+        QString title;
+        int total = 0;
+    };
+    auto result = std::make_shared<Result>();
+    QThread* worker = QThread::create([path, result] {
+        QPdfDocument doc;
+        if (doc.load(path) != QPdfDocument::Error::None) {
+            return;
         }
-        return;
-    }
-    QList<MemoryChunk> chunks;
-    const int pages = std::min(doc.pageCount(), kMaxPdfPages);
-    for (int i = 0; i < pages; ++i) {
-        const QString text = doc.getAllText(i).text();
-        for (const QString& part : memtext::chunk(text)) {
-            if (part.size() >= 3) {
-                chunks.append({part, i + 1});
+        result->opened = true;
+        result->total = doc.pageCount();
+        const int pages = std::min(doc.pageCount(), kMaxPdfPages);
+        for (int i = 0; i < pages; ++i) {
+            const QString text = doc.getAllText(i).text();
+            for (const QString& part : memtext::chunk(text)) {
+                if (part.size() >= 3) {
+                    result->chunks.append({part, i + 1});
+                }
             }
         }
-    }
-    QString t = doc.metaData(QPdfDocument::MetaDataField::Title).toString();
-    if (t.trimmed().isEmpty()) {
-        t = title;
-    }
-    if (chunks.isEmpty()) {
-        if (done) {
-            done(0, tr("PDF ichida matn topilmadi (skanerlangan rasm bo'lishi mumkin)."));
+        result->title = doc.metaData(QPdfDocument::MetaDataField::Title).toString();
+    });
+    QPointer<MemoryCapture> me(this);
+    connect(worker, &QThread::finished, this, [me, worker, result, url, title, gen, force, done, tmp] {
+        worker->deleteLater();
+        delete tmp;
+        if (!me) {
+            return;
         }
-        return;
-    }
-    const qint64 id = MemoryStore::instance().indexPage(url, t, MemoryKind::Pdf, chunks);
-    if (done) {
-        done(id > 0 ? int(chunks.size()) : 0, id > 0 ? QString() : MemoryStore::instance().lastError());
-    }
+        auto reply = [done](int n, const QString& e) {
+            if (done) {
+                done(n, e);
+            }
+        };
+        if (!result->opened) {
+            reply(0, tr("PDF faylini ochib bo'lmadi."));
+            return;
+        }
+        const QString t = result->title.trimmed().isEmpty() ? title : result->title;
+        if (result->chunks.isEmpty()) {
+            reply(0, tr("PDF ichida matn topilmadi (skanerlangan rasm bo'lishi mumkin)."));
+            return;
+        }
+        if (!stillValid(gen, force, url)) {
+            reply(0, tr("Xotira shu orada o'chirildi yoki tozalandi — PDF saqlanmadi."));
+            return;
+        }
+        const qint64 id = MemoryStore::instance().indexPage(url, t, MemoryKind::Pdf, result->chunks);
+        if (id <= 0) {
+            reply(0, MemoryStore::instance().lastError());
+        } else if (result->total > kMaxPdfPages) {
+            // Muvaffaqiyat, lekin hammasi emas — qaysi betgacha olinganini aytamiz.
+            reply(int(result->chunks.size()),
+                  tr("Faqat birinchi %1 bet saqlandi (jami %2 bet).").arg(kMaxPdfPages).arg(result->total));
+        } else {
+            reply(int(result->chunks.size()), QString());
+        }
+    });
+    worker->start();
 }
 
 void MemoryCapture::savePlace(BrowserTab* tab, std::function<void()> done)

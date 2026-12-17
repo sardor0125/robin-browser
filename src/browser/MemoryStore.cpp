@@ -66,6 +66,7 @@ bool MemoryStore::open(const QString& path)
         lastError_ = tr("SQLite drayveri (QSQLITE) topilmadi.");
         return false;
     }
+    lastError_.clear();
     QSqlDatabase d = QSqlDatabase::contains(connection_) ? QSqlDatabase::database(connection_, false)
                                                          : QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection_);
     d.setDatabaseName(file);
@@ -80,6 +81,9 @@ bool MemoryStore::open(const QString& path)
     if (open_) {
         QSqlQuery q(db(connection_));
         fts_ = q.exec(QStringLiteral("SELECT value FROM meta WHERE key='fts'")) && q.next() && q.value(0).toInt() == 1;
+        prune();   // muddati o'tganlar ochilishdayoq olib tashlanadi (yangi sahifa kutilmaydi)
+    } else {
+        d.close();
     }
     return open_;
 }
@@ -114,8 +118,15 @@ bool MemoryStore::migrate()
     QSqlQuery vq(db(connection_));
     int v = (vq.exec(QStringLiteral("PRAGMA user_version")) && vq.next()) ? vq.value(0).toInt() : -1;
     QSqlDatabase d = db(connection_);
+    if (v < 0) {
+        lastError_ = tr("Xotira bazasi versiyasini o'qib bo'lmadi.");
+        return false;
+    }
     if (v < 1) {
-        d.transaction();
+        if (!d.transaction()) {
+            lastError_ = d.lastError().text();
+            return false;
+        }
         bool ok = exec(QStringLiteral("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)"))
             && exec(QStringLiteral("CREATE TABLE IF NOT EXISTS sites (site TEXT PRIMARY KEY, added_at INTEGER NOT NULL)"))
             && exec(QStringLiteral("CREATE TABLE IF NOT EXISTS pages ("
@@ -141,14 +152,22 @@ bool MemoryStore::migrate()
         }
         ok = ok && exec(QStringLiteral("INSERT OR REPLACE INTO meta(key,value) VALUES('fts','%1')").arg(fts ? 1 : 0))
             && exec(QStringLiteral("PRAGMA user_version = 1"));
-        if (!ok) {
+        if (!ok || !d.commit()) {
+            if (ok) {
+                lastError_ = d.lastError().text();
+            }
             d.rollback();
             return false;
         }
-        d.commit();
         v = 1;
     }
-    return v == kSchemaVersion;
+    // Versiya faqat yakun muvaffaqiyatli bo'lgach qabul qilinadi.
+    QSqlQuery check(db(connection_));
+    const int now = (check.exec(QStringLiteral("PRAGMA user_version")) && check.next()) ? check.value(0).toInt() : -1;
+    if (now != kSchemaVersion && lastError_.isEmpty()) {
+        lastError_ = tr("Xotira bazasi versiyasi kutilganidan farq qiladi (%1).").arg(now);
+    }
+    return now == kSchemaVersion;
 }
 
 bool MemoryStore::isSiteAllowed(const QString& site) const
@@ -175,35 +194,44 @@ void MemoryStore::allowSite(const QString& site)
     emit changed();
 }
 
-void MemoryStore::removeSite(const QString& site)
+bool MemoryStore::removeSite(const QString& site)
 {
     if (!open_) {
-        return;
+        lastError_ = tr("Xotira bazasi ochilmagan.");
+        return false;
     }
+    ++generation_;   // shu saytga tegishli kechikkan saqlash ishlari endi yozmaydi
     QSqlDatabase d = db(connection_);
-    d.transaction();
+    if (!d.transaction()) {
+        lastError_ = d.lastError().text();
+        return false;
+    }
     QSqlQuery ids(d);
     ids.prepare(QStringLiteral("SELECT id FROM pages WHERE site=?"));
     ids.addBindValue(site);
     QList<qint64> list;
-    if (ids.exec()) {
-        while (ids.next()) {
-            list << ids.value(0).toLongLong();
-        }
+    bool ok = ids.exec();
+    while (ok && ids.next()) {
+        list << ids.value(0).toLongLong();
     }
     for (qint64 id : list) {
-        deleteChunks(id);
+        ok = ok && deleteChunks(id);
     }
     QSqlQuery q(d);
     q.prepare(QStringLiteral("DELETE FROM pages WHERE site=?"));
     q.addBindValue(site);
-    q.exec();
-    QSqlQuery s(d);
-    s.prepare(QStringLiteral("DELETE FROM sites WHERE site=?"));
-    s.addBindValue(site);
-    s.exec();
-    d.commit();
+    ok = ok && q.exec();
+    QSqlQuery st(d);
+    st.prepare(QStringLiteral("DELETE FROM sites WHERE site=?"));
+    st.addBindValue(site);
+    ok = ok && st.exec();
+    if (!ok || !d.commit()) {
+        lastError_ = d.lastError().isValid() ? d.lastError().text() : tr("Saytni o'chirib bo'lmadi.");
+        d.rollback();
+        return false;
+    }
     emit changed();
+    return true;
 }
 
 QStringList MemoryStore::sites() const
@@ -221,12 +249,16 @@ QStringList MemoryStore::sites() const
     return out;
 }
 
-void MemoryStore::deleteChunks(qint64 pageId)
+bool MemoryStore::deleteChunks(qint64 pageId)
 {
     QSqlQuery q(db(connection_));
     q.prepare(QStringLiteral("DELETE FROM chunks WHERE page_id=?"));
     q.addBindValue(pageId);
-    q.exec();
+    if (!q.exec()) {
+        lastError_ = q.lastError().text();
+        return false;
+    }
+    return true;
 }
 
 qint64 MemoryStore::indexPage(const QString& url, const QString& title, MemoryKind kind, const QList<MemoryChunk>& chunks)
@@ -236,7 +268,10 @@ qint64 MemoryStore::indexPage(const QString& url, const QString& title, MemoryKi
     }
     const QString site = memtext::siteKey(QUrl(url));
     QSqlDatabase d = db(connection_);
-    d.transaction();
+    if (!d.transaction()) {
+        lastError_ = d.lastError().text();
+        return 0;
+    }
     qint64 id = 0;
     {
         QSqlQuery f(d);
@@ -273,8 +308,11 @@ qint64 MemoryStore::indexPage(const QString& url, const QString& title, MemoryKi
         up.addBindValue(nowSecs());
         up.addBindValue(bytes);
         up.addBindValue(id);
-        up.exec();
-        deleteChunks(id);
+        if (!up.exec() || !deleteChunks(id)) {
+            lastError_ = up.lastError().isValid() ? up.lastError().text() : lastError_;
+            d.rollback();
+            return 0;
+        }
     }
     QSqlQuery c(d);
     c.prepare(QStringLiteral("INSERT INTO chunks(norm, body, page_id, ord, loc) VALUES(?,?,?,?,?)"));
@@ -291,7 +329,11 @@ qint64 MemoryStore::indexPage(const QString& url, const QString& title, MemoryKi
             return 0;
         }
     }
-    d.commit();
+    if (!d.commit()) {
+        lastError_ = d.lastError().text();
+        d.rollback();
+        return 0;
+    }
     prune();
     emit changed();
     return id;
@@ -307,22 +349,26 @@ QList<MemoryHit> MemoryStore::search(const QString& query, int limit) const
     if (stems.isEmpty()) {
         return out;
     }
+    // Tozalash hali ishlamagan bo'lsa ham muddati o'tgan sahifalar natijaga chiqmaydi.
+    const qint64 cutoff = expiryCutoff(QDateTime::currentDateTime());
     auto run = [&](bool any) {
         QSqlQuery q(db(connection_));
         if (fts_) {
             q.prepare(QStringLiteral("SELECT c.body, c.loc, p.id, p.url, p.title, p.site, p.kind, p.saved_at"
                                      " FROM chunks c JOIN pages p ON p.id = c.page_id"
-                                     " WHERE chunks MATCH ? ORDER BY bm25(chunks) LIMIT ?"));
+                                     " WHERE chunks MATCH ? AND p.saved_at >= ? ORDER BY bm25(chunks) LIMIT ?"));
             q.addBindValue(memtext::ftsQuery(query, any));
+            q.addBindValue(cutoff);
         } else {
             QStringList where;
             for (int i = 0; i < stems.size(); ++i) {
                 where << QStringLiteral("(' ' || c.norm) LIKE ? ESCAPE '\\'");
             }
             q.prepare(QStringLiteral("SELECT c.body, c.loc, p.id, p.url, p.title, p.site, p.kind, p.saved_at"
-                                     " FROM chunks c JOIN pages p ON p.id = c.page_id WHERE ")
+                                     " FROM chunks c JOIN pages p ON p.id = c.page_id WHERE p.saved_at >= ? AND (")
                       + where.join(any ? QStringLiteral(" OR ") : QStringLiteral(" AND "))
-                      + QStringLiteral(" ORDER BY p.saved_at DESC LIMIT ?"));
+                      + QStringLiteral(") ORDER BY p.saved_at DESC LIMIT ?"));
+            q.addBindValue(cutoff);
             for (QString st : stems) {
                 st.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('%'), QStringLiteral("\\%"))
                     .replace(QLatin1Char('_'), QStringLiteral("\\_"));
@@ -410,7 +456,8 @@ QList<MemoryPageInfo> MemoryStore::pages(int limit) const
     }
     QSqlQuery q(db(connection_));
     q.prepare(QStringLiteral("SELECT id,url,title,site,kind,saved_at,bytes,last_anchor,last_frac,last_loc,last_read_at FROM pages"
-                             " ORDER BY COALESCE(last_read_at, saved_at) DESC LIMIT ?"));
+                             " WHERE saved_at >= ? ORDER BY COALESCE(last_read_at, saved_at) DESC LIMIT ?"));
+    q.addBindValue(expiryCutoff(QDateTime::currentDateTime()));
     q.addBindValue(limit);
     if (!q.exec()) {
         return out;
@@ -437,17 +484,29 @@ QList<MemoryPageInfo> MemoryStore::pages(int limit) const
     return out;
 }
 
-void MemoryStore::removePage(qint64 id)
+bool MemoryStore::removePage(qint64 id)
 {
     if (!open_) {
-        return;
+        lastError_ = tr("Xotira bazasi ochilmagan.");
+        return false;
     }
-    deleteChunks(id);
-    QSqlQuery q(db(connection_));
+    ++generation_;
+    QSqlDatabase d = db(connection_);
+    if (!d.transaction()) {
+        lastError_ = d.lastError().text();
+        return false;
+    }
+    QSqlQuery q(d);
     q.prepare(QStringLiteral("DELETE FROM pages WHERE id=?"));
     q.addBindValue(id);
-    q.exec();
+    const bool ok = deleteChunks(id) && q.exec();
+    if (!ok || !d.commit()) {
+        lastError_ = q.lastError().isValid() ? q.lastError().text() : d.lastError().text();
+        d.rollback();
+        return false;
+    }
     emit changed();
+    return true;
 }
 
 int MemoryStore::pageCount() const
@@ -462,19 +521,54 @@ qint64 MemoryStore::sizeBytes() const
     return (open_ && q.exec(QStringLiteral("SELECT COALESCE(SUM(bytes),0) FROM pages")) && q.next()) ? q.value(0).toLongLong() : 0;
 }
 
-void MemoryStore::clearAll()
+bool MemoryStore::clearAll()
+{
+    vacuumed_ = false;
+    if (!open_) {
+        lastError_ = tr("Xotira bazasi ochilmagan.");
+        return false;
+    }
+    ++generation_;   // yo'lda turgan saqlash ishlari endi hech narsa yozmaydi
+    // Hammasi bitta tranzaksiyada: yarim tozalangan holat qolmaydi.
+    QSqlDatabase d = db(connection_);
+    if (!d.transaction()) {
+        lastError_ = d.lastError().text();
+        return false;
+    }
+    const bool ok = exec(QStringLiteral("DELETE FROM chunks")) && exec(QStringLiteral("DELETE FROM pages"))
+        && exec(QStringLiteral("DELETE FROM groups")) && exec(QStringLiteral("DELETE FROM sites"));
+    if (!ok || !d.commit()) {
+        if (ok) {
+            lastError_ = d.lastError().text();
+        }
+        d.rollback();
+        return false;
+    }
+    emit changed();
+    // Matn diskda qolib ketmasligi uchun — fayl siqiladi (alohida bosqich; xatosi tozalashni bekor qilmaydi).
+    vacuumed_ = exec(QStringLiteral("PRAGMA wal_checkpoint(TRUNCATE)")) && exec(QStringLiteral("VACUUM"));
+    return true;
+}
+
+bool MemoryStore::hasAnyData() const
 {
     if (!open_) {
-        return;
+        return false;
     }
-    exec(QStringLiteral("DELETE FROM chunks"));
-    exec(QStringLiteral("DELETE FROM pages"));
-    exec(QStringLiteral("DELETE FROM groups"));
-    exec(QStringLiteral("DELETE FROM sites"));
-    // Matn diskda qolib ketmasligi uchun — fayl siqiladi.
-    exec(QStringLiteral("PRAGMA wal_checkpoint(TRUNCATE)"));
-    exec(QStringLiteral("VACUUM"));
-    emit changed();
+    QSqlQuery q(db(connection_));
+    return q.exec(QStringLiteral("SELECT (SELECT COUNT(*) FROM pages) + (SELECT COUNT(*) FROM groups)"
+                                 " + (SELECT COUNT(*) FROM sites)"))
+        && q.next() && q.value(0).toLongLong() > 0;
+}
+
+qint64 MemoryStore::expiryCutoff(const QDateTime& now)
+{
+    const int days = Settings::instance().memoryDays();
+    if (days <= 0) {
+        return 0;
+    }
+    // memtext::prune bilan bir xil: saqlangan kun bugundan «days» kundan ko'proq oldin bo'lsa — eskirgan.
+    return now.date().addDays(-days).startOfDay().toSecsSinceEpoch();
 }
 
 int MemoryStore::prune(const QDateTime& now)
@@ -491,13 +585,26 @@ int MemoryStore::prune(const QDateTime& now)
     }
     const QList<qint64> drop = memtext::prune(metas, now, Settings::instance().memoryDays(),
                                               qint64(Settings::instance().memoryMaxMB()) * 1024 * 1024);
-    for (qint64 id : drop) {
-        deleteChunks(id);
-        QSqlQuery d(db(connection_));
-        d.prepare(QStringLiteral("DELETE FROM pages WHERE id=?"));
-        d.addBindValue(id);
-        d.exec();
+    if (drop.isEmpty()) {
+        return 0;
     }
+    QSqlDatabase d = db(connection_);
+    if (!d.transaction()) {
+        lastError_ = d.lastError().text();
+        return 0;
+    }
+    bool ok = true;
+    for (qint64 id : drop) {
+        QSqlQuery del(d);
+        del.prepare(QStringLiteral("DELETE FROM pages WHERE id=?"));
+        del.addBindValue(id);
+        ok = ok && deleteChunks(id) && del.exec();
+    }
+    if (!ok || !d.commit()) {
+        d.rollback();
+        return 0;
+    }
+    emit changed();
     return int(drop.size());
 }
 

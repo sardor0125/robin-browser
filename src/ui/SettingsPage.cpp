@@ -1,5 +1,7 @@
 #include "SettingsPage.h"
 
+#include "Notice.h"
+
 #include "DesignPicker.h"
 
 #include <QSignalBlocker>
@@ -696,7 +698,10 @@ void SettingsPage::buildSiteStyle()
         if (confirm(this, tr("Saytni asliga qaytarish"),
                     tr("%1 uchun barcha moslamalar o'chiriladi va sayt asl ko'rinishiga qaytadi.").arg(domain),
                     tr("Qaytarish"))) {
-            SiteStyleStore::instance().clearDomain(domain);
+            if (!SiteStyleStore::instance().clearDomain(domain)) {
+                notice::failed(this, tr("%1 moslamalari o'chirilmadi.").arg(domain), SiteStyleStore::instance().lastError());
+                return;
+            }
             emit message(tr("%1 asl ko'rinishiga qaytdi").arg(domain));
         }
     });
@@ -729,14 +734,31 @@ void SettingsPage::buildSiteStyle()
         const SiteImport data = SiteStyleStore::parsePackage(f.read(2 * 1024 * 1024));
         SiteImportDialog dlg(data, QFileInfo(path).fileName(), this);
         if (dlg.exec() == QDialog::Accepted && data.usable()) {
-            const int added = SiteStyleStore::instance().applyImport(data);
-            emit message(tr("Import qilindi: %1 ta yangi qoida").arg(added));
+            const SiteImportResult r = SiteStyleStore::instance().applyImport(data);
+            if (!r.ok) {
+                notice::failed(this, tr("Import bajarilmadi — hech narsa qo'shilmadi."), r.error);
+                return;
+            }
+            QString text = tr("Import qilindi: %1 ta yangi qoida").arg(r.added);
+            if (r.duplicate > 0) {
+                text += tr(", %1 ta takror").arg(r.duplicate);
+            }
+            if (r.rejected > 0) {
+                text += tr(", %1 ta chegara sabab olinmadi").arg(r.rejected);
+            }
+            if (r.addedTemplates > 0) {
+                text += tr(", %1 ta shablon").arg(r.addedTemplates);
+            }
+            emit message(text);
         }
     });
     connect(clear, &QPushButton::clicked, this, [this] {
         if (confirm(this, tr("Moslamalarni o'chirish"),
                     tr("Barcha saytlar asl ko'rinishiga qaytadi, blok shablonlari ham o'chiriladi."), tr("O'chirish"))) {
-            SiteStyleStore::instance().clearAll();
+            if (!SiteStyleStore::instance().clearAll()) {
+                notice::failed(this, tr("Sayt moslamalari o'chirilmadi."), SiteStyleStore::instance().lastError());
+                return;
+            }
             emit message(tr("Sayt moslamalari o'chirildi"));
         }
     });
@@ -873,7 +895,8 @@ void SettingsPage::buildMemory()
     auto enable = [days, size, clear](bool v) {
         days->setEnabled(v);
         size->setEnabled(v);
-        clear->setEnabled(v || MemoryStore::instance().pageCount() > 0);
+        // O'chiq xotirada ham guruh yoki ruxsatli sayt qolgan bo'lsa — tozalash mumkin.
+        clear->setEnabled(v || MemoryStore::instance().hasAnyData());
     };
     enable(s.memoryEnabled());
     connect(on, &QCheckBox::toggled, this, [enable](bool v) {
@@ -900,10 +923,16 @@ void SettingsPage::buildMemory()
                     tr("Eslab qolingan barcha sahifalar, o'qilgan joylar, ish guruhlari va saytlar ro'yxati o'chiriladi."),
                     tr("O'chirish"))) {
             MemoryStore& ms = MemoryStore::instance();
-            if (ms.isOpen() || ms.open()) {
-                ms.clearAll();
+            if (!ms.isOpen() && !ms.open()) {
+                notice::failed(this, tr("Brauzer xotirasi tozalanmadi: xotira bazasini ochib bo'lmadi."), ms.lastError());
+                return;
             }
-            emit message(tr("Brauzer xotirasi tozalandi"));
+            if (!ms.clearAll()) {
+                notice::failed(this, tr("Brauzer xotirasi tozalanmadi. Hech narsa o'chirilmadi."), ms.lastError());
+                return;
+            }
+            emit message(ms.lastClearVacuumed() ? tr("Brauzer xotirasi tozalandi")
+                                                : tr("Brauzer xotirasi tozalandi (disk fayli keyinroq kichrayadi)"));
         }
     });
 }
@@ -930,8 +959,11 @@ void SettingsPage::buildLive()
         if (confirm(this, tr("Jonli qiymatlarni o'chirish"),
                     tr("Yangi varaqdagi barcha jonli kartalar va ularning oldingi qiymatlari o'chiriladi."),
                     tr("O'chirish"))) {
-            LiveStore::instance().clear();
-            emit message(tr("Jonli bosh sahifa tozalandi"));
+            if (LiveStore::instance().clear()) {
+                emit message(tr("Jonli bosh sahifa tozalandi"));
+            } else {
+                notice::failed(this, tr("Jonli kartalar o'chirilmadi."), LiveStore::instance().lastError());
+            }
         }
     });
     card->addRow(tr("Jonli kartalarni o'chirish"), QString(), clear);
@@ -974,8 +1006,12 @@ void SettingsPage::buildPrivacy()
     card->addRow(tr("Cookie fayllar"), tr("Barcha saytlardagi kirishlar (login) bekor bo'ladi."), cookie);
     connect(hist, &QPushButton::clicked, this, [this] {
         if (confirm(this, tr("Tarixni tozalash"), tr("Butun tashriflar tarixi o'chiriladi."), tr("O'chirish"))) {
-            Storage::instance().clearVisits();
-            emit message(tr("Tarix tozalandi"));
+            const int n = Storage::instance().clearVisits();
+            if (n < 0) {
+                notice::failed(this, tr("Tarix tozalanmadi."), Storage::instance().lastError());
+            } else {
+                emit message(tr("Tarix tozalandi (%1 ta yozuv)").arg(n));
+            }
         }
     });
     connect(cache, &QPushButton::clicked, this, [this] {

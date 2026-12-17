@@ -568,6 +568,25 @@ void jonli_son_ajratish()
     TEKSHIR(yaqin(parseNumber("- $5"), -5));
     TEKSHIR(yaqin(parseNumber("1 234 567 so'm"), 1234567));
     TEKSHIR(yaqin(parseNumber("2024 yil 15 ta"), 2024));   // birinchi son
+    // E01: bosh 0 dan keyingi ajratgich — kasr.
+    TEKSHIR(yaqin(parseNumber("0.125"), 0.125));
+    TEKSHIR(yaqin(parseNumber("0,005"), 0.005));
+    TEKSHIR(yaqin(parseNumber("0.050 kg"), 0.05));
+    TEKSHIR(yaqin(parseNumber("1,299.50"), 1299.50));
+    TEKSHIR(yaqin(parseNumber("1.234,56"), 1234.56));
+    // Noaniq «1,299»: avtomatik — ming; foydalanuvchi tanlasa — kasr.
+    TEKSHIR(robin::live::ambiguousNumber("1,299"));
+    TEKSHIR(robin::live::ambiguousNumber("1.250 so'm"));
+    TEKSHIR(!robin::live::ambiguousNumber("0.125"));
+    TEKSHIR(!robin::live::ambiguousNumber("1,299.50"));
+    TEKSHIR(!robin::live::ambiguousNumber("12 500"));
+    TEKSHIR(yaqin(parseNumber("1,299", robin::live::DecimalMark::Point), 1299));
+    TEKSHIR(yaqin(parseNumber("1,299", robin::live::DecimalMark::Comma), 1.299));
+    TEKSHIR(yaqin(parseNumber("1.250", robin::live::DecimalMark::Point), 1.25));
+    TEKSHIR(yaqin(parseNumber("1.250", robin::live::DecimalMark::Comma), 1250));
+    TEKSHIR(yaqin(parseNumber("1.234.567", robin::live::DecimalMark::Comma), 1234567));
+    // Chegara: 0.125 → 0.050 tushsa (chegara 0.1) xabar bor; noto'g'ri o'qilsa 125/50 bo'lardi.
+    TEKSHIR(robin::live::thresholdCrossed(parseNumber("0.125"), *parseNumber("0.050 kg"), {true, 0.1, true}));
     TEKSHIR(!parseNumber("narx yo'q"));
     TEKSHIR(!parseNumber(""));
     using robin::live::looksNumeric;

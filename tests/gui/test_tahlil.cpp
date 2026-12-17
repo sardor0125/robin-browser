@@ -1,6 +1,14 @@
 // Robin_Tahlil.md bo'yicha tuzatishlar sinovlari (A01–J06).
 // Har sinov nomi tahlildagi band raqami bilan boshlanadi. Internetga chiqilmaydi.
 #include "AppInit.h"
+#include "LiveChecker.h"
+#include "LiveDialog.h"
+#include "LiveStore.h"
+#include "MemoryCapture.h"
+#include "MemoryStore.h"
+#include "Notice.h"
+#include "SiteStyleStore.h"
+#include "Storage.h"
 #include "DownloadManager.h"
 #include "NewTabPage.h"
 #include "ProfileManager.h"
@@ -10,7 +18,16 @@
 #include "TestPages.h"
 
 #include <QApplication>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QLabel>
+#include <QPushButton>
 #include <QFile>
+#include <QFrame>
+#include <QSignalSpy>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QTemporaryDir>
 #include <QNetworkProxy>
 #include <QPointer>
 #include <QTest>
@@ -253,6 +270,245 @@ private slots:
         QVERIFY(w->requestCloseTabs({f}));
         QCOMPARE(w->indexOfTab(f), -1);
         QVERIFY(w->close());
+    }
+
+    // C08: tezkor havolalar bitta tranzaksiyada; xatoda eski ro'yxat qoladi, signal chiqmaydi.
+    void c08_tezkorHavolalarTranzaksiyada()
+    {
+        Storage& s = Storage::instance();
+        QVERIFY(s.isOpen());
+        const QList<QuickLink> eski{{QStringLiteral("A"), QStringLiteral("https://a.example/")},
+                                    {QStringLiteral("B"), QStringLiteral("https://b.example/")}};
+        QVERIFY(s.setQuickLinks(eski));
+        QSignalSpy spy(&s, &Storage::quickLinksChanged);
+        s.setQuickLinkFailAtForTest(1);
+        const QList<QuickLink> yangi{{QStringLiteral("X"), QStringLiteral("https://x.example/")},
+                                     {QStringLiteral("Y"), QStringLiteral("https://y.example/")},
+                                     {QStringLiteral("Z"), QStringLiteral("https://z.example/")}};
+        QVERIFY(!s.setQuickLinks(yangi));
+        s.setQuickLinkFailAtForTest(-1);
+        QVERIFY(!s.lastError().isEmpty());
+        QCOMPARE(spy.count(), 0);
+        QCOMPARE(s.quickLinks().size(), 2);
+        QCOMPARE(s.quickLinks().at(0).title, QStringLiteral("A"));
+        QVERIFY(s.setQuickLinks(yangi));
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(s.quickLinks().size(), 3);
+    }
+
+    // J02: baza ochilmasa oynada doimiy ogohlantirish ko'rinadi; ochilsa yo'qoladi.
+    void j02_bazaOchilmasaOgohlantirish()
+    {
+        Storage& s = Storage::instance();
+        const QString asl = s.path();
+        QTemporaryDir dir;
+        // Yangi bazada migratsiya oxirigacha o'tadi.
+        QVERIFY(s.open(dir.filePath(QStringLiteral("yangi.sqlite"))));
+        QCOMPARE(s.schemaVersion(), 4);
+        auto* w = new BrowserWindow(false);
+        w->show();
+        auto* notice = w->findChild<QFrame*>(QStringLiteral("StorageNotice"));
+        QVERIFY(notice);
+        QVERIFY(!notice->isVisibleTo(w));
+        // Papka nomi bilan ochib bo'lmaydi — ogohlantirish chiqadi.
+        QSignalSpy spy(&s, &Storage::statusChanged);
+        QVERIFY(!s.open(dir.path()));
+        QVERIFY(spy.count() >= 1);
+        QVERIFY(!s.isOpen());
+        QVERIFY(test::waitFor([&] { return notice->isVisibleTo(w); }));
+        QVERIFY(s.open(asl));
+        QVERIFY(test::waitFor([&] { return !notice->isVisibleTo(w); }));
+        w->close();
+    }
+
+    // B05: tavsiyadagi sarlavha — shu manzilning eng so'nggi sarlavhasi.
+    void b05_tavsiyaSonggiSarlavha()
+    {
+        Storage& s = Storage::instance();
+        const QString url = QStringLiteral("https://sarlavha.example/sahifa");
+        QVERIFY(s.addVisit(url, QStringLiteral("Eski sarlavha")) > 0);
+        QVERIFY(s.addVisit(url, QStringLiteral("Yangi sarlavha")) > 0);
+        const auto r = s.suggestions(QStringLiteral("sarlavha.example"));
+        QCOMPARE(r.size(), 1);
+        QCOMPARE(r.first().title, QStringLiteral("Yangi sarlavha"));
+    }
+
+    // B09/J03: yo'q yozuvni o'chirish/tahrirlash muvaffaqiyat deb hisoblanmaydi.
+    void j03_yoqYozuvMuvaffaqiyatEmas()
+    {
+        Storage& s = Storage::instance();
+        QSignalSpy spy(&s, &Storage::bookmarksChanged);
+        QVERIFY(!s.removeBookmark(987654321));
+        Bookmark b;
+        b.id = 987654321;
+        b.title = QStringLiteral("Yo'q");
+        b.url = QStringLiteral("https://yoq.example/");
+        QVERIFY(!s.updateBookmark(b));
+        QCOMPARE(spy.count(), 0);
+        const qint64 id = s.addBookmark(QStringLiteral("Bor"), QStringLiteral("https://bor.example/"));
+        QVERIFY2(id > 0, qPrintable(s.lastError() + QStringLiteral(" open=%1").arg(s.isOpen())));
+        QVERIFY(s.removeBookmark(id));
+        const int oldin = s.visitCount();
+        QVERIFY(s.addVisit(QStringLiteral("https://tozalash.example/"), QStringLiteral("T")) > 0);
+        QCOMPARE(s.clearVisits(), oldin + 1);
+        QCOMPARE(s.visitCount(), 0);
+    }
+
+    // G03: saqlash xato bo'lsa qoidalar o'zgarmaydi va signal chiqmaydi.
+    void g03_saytQoidasiSaqlanmasa()
+    {
+        SiteStyleStore& st = SiteStyleStore::instance();
+        SiteRule r;
+        r.action = QStringLiteral("hide");
+        r.selector = QStringLiteral("#reklama");
+        QVERIFY(st.setRules(QStringLiteral("g03.example"), {r}));
+        QSignalSpy spy(&st, &SiteStyleStore::changed);
+        st.setFailWritesForTest(true);
+        SiteRule r2 = r;
+        r2.selector = QStringLiteral("#boshqa");
+        QVERIFY(!st.setRules(QStringLiteral("g03.example"), {r, r2}));
+        st.setFailWritesForTest(false);
+        QVERIFY(!st.lastError().isEmpty());
+        QCOMPARE(spy.count(), 0);
+        QCOMPARE(st.rules(QStringLiteral("g03.example")).size(), 1);
+        QVERIFY(st.clearDomain(QStringLiteral("g03.example")));
+        QVERIFY(st.rules(QStringLiteral("g03.example")).isEmpty());
+    }
+
+    // G04: import natijasi aniq sonlar bilan; xatoda hech narsa qo'shilmaydi.
+    void g04_importNatijasi()
+    {
+        SiteStyleStore& st = SiteStyleStore::instance();
+        SiteRule a;
+        a.action = QStringLiteral("hide");
+        a.selector = QStringLiteral("#a");
+        SiteRule b = a;
+        b.selector = QStringLiteral("#b");
+        QVERIFY(st.setRules(QStringLiteral("g04.example"), {a}));
+        SiteImport imp;
+        imp.sites.push_back({QStringLiteral("g04.example"), {a, b}});
+        st.setFailWritesForTest(true);
+        SiteImportResult bad = st.applyImport(imp);
+        st.setFailWritesForTest(false);
+        QVERIFY(!bad.ok);
+        QCOMPARE(st.rules(QStringLiteral("g04.example")).size(), 1);
+        SiteImportResult res = st.applyImport(imp);
+        QVERIFY(res.ok);
+        QCOMPARE(res.added, 1);
+        QCOMPARE(res.duplicate, 1);
+        QCOMPARE(st.rules(QStringLiteral("g04.example")).size(), 2);
+        QVERIFY(st.clearDomain(QStringLiteral("g04.example")));
+    }
+
+    // F01/F02/F03: xotira — tozalash bitta tranzaksiyada, avlod oshadi, eskirgan sahifa ko'rinmaydi.
+    void f01_f03_xotira()
+    {
+        MemoryStore& m = MemoryStore::instance();
+        if (!m.isOpen()) {
+            QVERIFY(m.open());
+        }
+        Settings::instance().setMemoryEnabled(true);
+        Settings::instance().setMemoryDays(30);
+        m.allowSite(QStringLiteral("xotira.example"));
+        const QString url = QStringLiteral("https://xotira.example/maqola");
+        QVERIFY(m.indexPage(url, QStringLiteral("Maqola"), MemoryKind::Sahifa, {{QStringLiteral("qovunlar haqida maqola"), -1}}) > 0);
+        QVERIFY(!m.search(QStringLiteral("qovunlar")).isEmpty());
+
+        // F01: tozalashdan oldin boshlangan saqlash keyin yozmaydi.
+        const quint64 gen = m.generation();
+        QVERIFY(MemoryCapture::stillValid(gen, false, url));
+        m.bumpGeneration();
+        QVERIFY(!MemoryCapture::stillValid(gen, false, url));
+        QVERIFY(MemoryCapture::stillValid(m.generation(), false, url));
+
+        // F03: muddati o'tgan sahifa yangi sahifa saqlanmasa ham qidiruvda chiqmaydi.
+        {
+            QSqlQuery q(QSqlDatabase::database(QStringLiteral("robin-memory")));
+            q.prepare(QStringLiteral("UPDATE pages SET saved_at = ? WHERE url = ?"));
+            q.addBindValue(QDateTime::currentDateTime().addDays(-40).toSecsSinceEpoch());
+            q.addBindValue(url);
+            QVERIFY(q.exec());
+        }
+        QVERIFY(m.search(QStringLiteral("qovunlar")).isEmpty());
+        bool topildi = false;
+        for (const auto& p : m.pages()) {
+            topildi = topildi || p.url == url;
+        }
+        QVERIFY(!topildi);
+
+        // F02: hammasi bir yo'la o'chadi, guruhlar ham.
+        QVERIFY(m.saveGroup(QStringLiteral("Guruh"), {{QStringLiteral("https://xotira.example/"), QStringLiteral("T")}}) > 0);
+        QVERIFY(m.hasAnyData());
+        const quint64 g2 = m.generation();
+        QVERIFY(m.clearAll());
+        QVERIFY(m.generation() > g2);
+        QVERIFY(!m.hasAnyData());
+        QVERIFY(m.groups().isEmpty());
+        QCOMPARE(m.pageCount(), 0);
+        Settings::instance().setMemoryDays(90);
+    }
+    // E01: «0.125 → 0.050» kasr sifatida o'qiladi; noaniq «1,299» kasr belgisi tanlanmaguncha xabar bermaydi.
+    void e01_jonliSonKasr()
+    {
+        LiveItem it;
+        it.kind = LiveKind::Son;
+        it.selector = QStringLiteral("{\"path\":\"#narx\"}");
+        it.thresholdOn = true;
+        it.threshold = 0.1;
+        it.thresholdBelow = true;
+        it.value = QStringLiteral("0.125 kg");
+        LiveResult r;
+        r.ok = true;
+        r.value = QStringLiteral("0.050 kg");
+        QVERIFY(!LiveChecker::apply(it, r, QDateTime::currentDateTime()).isEmpty());
+
+        LiveItem n = it;
+        n.threshold = 1000;
+        n.value = QStringLiteral("1,500");
+        r.value = QStringLiteral("1,299");
+        QVERIFY(LiveChecker::apply(n, r, QDateTime::currentDateTime()).isEmpty());   // noaniq — xabar yo'q
+        LiveItem p = it;
+        p.threshold = 1000;
+        p.value = QStringLiteral("5000");
+        setLiveDecimalMark(p, live::DecimalMark::Comma);   // «1,299» = 1.299 < 1000 → xabar
+        QCOMPARE(liveDecimalMark(p), live::DecimalMark::Comma);
+        QVERIFY(!LiveChecker::apply(p, r, QDateTime::currentDateTime()).isEmpty());
+    }
+
+    // E03: saqlash xato bo'lsa tahrir oynasi yopilmaydi va soxta «saqlandi» chiqmaydi.
+    void e03_jonliTahrirSaqlanmasa()
+    {
+        LiveStore& ls = LiveStore::instance();
+        LiveItem it;
+        it.title = QStringLiteral("Narx");
+        it.url = QStringLiteral("https://narx.example/");
+        it.selector = QStringLiteral("{\"path\":\"#narx\"}");
+        it.kind = LiveKind::Son;
+        it.value = QStringLiteral("1,299");
+        const qint64 id = ls.add(it);
+        QVERIFY(id > 0);
+        auto* dlg = new LiveDialog(*ls.item(id));
+        QPointer<LiveDialog> guard(dlg);
+        QStringList xatolar;
+        notice::setHook([&](const QString& what, const QString&) { xatolar << what; });
+        QSignalSpy saved(dlg, &LiveDialog::saved);
+        dlg->show();
+        // Noaniq son: ogohlantirish ko'rinadi; vergulni tanlasak son o'qiladi.
+        auto* hint = dlg->findChild<QLabel*>(QStringLiteral("LiveDecimalHint"));
+        QVERIFY(hint && hint->text().contains(QStringLiteral("1,299")));
+        dlg->decimalMark()->setCurrentIndex(dlg->decimalMark()->findData(int(live::DecimalMark::Point)));
+        QVERIFY(hint->text().contains(QStringLiteral("1299")));
+        ls.setFailWritesForTest(true);
+        dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        ls.setFailWritesForTest(false);
+        QCOMPARE(xatolar.size(), 1);
+        QCOMPARE(saved.count(), 0);
+        QVERIFY(guard && guard->isVisible());
+        dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        QCOMPARE(saved.count(), 1);
+        QCOMPARE(liveDecimalMark(*ls.item(id)), live::DecimalMark::Point);
+        notice::setHook({});
+        QVERIFY(ls.remove(id));
     }
 };
 

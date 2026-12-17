@@ -82,7 +82,7 @@ public:
     // Ruxsat berilgan saytlar
     bool isSiteAllowed(const QString& site) const;
     void allowSite(const QString& site);
-    void removeSite(const QString& site);   // shu saytning barcha sahifalari ham o'chiriladi
+    bool removeSite(const QString& site);   // shu saytning barcha sahifalari ham o'chiriladi
     QStringList sites() const;
 
     // Indekslash: shu manzildagi eski parchalar almashtiriladi. Qaytadi: sahifa id (0 — xato).
@@ -94,10 +94,18 @@ public:
     bool hasPage(const QString& url) const;
 
     QList<MemoryPageInfo> pages(int limit = 200) const;   // eng yangisi birinchi
-    void removePage(qint64 id);
+    bool removePage(qint64 id);
     int pageCount() const;
     qint64 sizeBytes() const;        // bazadagi matn hajmi (taxminiy, baytda)
-    void clearAll();
+    // Hammasi bitta tranzaksiyada o'chadi; false — hech narsa o'chmadi (lastError()).
+    bool clearAll();
+    bool lastClearVacuumed() const { return vacuumed_; }   // disk fayli ham siqildimi
+    bool hasAnyData() const;          // sahifa, guruh yoki ruxsatli sayt bormi
+    // Har tozalash/o'chirishda oshadi: kechikkan saqlash ishlari shu bilan eskirganini biladi.
+    quint64 generation() const { return generation_; }
+    void bumpGeneration() { ++generation_; }
+    // Saqlash muddati bo'yicha eskirish chegarasi (soniyada; 0 — cheksiz).
+    static qint64 expiryCutoff(const QDateTime& now);
     // Saqlash muddati va hajm chegarasi (Settings) bo'yicha eskilarini o'chiradi. Qaytadi: nechta o'chdi.
     int prune(const QDateTime& now = QDateTime::currentDateTime());
 
@@ -113,12 +121,14 @@ private:
     MemoryStore() = default;
     bool migrate();
     bool exec(const QString& sql);
-    void deleteChunks(qint64 pageId);
+    bool deleteChunks(qint64 pageId);
 
     bool open_ = false;
     bool fts_ = false;
     QString lastError_;
     QString connection_ = QStringLiteral("robin-memory");
+    quint64 generation_ = 0;
+    bool vacuumed_ = false;
 };
 
 QString memoryKindName(MemoryKind k);

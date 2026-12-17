@@ -29,18 +29,30 @@ Storage& Storage::instance()
 
 bool Storage::open(const QString& path)
 {
+    // Bo'sh yo'l — avvalgi (yoki standart) fayl; «Qayta urinish» shu faylni qayta ochadi.
+    const QString file = !path.isEmpty() ? path
+        : !path_.isEmpty()               ? path_
+                                         : QDir(Settings::profileDir()).filePath(QStringLiteral("robin.sqlite"));
     if (open_) {
-        return true;
+        if (file == path_) {
+            return true;
+        }
+        // Boshqa faylga o'tish: avvalgisi yopiladi.
+        QSqlDatabase::database(connection_, false).close();
+        open_ = false;
     }
-    const QString file = path.isEmpty() ? QDir(Settings::profileDir()).filePath(QStringLiteral("robin.sqlite")) : path;
     if (!QSqlDatabase::isDriverAvailable(QStringLiteral("QSQLITE"))) {
         lastError_ = tr("SQLite drayveri (QSQLITE) topilmadi.");
         return false;
     }
-    QSqlDatabase d = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection_);
+    lastError_.clear();
+    path_ = file;
+    QSqlDatabase d = QSqlDatabase::contains(connection_) ? QSqlDatabase::database(connection_, false)
+                                                         : QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection_);
     d.setDatabaseName(file);
     if (!d.open()) {
         lastError_ = d.lastError().text();
+        emit statusChanged();
         return false;
     }
     exec(QStringLiteral("PRAGMA journal_mode=WAL"));
@@ -48,6 +60,11 @@ bool Storage::open(const QString& path)
     exec(QStringLiteral("PRAGMA synchronous=NORMAL"));
     exec(QStringLiteral("PRAGMA foreign_keys=ON"));
     open_ = migrate();
+    if (!open_) {
+        d.close();
+        QSqlDatabase::removeDatabase(connection_);
+    }
+    emit statusChanged();
     return open_;
 }
 
@@ -75,8 +92,15 @@ bool Storage::migrate()
     // Versiyalangan migratsiyalar: har bir qadam faqat bir marta bajariladi.
     int v = schemaVersion();
     QSqlDatabase d = db(connection_);
+    if (v < 0) {
+        lastError_ = tr("Baza versiyasini o'qib bo'lmadi.");
+        return false;
+    }
     if (v < 1) {
-        d.transaction();
+        if (!d.transaction()) {
+            lastError_ = d.lastError().text();
+            return false;
+        }
         const bool ok =
             exec(QStringLiteral("CREATE TABLE IF NOT EXISTS visits ("
                                 " id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -95,16 +119,21 @@ bool Storage::migrate()
                                    " (2,'GitHub','https://github.com/'),"
                                    " (3,'Wikipedia','https://uz.wikipedia.org/')"))
             && exec(QStringLiteral("PRAGMA user_version = 1"));
-        if (!ok) {
+        if (!ok || !d.commit()) {
+            if (ok) {
+                lastError_ = d.lastError().text();
+            }
             d.rollback();
             return false;
         }
-        d.commit();
         v = 1;
     }
     if (v < 2) {
         // 2: «Jonli bosh sahifa» — kuzatiladigan qiymatlar (LiveStore ishlatadi).
-        d.transaction();
+        if (!d.transaction()) {
+            lastError_ = d.lastError().text();
+            return false;
+        }
         const bool ok =
             exec(QStringLiteral("CREATE TABLE IF NOT EXISTS live_items ("
                                 " id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -120,16 +149,21 @@ bool Storage::migrate()
                                 " threshold_below INTEGER NOT NULL DEFAULT 1,"
                                 " pos INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0)"))
             && exec(QStringLiteral("PRAGMA user_version = 2"));
-        if (!ok) {
+        if (!ok || !d.commit()) {
+            if (ok) {
+                lastError_ = d.lastError().text();
+            }
             d.rollback();
             return false;
         }
-        d.commit();
         v = 2;
     }
     if (v < 3) {
         // 3: «Saytni moslash» — har sayt uchun qoidalar (JSON) va blok shablonlari (SiteStyleStore).
-        d.transaction();
+        if (!d.transaction()) {
+            lastError_ = d.lastError().text();
+            return false;
+        }
         const bool ok =
             exec(QStringLiteral("CREATE TABLE IF NOT EXISTS site_styles ("
                                 " domain TEXT PRIMARY KEY, rules TEXT NOT NULL,"
@@ -139,16 +173,21 @@ bool Storage::migrate()
                                    " kind TEXT NOT NULL, text TEXT NOT NULL,"
                                    " created_at INTEGER NOT NULL DEFAULT 0)"))
             && exec(QStringLiteral("PRAGMA user_version = 3"));
-        if (!ok) {
+        if (!ok || !d.commit()) {
+            if (ok) {
+                lastError_ = d.lastError().text();
+            }
             d.rollback();
             return false;
         }
-        d.commit();
         v = 3;
     }
     if (v < 4) {
         // 4: «Tildan mustaqil o'qish» — shaxsiy lug'at (DictionaryStore).
-        d.transaction();
+        if (!d.transaction()) {
+            lastError_ = d.lastError().text();
+            return false;
+        }
         const bool ok =
             exec(QStringLiteral("CREATE TABLE IF NOT EXISTS dictionary ("
                                 " id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -158,15 +197,24 @@ bool Storage::migrate()
                                 " source TEXT NOT NULL DEFAULT '',"
                                 " added_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0)"))
             && exec(QStringLiteral("PRAGMA user_version = 4"));
-        if (!ok) {
+        if (!ok || !d.commit()) {
+            if (ok) {
+                lastError_ = d.lastError().text();
+            }
             d.rollback();
             return false;
         }
-        d.commit();
         v = 4;
     }
     // Keyingi versiyalar shu yerga qo'shiladi: if (v < 5) { ... PRAGMA user_version = 5 }
-    return v == kSchemaVersion;
+    // Versiya faqat yakun muvaffaqiyatli bo'lgach qabul qilinadi — bazadan qayta o'qib tekshiramiz.
+    if (schemaVersion() != kSchemaVersion) {
+        if (lastError_.isEmpty()) {
+            lastError_ = tr("Baza versiyasi kutilganidan farq qiladi (%1).").arg(schemaVersion());
+        }
+        return false;
+    }
+    return true;
 }
 
 // ------------------------------------------------------------------ tashriflar
@@ -256,7 +304,11 @@ QList<Visit> Storage::suggestions(const QString& text, int limit) const
     f.replace(QLatin1Char('\\'), QLatin1String("\\\\")).replace(QLatin1Char('%'), QLatin1String("\\%"))
         .replace(QLatin1Char('_'), QLatin1String("\\_"));
     QSqlQuery q(db(connection_));
-    q.prepare(QStringLiteral("SELECT MAX(id), url, title, MAX(visited_at), COUNT(*) AS n FROM visits"
+    // Sarlavha — shu manzilning eng so'nggi tashrifidagi sarlavha (eski sarlavha adashtirmasin).
+    q.prepare(QStringLiteral("SELECT MAX(id), url,"
+                             " (SELECT v2.title FROM visits v2 WHERE v2.url = visits.url"
+                             "  ORDER BY v2.visited_at DESC, v2.id DESC LIMIT 1),"
+                             " MAX(visited_at), COUNT(*) AS n FROM visits"
                              " WHERE url LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\'"
                              " GROUP BY url ORDER BY n DESC, MAX(visited_at) DESC LIMIT ?"));
     const QString like = QLatin1Char('%') + f + QLatin1Char('%');
@@ -272,17 +324,33 @@ QList<Visit> Storage::suggestions(const QString& text, int limit) const
     return r;
 }
 
-void Storage::removeVisit(qint64 id)
+bool Storage::removeVisit(qint64 id)
 {
+    if (!open_) {
+        lastError_ = tr("Baza ochilmagan.");
+        return false;
+    }
     QSqlQuery q(db(connection_));
     q.prepare(QStringLiteral("DELETE FROM visits WHERE id=?"));
     q.addBindValue(id);
-    q.exec();
+    if (!q.exec()) {
+        lastError_ = q.lastError().text();
+        return false;
+    }
+    if (q.numRowsAffected() < 1) {
+        lastError_ = tr("Yozuv topilmadi (allaqachon o'chirilgan bo'lishi mumkin).");
+        return false;
+    }
     emit visitsChanged();
+    return true;
 }
 
-void Storage::clearVisits(const QDateTime& from, const QDateTime& to)
+int Storage::clearVisits(const QDateTime& from, const QDateTime& to)
 {
+    if (!open_) {
+        lastError_ = tr("Baza ochilmagan.");
+        return -1;
+    }
     QSqlQuery q(db(connection_));
     QString sql = QStringLiteral("DELETE FROM visits WHERE 1=1");
     if (from.isValid()) {
@@ -298,8 +366,13 @@ void Storage::clearVisits(const QDateTime& from, const QDateTime& to)
     if (to.isValid()) {
         q.addBindValue(to.toMSecsSinceEpoch());
     }
-    q.exec();
+    if (!q.exec()) {
+        lastError_ = q.lastError().text();
+        return -1;
+    }
+    const int n = q.numRowsAffected();
     emit visitsChanged();
+    return n;
 }
 
 int Storage::visitCount() const
@@ -322,7 +395,7 @@ qint64 Storage::addBookmark(const QString& title, const QString& url, const QStr
     q.prepare(QStringLiteral("INSERT INTO bookmarks(title,url,folder,created_at) VALUES(?,?,?,?)"));
     q.addBindValue(title);
     q.addBindValue(url);
-    q.addBindValue(folder);
+    q.addBindValue(folder.isNull() ? QStringLiteral("") : folder);   // NULL emas, bo'sh papka
     q.addBindValue(QDateTime::currentMSecsSinceEpoch());
     if (!q.exec()) {
         lastError_ = q.lastError().text();
@@ -332,25 +405,45 @@ qint64 Storage::addBookmark(const QString& title, const QString& url, const QStr
     return q.lastInsertId().toLongLong();
 }
 
-void Storage::updateBookmark(const Bookmark& b)
+bool Storage::updateBookmark(const Bookmark& b)
 {
+    if (!open_) {
+        lastError_ = tr("Baza ochilmagan.");
+        return false;
+    }
     QSqlQuery q(db(connection_));
     q.prepare(QStringLiteral("UPDATE bookmarks SET title=?, url=?, folder=? WHERE id=?"));
     q.addBindValue(b.title);
     q.addBindValue(b.url);
-    q.addBindValue(b.folder);
+    q.addBindValue(b.folder.isNull() ? QStringLiteral("") : b.folder);
     q.addBindValue(b.id);
-    q.exec();
+    if (!q.exec() || q.numRowsAffected() != 1) {
+        lastError_ = q.lastError().isValid() ? q.lastError().text() : tr("Xatcho'p topilmadi.");
+        return false;
+    }
     emit bookmarksChanged();
+    return true;
 }
 
-void Storage::removeBookmark(qint64 id)
+bool Storage::removeBookmark(qint64 id)
 {
+    if (!open_) {
+        lastError_ = tr("Baza ochilmagan.");
+        return false;
+    }
     QSqlQuery q(db(connection_));
     q.prepare(QStringLiteral("DELETE FROM bookmarks WHERE id=?"));
     q.addBindValue(id);
-    q.exec();
+    if (!q.exec()) {
+        lastError_ = q.lastError().text();
+        return false;
+    }
+    if (q.numRowsAffected() < 1) {
+        lastError_ = tr("Yozuv topilmadi (allaqachon o'chirilgan bo'lishi mumkin).");
+        return false;
+    }
     emit bookmarksChanged();
+    return true;
 }
 
 QList<Bookmark> Storage::bookmarks(const QString& filter) const
@@ -430,24 +523,45 @@ QList<QuickLink> Storage::quickLinks() const
     return r;
 }
 
-void Storage::setQuickLinks(const QList<QuickLink>& links)
+bool Storage::setQuickLinks(const QList<QuickLink>& links)
 {
     if (!open_) {
-        return;
+        lastError_ = tr("Baza ochilmagan.");
+        return false;
     }
+    // Hammasi bitta tranzaksiyada: biror qadam xato bersa — eski ro'yxat aslicha qoladi.
     QSqlDatabase d = db(connection_);
-    d.transaction();
-    exec(QStringLiteral("DELETE FROM quick_links"));
+    if (!d.transaction()) {
+        lastError_ = d.lastError().text();
+        return false;
+    }
+    bool ok = exec(QStringLiteral("DELETE FROM quick_links"));
     QSqlQuery q(d);
-    q.prepare(QStringLiteral("INSERT INTO quick_links(pos,title,url) VALUES(?,?,?)"));
-    for (int i = 0; i < links.size(); ++i) {
+    ok = ok && q.prepare(QStringLiteral("INSERT INTO quick_links(pos,title,url) VALUES(?,?,?)"));
+    for (int i = 0; ok && i < links.size(); ++i) {
+        if (quickLinkFailAt_ == i) {   // faqat sinovlar uchun: shu o'rinda yozish rad etiladi
+            lastError_ = QStringLiteral("test: rad etildi");
+            ok = false;
+            break;
+        }
         q.addBindValue(i);
         q.addBindValue(links[i].title);
         q.addBindValue(links[i].url);
-        q.exec();
+        if (!q.exec()) {
+            lastError_ = q.lastError().text();
+            ok = false;
+        }
     }
-    d.commit();
+    if (ok && !d.commit()) {
+        lastError_ = d.lastError().text();
+        ok = false;
+    }
+    if (!ok) {
+        d.rollback();
+        return false;
+    }
     emit quickLinksChanged();
+    return true;
 }
 
 } // namespace robin

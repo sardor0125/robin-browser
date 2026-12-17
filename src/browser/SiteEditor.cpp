@@ -340,7 +340,13 @@ void SiteEditor::save()
     if (!active_) {
         return;
     }
-    SiteStyleStore::instance().setRules(domain_, draft_);
+    if (!SiteStyleStore::instance().setRules(domain_, draft_)) {
+        // Tahrir (qoralama) joyida qoladi — qayta urinish mumkin.
+        emit message(tr("Saqlanmadi: %1. O'zgarishlar shu yerda turibdi — qayta urinib ko'ring.")
+                         .arg(SiteStyleStore::instance().lastError()),
+                     true);
+        return;
+    }
     saved_ = draft_;
     emit draftChanged();
     emit message(draft_.isEmpty() ? tr("%1 asl holida saqlandi.").arg(domain_)

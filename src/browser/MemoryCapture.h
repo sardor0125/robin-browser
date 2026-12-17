@@ -17,6 +17,7 @@
 #include <functional>
 
 class QNetworkAccessManager;
+class QTemporaryFile;
 
 namespace robin {
 
@@ -38,6 +39,9 @@ public:
     // Xotira yoqilgan, oyna maxfiy emas, sahifa maxfiy turdagi emas va (force bo'lmasa) sayt ruxsat etilgan.
     static bool allowed(const QUrl& url, bool privateWindow, bool force);
     static bool isPdfUrl(const QUrl& url);
+    // Kechikkan saqlash hali yozishi mumkinmi: xotira yoqilgan, ochiq, shu orada tozalanmagan,
+    // sayt ruxsati olinmagan (force bo'lmasa).
+    static bool stillValid(quint64 generation, bool force, const QString& cleanUrl);
 
     // Natija: saqlangan parchalar soni yoki xato matni.
     using Done = std::function<void(int chunks, const QString& error)>;
@@ -48,8 +52,9 @@ public:
     void restore(BrowserTab* tab, const MemoryTarget& target, std::function<void(bool found)> done = {});
 
 private:
-    void capturePdf(QPointer<BrowserTab> tab, const QUrl& url, const QString& title, Done done);
-    void indexPdfFile(const QString& path, const QString& url, const QString& title, Done done);
+    void capturePdf(QPointer<BrowserTab> tab, const QUrl& url, const QString& title, quint64 gen, bool force, Done done);
+    void indexPdfFile(const QString& path, const QString& url, const QString& title, quint64 gen, bool force,
+                      Done done, QTemporaryFile* tmp);
     QNetworkAccessManager* net();
 
     QNetworkAccessManager* net_ = nullptr;

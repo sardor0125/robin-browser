@@ -1518,11 +1518,11 @@ private slots:
             QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("Primary"))->isEnabled());
         }
         st.clearAll();
-        QCOMPARE(st.applyImport(imp), 2);
+        QCOMPARE(st.applyImport(imp).added, 2);
         QCOMPARE(st.rules(QStringLiteral("misol.test")).size(), 2);
         QCOMPARE(st.templates().size(), 1);
         // Takror import — yangi qoida yo'q.
-        QCOMPARE(st.applyImport(imp), 0);
+        QCOMPARE(st.applyImport(imp).added, 0);
         QCOMPARE(st.rules(QStringLiteral("misol.test")).size(), 2);
 
         // Boshqa format, versiya, katta fayl, buzuq JSON — butunlay rad etiladi.

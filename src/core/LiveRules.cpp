@@ -77,26 +77,44 @@ Found firstNumber(const std::string& s, size_t from = 0)
     return f;
 }
 
-std::optional<double> toNumber(const std::string& raw)
+// Ajratgichlardan qaysi biri kasr ekanini topadi (npos — kasr yo'q).
+size_t decimalPosition(const std::string& raw, DecimalMark mark)
 {
     const size_t lastComma = raw.rfind(',');
     const size_t lastDot = raw.rfind('.');
-    std::string digits;
-    size_t decimalPos = std::string::npos;
-    if (lastComma != std::string::npos && lastDot != std::string::npos) {
-        decimalPos = std::max(lastComma, lastDot);   // ikkalasi bo'lsa — oxirgisi kasr
-    } else {
-        const size_t sep = lastComma != std::string::npos ? lastComma : lastDot;
-        if (sep != std::string::npos) {
-            const char ch = raw[sep];
-            const auto count = std::count(raw.begin(), raw.end(), ch);
-            const size_t after = raw.size() - sep - 1;
-            // Bitta ajratgich va orqasida aynan 3 raqam — ming ajratgichi («1,299», «12.500»).
-            if (count == 1 && after != 3) {
-                decimalPos = sep;
-            }
-        }
+    if (lastComma == std::string::npos && lastDot == std::string::npos) {
+        return std::string::npos;
     }
+    if (mark == DecimalMark::Point) {
+        // Nuqta kasr, vergul — ming. Bir necha nuqta bo'lsa («1.234.567») ular ming ajratgich.
+        return std::count(raw.begin(), raw.end(), '.') == 1 ? lastDot : std::string::npos;
+    }
+    if (mark == DecimalMark::Comma) {
+        return std::count(raw.begin(), raw.end(), ',') == 1 ? lastComma : std::string::npos;
+    }
+    if (lastComma != std::string::npos && lastDot != std::string::npos) {
+        return std::max(lastComma, lastDot);   // ikkalasi bo'lsa — oxirgisi kasr
+    }
+    const size_t sep = lastComma != std::string::npos ? lastComma : lastDot;
+    const char ch = raw[sep];
+    const auto count = std::count(raw.begin(), raw.end(), ch);
+    if (count != 1) {
+        return std::string::npos;   // «1 234 567» yoki «1,234,567» — faqat ming guruhlari
+    }
+    // Butun qismi 0 bo'lsa («0.125», «0,005») — bu albatta kasr: ming guruhi 0 bilan boshlanmaydi.
+    const std::string intPart = raw.substr(0, sep);
+    if (!intPart.empty() && intPart.find_first_not_of('0') == std::string::npos) {
+        return sep;
+    }
+    const size_t after = raw.size() - sep - 1;
+    // Bitta ajratgich va orqasida aynan 3 raqam — ming ajratgichi («1,299», «12.500»).
+    return after != 3 ? sep : std::string::npos;
+}
+
+std::optional<double> toNumber(const std::string& raw, DecimalMark mark)
+{
+    const size_t decimalPos = decimalPosition(raw, mark);
+    std::string digits;
     for (size_t k = 0; k < raw.size(); ++k) {
         if (isDigit(raw[k])) {
             digits += raw[k];
@@ -116,14 +134,14 @@ std::optional<double> toNumber(const std::string& raw)
 
 } // namespace
 
-std::optional<double> parseNumber(const std::string& utf8)
+std::optional<double> parseNumber(const std::string& utf8, DecimalMark mark)
 {
     const std::string s = simplify(utf8);
     const Found f = firstNumber(s);
     if (f.start == std::string::npos) {
         return std::nullopt;
     }
-    auto v = toNumber(f.raw);
+    auto v = toNumber(f.raw, mark);
     if (!v) {
         return v;
     }
@@ -143,6 +161,24 @@ std::optional<double> parseNumber(const std::string& utf8)
         break;
     }
     return v;
+}
+
+bool ambiguousNumber(const std::string& utf8)
+{
+    const Found f = firstNumber(simplify(utf8));
+    if (f.start == std::string::npos) {
+        return false;
+    }
+    const std::string& raw = f.raw;
+    const auto commas = std::count(raw.begin(), raw.end(), ',');
+    const auto dots = std::count(raw.begin(), raw.end(), '.');
+    if (commas + dots != 1) {
+        return false;
+    }
+    const size_t sep = raw.find_first_of(",.");
+    const std::string intPart = raw.substr(0, sep);
+    const bool zero = !intPart.empty() && intPart.find_first_not_of('0') == std::string::npos;
+    return !zero && raw.size() - sep - 1 == 3;
 }
 
 bool looksNumeric(const std::string& utf8)

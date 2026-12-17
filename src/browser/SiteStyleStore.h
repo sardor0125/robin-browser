@@ -52,33 +52,52 @@ struct SiteImport {
     bool usable() const { return fatal.isEmpty() && (ruleCount() > 0 || !templates.isEmpty()); }
 };
 
+// Import natijasi: nechta qo'shildi, takror yoki chegara sabab rad etildi.
+struct SiteImportResult {
+    bool ok = false;
+    QString error;
+    int added = 0;
+    int duplicate = 0;
+    int rejected = 0;
+    int addedTemplates = 0;
+    int duplicateTemplates = 0;
+    int rejectedTemplates = 0;
+};
+
 class SiteStyleStore : public QObject {
     Q_OBJECT
 public:
     static SiteStyleStore& instance();
 
     QList<SiteRule> rules(const QString& domain) const;
-    void setRules(const QString& domain, const QList<SiteRule>& rules);   // bo'sh — sayt o'chiriladi
-    void clearDomain(const QString& domain);
+    // Bo'sh ro'yxat — sayt o'chiriladi. false — saqlanmadi (lastError()), avvalgi holat qoladi.
+    bool setRules(const QString& domain, const QList<SiteRule>& rules);
+    bool clearDomain(const QString& domain);
     QList<QPair<QString, int>> summary() const;   // domen va qoidalar soni (alifbo tartibida)
     int siteCount() const;
-    void clearAll();                               // qoidalar ham, shablonlar ham
+    bool clearAll();                               // qoidalar ham, shablonlar ham (bitta tranzaksiyada)
 
     QList<SiteTemplate> templates() const;
     qint64 addTemplate(const QString& kind, const QString& text);   // takror bo'lsa — mavjudining id'si
-    void removeTemplate(qint64 id);
+    bool removeTemplate(qint64 id);
 
     QByteArray exportPackage() const;
     static SiteImport parsePackage(const QByteArray& data);
     // Import: mavjud qoidalarga qo'shiladi (takrorlari tashlanadi), sayt boshiga 100 tagacha.
-    // Qaytadi: qo'shilgan qoidalar soni.
-    int applyImport(const SiteImport& imp);
+    // bitta tranzaksiyada yoziladi; sonlar faqat muvaffaqiyatli yakundan keyin to'g'ri.
+    SiteImportResult applyImport(const SiteImport& imp);
+    QString lastError() const { return lastError_; }
+    void setFailWritesForTest(bool on) { failWrites_ = on; }
 
 signals:
     void changed();
 
 private:
     SiteStyleStore() = default;
+    bool writeRules(const QString& domain, const QList<SiteRule>& rules);   // tranzaksiyasiz, signalsiz
+
+    QString lastError_;
+    bool failWrites_ = false;
 };
 
 // Manzildan saqlash kaliti (domen). Internet sahifasi bo'lmasa — bo'sh.

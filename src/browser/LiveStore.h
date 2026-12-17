@@ -9,6 +9,8 @@
 #include <QObject>
 #include <QString>
 
+#include "LiveRules.h"
+
 #include <optional>
 
 namespace robin {
@@ -48,17 +50,29 @@ public:
     QList<LiveItem> items() const;             // pos bo'yicha
     std::optional<LiveItem> item(qint64 id) const;
     qint64 add(LiveItem item);                 // oxiriga qo'shiladi; qaytadi: id (0 — xato)
-    bool update(const LiveItem& item);
-    void remove(qint64 id);
+    bool update(const LiveItem& item);        // false — saqlanmadi (lastError())
+    bool remove(qint64 id);
     QList<qint64> due(const QDateTime& now) const;   // tekshirish vaqti kelganlar
     int count() const;
-    void clear();
+    bool clear();
+    QString lastError() const { return lastError_; }
+    void setFailWritesForTest(bool on) { failWrites_ = on; }
 
 signals:
     void changed();
 
 private:
     LiveStore() = default;
+    bool canWrite() const;
+
+    mutable QString lastError_;
+    bool failWrites_ = false;
 };
+
+// Son qiymatning kasr belgisi (selector JSON'idagi «decimal» kaliti; yo'q bo'lsa — Auto).
+live::DecimalMark liveDecimalMark(const LiveItem& item);
+void setLiveDecimalMark(LiveItem& item, live::DecimalMark mark);
+// Qiymatni shu yozuv uchun tanlangan kasr belgisi bilan songa aylantiradi.
+std::optional<double> liveNumber(const LiveItem& item, const QString& value);
 
 } // namespace robin

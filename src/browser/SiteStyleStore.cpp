@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QSet>
 #include <QSqlDatabase>
+#include <QSqlError>
 #include <QSqlQuery>
 #include <QUrl>
 #include <QVariant>
@@ -233,10 +234,11 @@ QList<SiteRule> SiteStyleStore::rules(const QString& domain) const
     return {};
 }
 
-void SiteStyleStore::setRules(const QString& domain, const QList<SiteRule>& rules)
+bool SiteStyleStore::writeRules(const QString& domain, const QList<SiteRule>& rules)
 {
-    if (domain.isEmpty() || !ready()) {
-        return;
+    if (failWrites_) {   // faqat sinovlar uchun
+        lastError_ = QStringLiteral("test: yozish rad etildi");
+        return false;
     }
     QSqlQuery q(conn());
     if (rules.isEmpty()) {
@@ -248,13 +250,34 @@ void SiteStyleStore::setRules(const QString& domain, const QList<SiteRule>& rule
         q.addBindValue(QString::fromUtf8(rulesToJson(rules.mid(0, int(site::kMaxRulesPerSite)))));
         q.addBindValue(QDateTime::currentSecsSinceEpoch());
     }
-    q.exec();
-    emit changed();
+    if (!q.exec()) {
+        lastError_ = q.lastError().text();
+        return false;
+    }
+    return true;
 }
 
-void SiteStyleStore::clearDomain(const QString& domain)
+bool SiteStyleStore::setRules(const QString& domain, const QList<SiteRule>& rules)
 {
-    setRules(domain, {});
+    lastError_.clear();
+    if (domain.isEmpty()) {
+        lastError_ = tr("Sayt nomi bo'sh.");
+        return false;
+    }
+    if (!ready()) {
+        lastError_ = tr("Baza ochilmagan: %1").arg(Storage::instance().lastError());
+        return false;
+    }
+    if (!writeRules(domain, rules)) {
+        return false;
+    }
+    emit changed();
+    return true;
+}
+
+bool SiteStyleStore::clearDomain(const QString& domain)
+{
+    return setRules(domain, {});
 }
 
 QList<QPair<QString, int>> SiteStyleStore::summary() const
@@ -284,15 +307,32 @@ int SiteStyleStore::siteCount() const
     return 0;
 }
 
-void SiteStyleStore::clearAll()
+bool SiteStyleStore::clearAll()
 {
+    lastError_.clear();
     if (!ready()) {
-        return;
+        lastError_ = tr("Baza ochilmagan: %1").arg(Storage::instance().lastError());
+        return false;
     }
-    QSqlQuery q(conn());
-    q.exec(QStringLiteral("DELETE FROM site_styles"));
-    q.exec(QStringLiteral("DELETE FROM site_templates"));
+    QSqlDatabase d = conn();
+    if (!d.transaction()) {
+        lastError_ = d.lastError().text();
+        return false;
+    }
+    QSqlQuery q(d);
+    bool ok = q.exec(QStringLiteral("DELETE FROM site_styles")) && q.exec(QStringLiteral("DELETE FROM site_templates"));
+    if (!ok) {
+        lastError_ = q.lastError().text();
+    }
+    if (!ok || !d.commit()) {
+        if (ok) {
+            lastError_ = d.lastError().text();
+        }
+        d.rollback();
+        return false;
+    }
     emit changed();
+    return true;
 }
 
 QList<SiteTemplate> SiteStyleStore::templates() const
@@ -325,29 +365,41 @@ qint64 SiteStyleStore::addTemplate(const QString& kind, const QString& text)
     if (all.size() >= int(site::kMaxTemplates)) {
         return 0;
     }
+    if (failWrites_) {
+        lastError_ = QStringLiteral("test: yozish rad etildi");
+        return 0;
+    }
     QSqlQuery q(conn());
     q.prepare(QStringLiteral("INSERT INTO site_templates(kind, text, created_at) VALUES(?,?,?)"));
     q.addBindValue(kind);
     q.addBindValue(t);
     q.addBindValue(QDateTime::currentSecsSinceEpoch());
     if (!q.exec()) {
+        lastError_ = q.lastError().text();
         return 0;
     }
     const qint64 id = q.lastInsertId().toLongLong();
-    emit changed();
+    if (!signalsBlocked()) {
+        emit changed();
+    }
     return id;
 }
 
-void SiteStyleStore::removeTemplate(qint64 id)
+bool SiteStyleStore::removeTemplate(qint64 id)
 {
     if (!ready()) {
-        return;
+        lastError_ = tr("Baza ochilmagan.");
+        return false;
     }
     QSqlQuery q(conn());
     q.prepare(QStringLiteral("DELETE FROM site_templates WHERE id = ?"));
     q.addBindValue(id);
-    q.exec();
+    if (!q.exec()) {
+        lastError_ = q.lastError().text();
+        return false;
+    }
     emit changed();
+    return true;
 }
 
 QByteArray SiteStyleStore::exportPackage() const
@@ -489,29 +541,78 @@ SiteImport SiteStyleStore::parsePackage(const QByteArray& data)
     return imp;
 }
 
-int SiteStyleStore::applyImport(const SiteImport& imp)
+SiteImportResult SiteStyleStore::applyImport(const SiteImport& imp)
 {
+    SiteImportResult res;
+    lastError_.clear();
     if (!imp.usable()) {
-        return 0;
+        return res;
     }
-    int added = 0;
-    const QSignalBlocker block(this);
-    for (const auto& s : imp.sites) {
-        QList<SiteRule> cur = rules(s.first);
-        for (const SiteRule& r : s.second) {
-            if (!cur.contains(r) && cur.size() < int(site::kMaxRulesPerSite)) {
-                cur << r;
-                ++added;
+    if (!ready()) {
+        res.ok = false;
+        res.error = tr("Baza ochilmagan: %1").arg(Storage::instance().lastError());
+        return res;
+    }
+    // Hammasi bitta tranzaksiyada: biror yozuv xato bersa — hech narsa qo'shilmaydi va sonlar 0 qoladi.
+    QSqlDatabase d = conn();
+    if (!d.transaction()) {
+        res.ok = false;
+        res.error = d.lastError().text();
+        return res;
+    }
+    SiteImportResult tmp;
+    bool ok = true;
+    {
+        const QSignalBlocker block(this);
+        for (const auto& s : imp.sites) {
+            QList<SiteRule> cur = rules(s.first);
+            bool any = false;
+            for (const SiteRule& r : s.second) {
+                if (cur.contains(r)) {
+                    ++tmp.duplicate;
+                } else if (cur.size() >= int(site::kMaxRulesPerSite)) {
+                    ++tmp.rejected;
+                } else {
+                    cur << r;
+                    ++tmp.added;
+                    any = true;
+                }
+            }
+            if (any && !writeRules(s.first, cur)) {
+                ok = false;
+                break;
             }
         }
-        setRules(s.first, cur);
+        for (int i = 0; ok && i < imp.templates.size(); ++i) {
+            const SiteTemplate& t = imp.templates.at(i);
+            bool dup = false;
+            for (const SiteTemplate& x : templates()) {
+                dup = dup || (x.kind == t.kind && x.text == t.text);
+            }
+            if (dup) {
+                ++tmp.duplicateTemplates;
+                continue;
+            }
+            if (addTemplate(t.kind, t.text) == 0) {
+                if (!lastError_.isEmpty()) {
+                    ok = false;
+                } else {
+                    ++tmp.rejectedTemplates;   // shablonlar soni chegarasi
+                }
+            } else {
+                ++tmp.addedTemplates;
+            }
+        }
     }
-    for (const SiteTemplate& t : imp.templates) {
-        addTemplate(t.kind, t.text);
+    if (!ok || !d.commit()) {
+        res.ok = false;
+        res.error = ok ? d.lastError().text() : lastError_;
+        d.rollback();
+        return res;
     }
-    blockSignals(false);
+    tmp.ok = true;
     emit changed();
-    return added;
+    return tmp;
 }
 
 } // namespace robin

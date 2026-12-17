@@ -1,5 +1,7 @@
 #include "LiveCards.h"
 
+#include "Notice.h"
+
 #include <algorithm>
 
 #include "Icons.h"
@@ -55,8 +57,8 @@ QString liveDiffText(const LiveItem& item)
         return {};
     }
     if (item.kind == LiveKind::Son) {
-        const auto a = live::parseNumber(item.prevValue.toStdString());
-        const auto b = live::parseNumber(item.value.toStdString());
+        const auto a = liveNumber(item, item.prevValue);
+        const auto b = liveNumber(item, item.value);
         if (a && b) {
             const double d = *b - *a;
             QString t = (d > 0 ? QStringLiteral("▲ ") : d < 0 ? QStringLiteral("▼ ") : QString()) + signedNumber(d);
@@ -174,8 +176,8 @@ LiveCard::LiveCard(const LiveItem& item, QWidget* parent)
     }
     QString diffColor = sub;
     if (item_.kind == LiveKind::Son && !item_.prevValue.isEmpty()) {
-        const auto a = live::parseNumber(item_.prevValue.toStdString());
-        const auto b = live::parseNumber(item_.value.toStdString());
+        const auto a = liveNumber(item_, item_.prevValue);
+        const auto b = liveNumber(item_, item_.value);
         if (a && b && *b != *a) {
             diffColor = (*b > *a ? pal.muvaffaqiyat : pal.xato).name();
         }
@@ -232,7 +234,9 @@ void LiveCard::showMenu(const QPoint& globalPos)
         auto* dlg = new LiveDialog(*fresh, window());
         dlg->open();
     } else if (a == del) {
-        LiveStore::instance().remove(item_.id);
+        if (!LiveStore::instance().remove(item_.id) && !LiveStore::instance().lastError().isEmpty()) {
+            notice::failed(window(), tr("Karta o'chirilmadi."), LiveStore::instance().lastError());
+        }
     }
 }
 

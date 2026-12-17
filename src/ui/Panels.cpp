@@ -1,5 +1,7 @@
 #include "Panels.h"
 
+#include "Notice.h"
+
 #include "Graphics.h"
 
 #include "BrowserWindow.h"
@@ -219,7 +221,9 @@ HistoryPage::HistoryPage(bool maxfiy, QWidget* parent)
         } else if (a == openNew) {
             emit openUrl(u, true);
         } else if (a == del) {
-            Storage::instance().removeVisit(id);
+            if (!Storage::instance().removeVisit(id)) {
+                notice::failed(this, tr("Tashrif tarixdan o'chirilmadi."), Storage::instance().lastError());
+            }
         }
     });
 }
@@ -293,7 +297,9 @@ void HistoryPage::clearMenu()
                  tr("«%1» davridagi tashriflar o'chiriladi. Buni qaytarib bo'lmaydi.").arg(a->text()), tr("O'chirish"))) {
         return;
     }
-    Storage::instance().clearVisits(from, {});
+    if (Storage::instance().clearVisits(from, {}) < 0) {
+        notice::failed(this, tr("Tarix tozalanmadi."), Storage::instance().lastError());
+    }
 }
 
 // ------------------------------------------------------------------ BookmarksPage
@@ -358,19 +364,29 @@ BookmarksPage::BookmarksPage(QWidget* parent)
                 connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
                 ok = dlg.exec() == QDialog::Accepted;
                 if (ok && !e->text().trimmed().isEmpty()) {
+                    int failed = 0;
                     for (Bookmark b : Storage::instance().bookmarks()) {
                         if (b.folder == folder) {
                             b.folder = e->text().trimmed();
-                            Storage::instance().updateBookmark(b);
+                            failed += Storage::instance().updateBookmark(b) ? 0 : 1;
                         }
+                    }
+                    if (failed > 0) {
+                        notice::failed(this, tr("%1 ta xatcho'p yangi papkaga o'tmadi.").arg(failed),
+                                       Storage::instance().lastError());
                     }
                 }
             } else if (a == del) {
+                int failed = 0;
                 for (Bookmark b : Storage::instance().bookmarks()) {
                     if (b.folder == folder) {
                         b.folder.clear();
-                        Storage::instance().updateBookmark(b);
+                        failed += Storage::instance().updateBookmark(b) ? 0 : 1;
                     }
+                }
+                if (failed > 0) {
+                    notice::failed(this, tr("%1 ta xatcho'p papkadan chiqarilmadi.").arg(failed),
+                                   Storage::instance().lastError());
                 }
             }
             return;
@@ -395,7 +411,9 @@ BookmarksPage::BookmarksPage(QWidget* parent)
                 }
             }
         } else if (a == del) {
-            Storage::instance().removeBookmark(id);
+            if (!Storage::instance().removeBookmark(id)) {
+                notice::failed(this, tr("Xatcho'p o'chirilmadi."), Storage::instance().lastError());
+            }
         }
     });
 }
@@ -784,7 +802,10 @@ BookmarkDialog::BookmarkDialog(qint64 id, const QString& title, const QString& u
         QPushButton* del = bb->addButton(tr("O'chirish"), QDialogButtonBox::DestructiveRole);
         del->setObjectName(QStringLiteral("Danger"));
         connect(del, &QPushButton::clicked, this, [this] {
-            Storage::instance().removeBookmark(id_);
+            if (!Storage::instance().removeBookmark(id_)) {
+                notice::failed(this, tr("Xatcho'p o'chirilmadi."), Storage::instance().lastError());
+                return;
+            }
             reject();
         });
     }
@@ -808,9 +829,13 @@ BookmarkDialog::BookmarkDialog(qint64 id, const QString& title, const QString& u
             b.title = t;
             b.url = r.url.toString();
             b.folder = folder;
-            Storage::instance().updateBookmark(b);
-        } else {
-            Storage::instance().addBookmark(t, r.url.toString(), folder);
+            if (!Storage::instance().updateBookmark(b)) {
+                notice::failed(this, tr("Xatcho'p saqlanmadi."), Storage::instance().lastError());
+                return;   // oyna ochiq qoladi — yozilganlar yo'qolmaydi
+            }
+        } else if (Storage::instance().addBookmark(t, r.url.toString(), folder) == 0) {
+            notice::failed(this, tr("Xatcho'p saqlanmadi."), Storage::instance().lastError());
+            return;
         }
         accept();
     });

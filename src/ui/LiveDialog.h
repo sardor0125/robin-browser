@@ -35,6 +35,7 @@ public:
     QCheckBox* thresholdBox() const { return thOn_; }
     QComboBox* thresholdDirection() const { return thDir_; }
     QDoubleSpinBox* thresholdValue() const { return thValue_; }
+    QComboBox* decimalMark() const { return decimal_; }
     QRadioButton* wholeTableButton() const { return wholeTable_; }
 
 signals:
@@ -43,6 +44,7 @@ signals:
 private:
     void build(bool isNew);
     void updateKind();
+    void updateDecimalHint();
     void save();
 
     bool isNew_ = true;
@@ -58,6 +60,9 @@ private:
     QCheckBox* thOn_ = nullptr;
     QComboBox* thDir_ = nullptr;
     QDoubleSpinBox* thValue_ = nullptr;
+    QComboBox* decimal_ = nullptr;
+    QWidget* decimalRow_ = nullptr;
+    QLabel* decimalHint_ = nullptr;
 };
 
 // Qiymatni ko'rsatish uchun yordamchilar (kartalar va dialog uchun umumiy).

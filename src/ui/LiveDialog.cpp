@@ -1,5 +1,7 @@
 #include "LiveDialog.h"
 
+#include "Notice.h"
+
 #include "LiveRules.h"
 
 #include <QButtonGroup>
@@ -12,6 +14,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QLocale>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QRadioButton>
@@ -157,9 +160,37 @@ void LiveDialog::build(bool isNew)
     th->addWidget(thDir_);
     thOn_->setChecked(item_.thresholdOn);
     thDir_->setCurrentIndex(item_.thresholdBelow ? 0 : 1);
+    // E01: kasr belgisi. «1,299» kabi noaniq qiymatda foydalanuvchi tanlaydi.
+    decimal_ = new QComboBox(this);
+    decimal_->setObjectName(QStringLiteral("LiveDecimal"));
+    decimal_->addItem(tr("Avtomatik"), int(live::DecimalMark::Auto));
+    decimal_->addItem(tr("Nuqta — 1,299.50"), int(live::DecimalMark::Point));
+    decimal_->addItem(tr("Vergul — 1.299,50"), int(live::DecimalMark::Comma));
+    decimal_->setCurrentIndex(decimal_->findData(int(liveDecimalMark(item_))));
+    decimalHint_ = new QLabel(this);
+    decimalHint_->setObjectName(QStringLiteral("LiveDecimalHint"));
+    decimalHint_->setWordWrap(true);
+    decimalHint_->setStyleSheet(QStringLiteral("font-size: 12px;"));
+    auto* decRow = new QWidget(this);
+    auto* decV = new QVBoxLayout(decRow);
+    decV->setContentsMargins(0, 0, 0, 0);
+    decV->setSpacing(4);
+    decV->addWidget(decimal_);
+    decV->addWidget(decimalHint_);
+    form->addRow(tr("Kasr belgisi"), decRow);
+    decimalRow_ = decRow;
+    connect(decimal_, &QComboBox::currentIndexChanged, this, [this] {
+        setLiveDecimalMark(item_, live::DecimalMark(decimal_->currentData().toInt()));
+        updateDecimalHint();
+        if (!thOn_->isChecked()) {
+            if (const auto n = liveNumber(item_, item_.value)) {
+                thValue_->setValue(*n);
+            }
+        }
+    });
     if (item_.thresholdOn) {
         thValue_->setValue(item_.threshold);
-    } else if (const auto n = live::parseNumber(item_.value.toStdString())) {
+    } else if (const auto n = liveNumber(item_, item_.value)) {
         thValue_->setValue(*n);
     }
     auto sync = [this] {
@@ -206,6 +237,12 @@ void LiveDialog::updateKind()
         item_ = fresh;
     }
     const bool number = item_.kind == LiveKind::Son;
+    if (decimal_) {
+        // Yangi tanlovda qayta yaratilgan item_ ga avvalgi kasr tanlovi qaytariladi.
+        setLiveDecimalMark(item_, live::DecimalMark(decimal_->currentData().toInt()));
+        decimalRow_->setVisible(number);
+        updateDecimalHint();
+    }
     thRow_->setEnabled(number);
     thRow_->setToolTip(number ? QString() : tr("Chegara faqat son qiymatlar uchun"));
     if (!number) {
@@ -216,6 +253,21 @@ void LiveDialog::updateKind()
         text = text.left(300) + QStringLiteral("…");
     }
     preview_->setText(text.isEmpty() ? tr("(bo'sh)") : text);
+}
+
+void LiveDialog::updateDecimalHint()
+{
+    const bool unsure = live::DecimalMark(decimal_->currentData().toInt()) == live::DecimalMark::Auto
+        && live::ambiguousNumber(item_.value.toStdString());
+    if (unsure) {
+        decimalHint_->setText(tr("«%1» ming ham, kasr ham bo'lishi mumkin. Kasr belgisini tanlang — "
+                                 "tanlanmaguncha chegara xabari berilmaydi.").arg(item_.value.simplified().left(30)));
+    } else if (const auto n = liveNumber(item_, item_.value)) {
+        decimalHint_->setText(tr("Son sifatida o'qiladi: %1").arg(QLocale::c().toString(*n, 'g', 12)));
+    } else {
+        decimalHint_->clear();
+    }
+    decimalHint_->setVisible(!decimalHint_->text().isEmpty());
 }
 
 void LiveDialog::save()
@@ -231,13 +283,21 @@ void LiveDialog::save()
     if (isNew_) {
         item_.nextAt = now.addSecs(qint64(item_.intervalMin) * 60);
         id = LiveStore::instance().add(item_);
+        if (id <= 0) {
+            // E03: saqlanmasa oyna yopilmaydi — kiritilganlar yo'qolmaydi.
+            notice::failed(this, tr("Bosh sahifaga qo'shilmadi."), LiveStore::instance().lastError());
+            return;
+        }
     } else {
         // Oraliq qisqargan bo'lsa — keyingi tekshiruv ham yaqinlashadi.
         const QDateTime byInterval = (item_.valueAt.isValid() ? item_.valueAt : now).addSecs(qint64(item_.intervalMin) * 60);
         if (!item_.nextAt.isValid() || (item_.failCount == 0 && byInterval < item_.nextAt)) {
             item_.nextAt = byInterval;
         }
-        LiveStore::instance().update(item_);
+        if (!LiveStore::instance().update(item_)) {
+            notice::failed(this, tr("O'zgarishlar saqlanmadi."), LiveStore::instance().lastError());
+            return;
+        }
     }
     if (id > 0) {
         emit saved(id);

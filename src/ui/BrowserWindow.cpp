@@ -49,6 +49,7 @@
 #include <QInputDialog>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -304,6 +305,35 @@ void BrowserWindow::buildUi()
     editBar_ = new SiteEditBar(right);
     v->addWidget(editBar_);
     connect(editBar_, &SiteEditBar::closeClicked, this, &BrowserWindow::finishSiteEdit);
+    // Asosiy baza ochilmagan bo'lsa — doimiy ko'rinib turadigan ogohlantirish (tarix jimgina yo'qolmasin).
+    {
+        auto* note = new QFrame(right);
+        note->setObjectName(QStringLiteral("StorageNotice"));
+        note->setAttribute(Qt::WA_StyledBackground);
+        note->setStyleSheet(QStringLiteral("#StorageNotice { background: %1; border-bottom: 1px solid %2; }")
+                                .arg(Theme::instance().palette().xato.lighter(185).name(),
+                                     Theme::instance().palette().xato.name()));
+        auto* nl = new QHBoxLayout(note);
+        nl->setContentsMargins(14, 6, 10, 6);
+        auto* text = new QLabel(note);
+        text->setWordWrap(true);
+        text->setStyleSheet(QStringLiteral("color: #3a1010;"));
+        auto* retry = new QPushButton(tr("Qayta urinish"), note);
+        nl->addWidget(text, 1);
+        nl->addWidget(retry);
+        v->addWidget(note);
+        auto refresh = [note, text] {
+            Storage& st = Storage::instance();
+            note->setVisible(!st.isOpen());
+            if (!st.isOpen()) {
+                text->setText(tr("Tarix, xatcho'plar va tezkor havolalar hozir saqlanmayapti: baza ochilmadi.%1")
+                                  .arg(st.lastError().isEmpty() ? QString() : QStringLiteral(" (%1)").arg(st.lastError())));
+            }
+        };
+        refresh();
+        connect(&Storage::instance(), &Storage::statusChanged, note, refresh);
+        connect(retry, &QPushButton::clicked, note, [] { Storage::instance().open(); });
+    }
     content_ = new QWidget(right);
     content_->setObjectName(QStringLiteral("ContentArea"));
     content_->setAttribute(Qt::WA_StyledBackground);
@@ -2169,7 +2199,8 @@ void BrowserWindow::captureForMemory(BrowserTab* t, bool force, bool announce)
             return;
         }
         if (announce) {
-            self->showToast(error.isEmpty() ? tr("Sahifa xotirada eslab qolindi (%1 ta parcha).").arg(chunks) : error);
+            const QString ok = tr("Sahifa xotirada eslab qolindi (%1 ta parcha).").arg(chunks);
+            self->showToast(chunks > 0 ? (error.isEmpty() ? ok : ok + QLatin1Char(' ') + error) : error);
         }
         if (tab) {
             emit self->memoryCaptured(tab, chunks, error);
@@ -2205,8 +2236,11 @@ void BrowserWindow::memoryAction(const QString& action)
     const QString site = memtext::siteKey(u);
     if (action == QLatin1String("forgetSite")) {
         if (!site.isEmpty()) {
-            ms.removeSite(site);
-            showToast(tr("%1 xotiradan chiqarildi").arg(site));
+            if (ms.removeSite(site)) {
+                showToast(tr("%1 xotiradan chiqarildi").arg(site));
+            } else {
+                showToast(tr("%1 xotiradan chiqarilmadi: %2").arg(site, ms.lastError()));
+            }
         }
     } else if (action == QLatin1String("rememberSite")) {
         if (!u.isValid() || memtext::isSensitiveUrl(u)) {

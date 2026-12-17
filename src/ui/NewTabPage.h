@@ -69,6 +69,7 @@ private:
     void layoutOverlays();
     void showCustomizeMenu();
     void editLink(int index);
+    bool saveLinks(const QList<QuickLink>& l);   // xatoda sababini aytadi, eski ro'yxat qoladi
     void updateResume();
     void relayout();
     NtpLook look() const;

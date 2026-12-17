@@ -3,6 +3,7 @@
 #include "Icons.h"
 #include "MemoryStore.h"
 #include "MemoryText.h"
+#include "Notice.h"
 #include "Settings.h"
 #include "Theme.h"
 
@@ -388,7 +389,9 @@ void MemoryPage::reload()
             } else if (a == nt) {
                 emit openTarget(target, true);
             } else if (a == del) {
-                MemoryStore::instance().removePage(id);
+                if (!MemoryStore::instance().removePage(id)) {
+                    notice::failed(this, tr("Sahifa xotiradan o'chirilmadi."), MemoryStore::instance().lastError());
+                }
             }
         };
     };
@@ -502,7 +505,11 @@ void MemoryPage::sitesMenu()
     for (const QString& s : sites) {
         QMenu* sub = m.addMenu(s);
         sub->addAction(Icons::get(Ic::Trash), tr("Xotiradan chiqarish (sahifalari ham o'chadi)"), this,
-                       [s] { MemoryStore::instance().removeSite(s); });
+                       [this, s] {
+                           if (!MemoryStore::instance().removeSite(s)) {
+                               notice::failed(this, tr("Sayt xotiradan chiqarilmadi."), MemoryStore::instance().lastError());
+                           }
+                       });
     }
     m.exec(QCursor::pos());
     rebuildSite();

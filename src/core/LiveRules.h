@@ -16,8 +16,16 @@ namespace robin::live {
 constexpr int kMinIntervalMin = 15;
 constexpr int kMaxIntervalMin = 24 * 60;
 
+// Kasr belgisi: Auto — matndan aniqlanadi; Point — «1,299.50»; Comma — «1.299,50».
+enum class DecimalMark { Auto, Point, Comma };
+
 // Matndagi birinchi sonni qaytaradi (bo'shliq, NBSP, tor bo'shliq, vergul/nuqta ajratgichlari bilan).
-std::optional<double> parseNumber(const std::string& utf8);
+// Auto: «0.125», «0,005» — kasr (bosh 0 dan keyingi ajratgich doim kasr); «1,299» / «12.500» — ming.
+std::optional<double> parseNumber(const std::string& utf8, DecimalMark mark = DecimalMark::Auto);
+
+// «1,299» yoki «1.250» kabi: bitta ajratgich, orqasida aynan 3 raqam — ming ham, kasr ham bo'lishi
+// mumkin. Bunday qiymatda kasr belgisini foydalanuvchi tanlashi kerak.
+bool ambiguousNumber(const std::string& utf8);
 
 // Qiymat «son» sifatida kuzatilishi mumkinmi: qisqa matn, ichida aynan bitta son.
 bool looksNumeric(const std::string& utf8);

@@ -76,6 +76,7 @@ void LiveChecker::shutdown()
     }
     queue_.clear();
     batch_.clear();
+    manual_.clear();
     delete page_;
 }
 
@@ -105,6 +106,7 @@ void LiveChecker::checkNow(qint64 id)
             return;
         }
     }
+    manual_.insert(id);
     enqueue(id, true);
     // Ketma-ket bosilgan bir nechta «Hozir yangilash» bitta yuklashga yig'ilishi uchun keyingi aylanishda.
     QTimer::singleShot(0, this, &LiveChecker::runNext);
@@ -125,7 +127,19 @@ void LiveChecker::enqueue(qint64 id, bool front)
 
 void LiveChecker::runNext()
 {
-    if (!batch_.isEmpty() || queue_.isEmpty()) {
+    if (!batch_.isEmpty()) {
+        return;
+    }
+    // E02: pauzada navbatdagi avtomatik ishlar boshlanmaydi (vaqti kelganda qayta navbatga tushadi);
+    // foydalanuvchi o'zi «Hozir yangilash» bosganlari bajariladi.
+    if (Settings::instance().livePaused()) {
+        for (int i = queue_.size() - 1; i >= 0; --i) {
+            if (!manual_.contains(queue_[i])) {
+                queue_.removeAt(i);
+            }
+        }
+    }
+    if (queue_.isEmpty()) {
         return;
     }
     const qint64 first = queue_.takeFirst();
@@ -138,7 +152,7 @@ void LiveChecker::runNext()
     // Shu sahifadagi boshqa navbatdagi qiymatlar ham shu yuklashda olinadi.
     for (int i = queue_.size() - 1; i >= 0; --i) {
         const auto o = LiveStore::instance().item(queue_[i]);
-        if (o && o->url == it->url) {
+        if (o && o->url == it->url && (!Settings::instance().livePaused() || manual_.contains(queue_[i]))) {
             batch_ << queue_.takeAt(i);
         }
     }
@@ -294,9 +308,16 @@ void LiveChecker::finishBatch(const QHash<qint64, LiveResult>& results)
         if (!it) {
             continue;
         }
+        manual_.remove(id);
         const LiveResult r = results.value(id);
         const QString msg = apply(*it, r, now);
-        LiveStore::instance().update(*it);
+        // E03: bazaga yozilmagan natija uchun «yangilandi» belgisi va xabar chiqmaydi —
+        // karta va bildirishnoma bir xil holatni ko'rsatsin. Keyingi urinishda qaytadan tekshiriladi.
+        if (!LiveStore::instance().update(*it)) {
+            qWarning("Robin: jonli qiymat saqlanmadi: %s", qPrintable(LiveStore::instance().lastError()));
+            emit checked(id, false);
+            continue;
+        }
         emit checked(id, r.ok);
         if (!msg.isEmpty()) {
             emit alert(id, it->title, msg);
@@ -334,9 +355,13 @@ QString LiveChecker::apply(LiveItem& item, const LiveResult& r, const QDateTime&
 
     QStringList parts;
     if (item.kind == LiveKind::Son && item.thresholdOn) {
-        const auto nowNum = live::parseNumber(r.value.toStdString());
-        const auto oldNum = before.isEmpty() ? std::optional<double>() : live::parseNumber(before.toStdString());
-        if (nowNum && live::thresholdCrossed(oldNum, *nowNum, {true, item.threshold, item.thresholdBelow})) {
+        const auto nowNum = liveNumber(item, r.value);
+        const auto oldNum = before.isEmpty() ? std::optional<double>() : liveNumber(item, before);
+        // E01: «1,299» kabi noaniq son kasr belgisi tanlanmaguncha chegara xabarini bermaydi —
+        // noto'g'ri o'qilgan son yolg'on xabarga olib kelmasin.
+        const bool unsure = liveDecimalMark(item) == live::DecimalMark::Auto
+            && (live::ambiguousNumber(r.value.toStdString()) || (!before.isEmpty() && live::ambiguousNumber(before.toStdString())));
+        if (nowNum && !unsure && live::thresholdCrossed(oldNum, *nowNum, {true, item.threshold, item.thresholdBelow})) {
             parts << (item.thresholdBelow ? tr("%1 — siz belgilagan %2 dan past yoki teng.")
                                           : tr("%1 — siz belgilagan %2 dan yuqori yoki teng."))
                          .arg(r.value, formatNumber(item.threshold));

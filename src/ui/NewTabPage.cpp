@@ -1,5 +1,7 @@
 #include "NewTabPage.h"
 
+#include "Notice.h"
+
 #include "DesignPicker.h"
 #include "Icons.h"
 #include "LiveCards.h"
@@ -767,13 +769,13 @@ void NewTabPage::rebuildLinks()
                 editLink(i);
             } else if (a == left && i > 0) {
                 l.swapItemsAt(i, i - 1);
-                Storage::instance().setQuickLinks(l);
+                saveLinks(l);
             } else if (a == right && i < l.size() - 1) {
                 l.swapItemsAt(i, i + 1);
-                Storage::instance().setQuickLinks(l);
+                saveLinks(l);
             } else if (a == del) {
                 l.removeAt(i);
-                Storage::instance().setQuickLinks(l);
+                saveLinks(l);
             }
         });
         tiles.append(tile);
@@ -811,6 +813,15 @@ bool NewTabPage::linksFit() const
         && links_->geometry().bottom() <= group_->height();
 }
 
+bool NewTabPage::saveLinks(const QList<QuickLink>& l)
+{
+    if (Storage::instance().setQuickLinks(l)) {
+        return true;
+    }
+    notice::failed(this, tr("Tezkor havolalar saqlanmadi. Avvalgi ro'yxat o'zgarmadi."), Storage::instance().lastError());
+    return false;
+}
+
 void NewTabPage::editLink(int index)
 {
     QList<QuickLink> l = Storage::instance().quickLinks();
@@ -824,7 +835,7 @@ void NewTabPage::editLink(int index)
     } else {
         l.append({title, url});
     }
-    Storage::instance().setQuickLinks(l);
+    saveLinks(l);
 }
 
 void NewTabPage::showCustomizeMenu()

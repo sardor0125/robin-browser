@@ -44,14 +44,14 @@ jobs:
         shell: cmd
         run: ctest --test-dir build -L core --output-on-failure
 
+      # Oyna sinovlari ham majburiy: biri yiqilsa paket yig'ilmaydi (tahlil J01).
       - name: Sinovlar (oyna, WebEngine)
         id: gui
-        continue-on-error: true
         shell: cmd
         run: ctest --test-dir build -R "^test_" --output-on-failure --timeout 300
 
       - name: Xato bergan oyna sinovlari tafsiloti
-        if: steps.gui.outcome == 'failure'
+        if: failure() && steps.gui.outcome == 'failure'
         shell: pwsh
         run: |
           Get-ChildItem build\test-results\*.txt | ForEach-Object {
@@ -244,4 +244,5 @@ jobs:
             smoke.png
             perf/
             build/Testing/Temporary/LastTest.log
+            build/test-results/
           if-no-files-found: ignore

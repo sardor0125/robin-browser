@@ -2,6 +2,8 @@
 
 #include "Storage.h"
 
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -129,9 +131,23 @@ std::optional<LiveItem> LiveStore::item(qint64 id) const
     return std::nullopt;
 }
 
-qint64 LiveStore::add(LiveItem it)
+bool LiveStore::canWrite() const
 {
     if (!ready()) {
+        lastError_ = tr("Baza ochilmagan.");
+        return false;
+    }
+    if (failWrites_) {
+        lastError_ = QStringLiteral("sinov: yozuv rad etildi");
+        return false;
+    }
+    lastError_.clear();
+    return true;
+}
+
+qint64 LiveStore::add(LiveItem it)
+{
+    if (!canWrite()) {
         return 0;
     }
     QSqlQuery m(conn());
@@ -145,7 +161,8 @@ qint64 LiveStore::add(LiveItem it)
     bindAll(q, it);
     q.addBindValue(QDateTime::currentSecsSinceEpoch());
     if (!q.exec()) {
-        qWarning("Robin: jonli qiymatni saqlab bo'lmadi: %s", qPrintable(q.lastError().text()));
+        lastError_ = q.lastError().text();
+        qWarning("Robin: jonli qiymatni saqlab bo'lmadi: %s", qPrintable(lastError_));
         return 0;
     }
     const qint64 id = q.lastInsertId().toLongLong();
@@ -155,7 +172,11 @@ qint64 LiveStore::add(LiveItem it)
 
 bool LiveStore::update(const LiveItem& it)
 {
-    if (!ready() || it.id <= 0) {
+    if (!canWrite()) {
+        return false;
+    }
+    if (it.id <= 0) {
+        lastError_ = tr("Yozuv topilmadi.");
         return false;
     }
     QSqlQuery q(conn());
@@ -164,23 +185,32 @@ bool LiveStore::update(const LiveItem& it)
                              "notify_change=?,threshold_on=?,threshold=?,threshold_below=?,pos=? WHERE id=?"));
     bindAll(q, it);
     q.addBindValue(it.id);
-    const bool ok = q.exec() && q.numRowsAffected() > 0;
-    if (ok) {
-        emit changed();
+    if (!q.exec()) {
+        lastError_ = q.lastError().text();
+        return false;
     }
-    return ok;
+    if (q.numRowsAffected() < 1) {
+        lastError_ = tr("Yozuv topilmadi (o'chirilgan bo'lishi mumkin).");
+        return false;
+    }
+    emit changed();
+    return true;
 }
 
-void LiveStore::remove(qint64 id)
+bool LiveStore::remove(qint64 id)
 {
-    if (!ready()) {
-        return;
+    if (!canWrite()) {
+        return false;
     }
     QSqlQuery q(conn());
     q.prepare(QStringLiteral("DELETE FROM live_items WHERE id = ?"));
     q.addBindValue(id);
-    q.exec();
+    if (!q.exec()) {
+        lastError_ = q.lastError().text();
+        return false;
+    }
     emit changed();
+    return q.numRowsAffected() > 0;
 }
 
 QList<qint64> LiveStore::due(const QDateTime& now) const
@@ -212,14 +242,42 @@ int LiveStore::count() const
     return 0;
 }
 
-void LiveStore::clear()
+bool LiveStore::clear()
 {
-    if (!ready()) {
-        return;
+    if (!canWrite()) {
+        return false;
     }
     QSqlQuery q(conn());
-    q.exec(QStringLiteral("DELETE FROM live_items"));
+    if (!q.exec(QStringLiteral("DELETE FROM live_items"))) {
+        lastError_ = q.lastError().text();
+        return false;
+    }
     emit changed();
+    return true;
+}
+
+live::DecimalMark liveDecimalMark(const LiveItem& item)
+{
+    const QString d = QJsonDocument::fromJson(item.selector.toUtf8()).object().value(QStringLiteral("decimal")).toString();
+    return d == QLatin1String("point")   ? live::DecimalMark::Point
+         : d == QLatin1String("comma") ? live::DecimalMark::Comma
+                                       : live::DecimalMark::Auto;
+}
+
+void setLiveDecimalMark(LiveItem& item, live::DecimalMark mark)
+{
+    QJsonObject o = QJsonDocument::fromJson(item.selector.toUtf8()).object();
+    if (mark == live::DecimalMark::Auto) {
+        o.remove(QStringLiteral("decimal"));
+    } else {
+        o.insert(QStringLiteral("decimal"), mark == live::DecimalMark::Point ? QStringLiteral("point") : QStringLiteral("comma"));
+    }
+    item.selector = QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+std::optional<double> liveNumber(const LiveItem& item, const QString& value)
+{
+    return live::parseNumber(value.toStdString(), liveDecimalMark(item));
 }
 
 } // namespace robin

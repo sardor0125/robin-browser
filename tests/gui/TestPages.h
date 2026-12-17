@@ -110,17 +110,17 @@ private:
 
 PageServer* g_server = nullptr;
 
-QUrl page(const QString& file, const QString& host = QStringLiteral("ensiklopediya.test"))
+[[maybe_unused]] QUrl page(const QString& file, const QString& host = QStringLiteral("ensiklopediya.test"))
 {
     return QUrl(QStringLiteral("http://%1/%2").arg(host, file));
 }
 
-bool loaded(BrowserTab* t, const QString& title)
+[[maybe_unused]] bool loaded(BrowserTab* t, const QString& title)
 {
     return test::waitFor([&] { return !t->isLoading() && t->view() && t->view()->page()->title() == title; });
 }
 
-QVariant js(BrowserTab* t, const QString& code)
+[[maybe_unused]] QVariant js(BrowserTab* t, const QString& code)
 {
     QVariant out;
     bool done = false;
@@ -133,7 +133,7 @@ QVariant js(BrowserTab* t, const QString& code)
 }
 
 // Robin'ning o'z dunyosida (ApplicationWorld) — sayt skriptlari ko'rmaydigan joyda.
-QVariant appJs(BrowserTab* t, const QString& code)
+[[maybe_unused]] QVariant appJs(BrowserTab* t, const QString& code)
 {
     QVariant out;
     bool done = false;
@@ -145,7 +145,7 @@ QVariant appJs(BrowserTab* t, const QString& code)
     return out;
 }
 
-int indexOf(const BrowserWindow& w, const BrowserTab* t)
+[[maybe_unused]] int indexOf(const BrowserWindow& w, const BrowserTab* t)
 {
     for (int i = 0; i < w.tabCount(); ++i) {
         if (w.tabAt(i) == t) {
@@ -155,7 +155,7 @@ int indexOf(const BrowserWindow& w, const BrowserTab* t)
     return -1;
 }
 
-QStringList urls(const NavigationController* nav)
+[[maybe_unused]] QStringList urls(const NavigationController* nav)
 {
     QStringList l;
     for (const auto& e : nav->entries()) {
