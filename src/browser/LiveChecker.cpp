@@ -81,7 +81,7 @@ void LiveChecker::shutdown()
 
 void LiveChecker::tick()
 {
-    if (Settings::instance().livePaused()) {
+    if (!timer_ || !timer_->isActive() || Settings::instance().livePaused()) {
         return;
     }
     for (qint64 id : LiveStore::instance().due(QDateTime::currentDateTime())) {
@@ -95,8 +95,19 @@ void LiveChecker::checkNow(qint64 id)
     if (batch_.contains(id)) {
         return;
     }
+    // Shu sahifa hozir yuklanayotgan bo'lsa — qiymat o'sha yuklashning o'zidan olinadi.
+    const auto it = LiveStore::instance().item(id);
+    if (it && page_ && !loadDone_ && !batch_.isEmpty()) {
+        const auto cur = LiveStore::instance().item(batch_.first());
+        if (cur && cur->url == it->url) {
+            queue_.removeAll(id);
+            batch_ << id;
+            return;
+        }
+    }
     enqueue(id, true);
-    runNext();
+    // Ketma-ket bosilgan bir nechta «Hozir yangilash» bitta yuklashga yig'ilishi uchun keyingi aylanishda.
+    QTimer::singleShot(0, this, &LiveChecker::runNext);
 }
 
 void LiveChecker::enqueue(qint64 id, bool front)

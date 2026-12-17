@@ -201,6 +201,7 @@ void BrowserTab::createView()
     p->setAudioMuted(muted_);
     connect(view_, &WebView::backRequested, this, &BrowserTab::back);
     connect(view_, &WebView::forwardRequested, this, &BrowserTab::forward);
+    connect(view_, &WebView::liveAddRequested, this, &BrowserTab::liveAddRequested);
 }
 
 WebPage* BrowserTab::ensurePage()

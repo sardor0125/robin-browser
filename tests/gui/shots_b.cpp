@@ -2,6 +2,11 @@
 // Ishlatish: tools/make_screenshots.sh <build> <papka> robin_shots_b
 
 #include "AppInit.h"
+#include <QWebEnginePage>
+#include <QWebEngineScript>
+#include "WebView.h"
+#include "BrowserTab.h"
+#include "LivePicker.h"
 #include "BrowserWindow.h"
 #include "LiveDialog.h"
 #include "LiveStore.h"
@@ -210,6 +215,31 @@ int main(int argc, char* argv[])
         }
     }};
     steps << Step{500, [&] { shot(win, QStringLiteral("B3_qoshish_oynasi")); }};
+    steps << Step{0, [&] {
+        for (QWidget* w : QApplication::topLevelWidgets()) {
+            if (w->objectName() == QLatin1String("LiveDialog")) {
+                w->close();
+            }
+        }
+        win->addTab(page(QStringLiteral("live.html")));
+    }};
+    steps << Step{2500, [&] { win->startLivePick(); }};
+    steps << Step{800, [&] {
+        if (BrowserTab* t = win->currentTab(); t && t->view()) {
+            t->view()->page()->runJavaScript(QStringLiteral(
+                "document.getElementById('kurs').dispatchEvent(new MouseEvent('mouseover', {bubbles: true}))"),
+                QWebEngineScript::ApplicationWorld);
+        }
+    }};
+    steps << Step{900, [&] { shot(win, QStringLiteral("B3_tanlash_rejimi")); }};
+    steps << Step{0, [&] {
+        if (win->livePicker()) {
+            win->livePicker()->cancel();
+        }
+        win->openPanel(QStringLiteral("settings"));
+    }};
+    steps << Step{600, [&] { scrollSettingsTo(win, QStringLiteral("JONLI BOSH SAHIFA")); }};
+    steps << Step{500, [&] { shot(win, QStringLiteral("B3_jonli_sozlamalari")); }};
     steps << Step{300, [&] { app.quit(); }};
 
     auto runner = std::make_shared<std::function<void(int)>>();

@@ -5,6 +5,7 @@
 
 #include "DownloadManager.h"
 #include "Icons.h"
+#include "LiveStore.h"
 #include "MemoryPanel.h"
 #include "MemoryStore.h"
 #include "ProfileManager.h"
@@ -863,6 +864,37 @@ SettingsPage::SettingsPage(bool maxfiy, QWidget* parent)
     muted(tr("Hammasi faqat shu kompyuterda saqlanadi va hech qayerga yuborilmaydi. Faqat siz «Xotira» panelida "
              "ruxsat bergan saytlar eslab qolinadi. Maxfiy oyna, kirish, to'lov va parol maydoni bor sahifalar, "
              "forma ichidagi yozuvlar hech qachon yozilmaydi. Muddat yoki hajm oshsa, eng eskilari o'zi o'chadi."));
+
+    // Jonli bosh sahifa
+    section(tr("JONLI BOSH SAHIFA"));
+    auto* livePause = new QCheckBox(tr("Tekshiruvni to'xtatib turish"), holder);
+    livePause->setObjectName(QStringLiteral("LivePaused"));
+    livePause->setChecked(s.livePaused());
+    l->addWidget(livePause);
+    auto* liveNotify = new QCheckBox(tr("Windows bildirishnomasi ham chiqsin"), holder);
+    liveNotify->setObjectName(QStringLiteral("LiveSystemNotify"));
+    liveNotify->setChecked(s.liveSystemNotify());
+    l->addWidget(liveNotify);
+    auto* liveClear = new QPushButton(tr("Jonli kartalarni o'chirish"), holder);
+    liveClear->setObjectName(QStringLiteral("Danger"));
+    liveClear->setEnabled(LiveStore::instance().count() > 0);
+    l->addWidget(liveClear);
+    connect(&LiveStore::instance(), &LiveStore::changed, liveClear,
+            [liveClear] { liveClear->setEnabled(LiveStore::instance().count() > 0); });
+    connect(livePause, &QCheckBox::toggled, this, [](bool on) { Settings::instance().setLivePaused(on); });
+    connect(liveNotify, &QCheckBox::toggled, this, [](bool on) { Settings::instance().setLiveSystemNotify(on); });
+    connect(liveClear, &QPushButton::clicked, this, [this] {
+        if (confirm(this, tr("Jonli qiymatlarni o'chirish"),
+                    tr("Yangi varaqdagi barcha jonli kartalar va ularning oldingi qiymatlari o'chiriladi."),
+                    tr("O'chirish"))) {
+            LiveStore::instance().clear();
+            emit message(tr("Jonli bosh sahifa tozalandi"));
+        }
+    });
+    muted(tr("Qiymat qo'shish: sahifada o'ng tugmani bosib «Bosh sahifaga qo'shish» ni tanlang. Robin har bir "
+             "qiymatni siz tanlagan oraliqda (eng tez — 15 daqiqada bir marta) tekshiradi, sayt «keyinroq» desa "
+             "kutadi. Windows bildirishnomasi faqat Robin oynasi faol bo'lmaganda chiqadi. Tekshirib bo'lmasa, karta eski qiymatni vaqti bilan ko'rsatadi. Maxfiy oyna, kirish va "
+             "to'lov sahifalari kuzatilmaydi."));
 
     // Ruxsatlar va maxfiylik
     section(tr("RUXSATLAR VA MAXFIYLIK"));

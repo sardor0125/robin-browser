@@ -227,6 +227,11 @@ void Toast::show(const QString& text, const QString& action, std::function<void(
     timer_->start(ms);
 }
 
+QString Toast::text() const
+{
+    return text_->text();
+}
+
 void Toast::reposition()
 {
     if (!parentWidget()) {

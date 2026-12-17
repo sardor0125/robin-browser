@@ -77,6 +77,19 @@ void WebView::contextMenuEvent(QContextMenuEvent* e)
     if (QAction* w = page()->action(QWebEnginePage::OpenLinkInNewWindow)) {
         menu->removeAction(w);
     }
+    // Internet sahifasidagi qiymatni yangi varaqdagi «Jonli bosh sahifa»ga qo'shish.
+    const QString scheme = page()->url().scheme().toLower();
+    if (scheme == QLatin1String("http") || scheme == QLatin1String("https")) {
+        menu->addSeparator();
+        QAction* live = menu->addAction(tr("Bosh sahifaga qo'shish (qiymatni kuzatish)…"));
+        live->setObjectName(QStringLiteral("LiveAddAction"));
+        QPointer<WebView> self(this);
+        connect(live, &QAction::triggered, this, [self] {
+            if (self) {
+                emit self->liveAddRequested();
+            }
+        });
+    }
     menu->setAttribute(Qt::WA_DeleteOnClose, true);
     menu->popup(e->globalPos());
 }

@@ -70,6 +70,7 @@ public:
     explicit Toast(QWidget* parent = nullptr);
     void show(const QString& text, const QString& action = {}, std::function<void()> onAction = {}, int ms = 4500);
     void reposition();
+    QString text() const;   // hozirgi xabar matni (sinovlar uchun)
 
 private:
     QLabel* text_;

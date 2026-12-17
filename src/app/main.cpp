@@ -55,6 +55,7 @@ int main(int argc, char* argv[])
         }
     }
     first->show();
+    startBackgroundServices();
 
     const int rc = app.exec();
     shutdownApplication();   // oynalar profil va QApplication'dan oldin yopiladi

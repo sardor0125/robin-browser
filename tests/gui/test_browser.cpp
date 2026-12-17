@@ -20,6 +20,11 @@
 #include "MemoryPanel.h"
 #include "MemoryStore.h"
 #include "MemoryText.h"
+#include "LiveChecker.h"
+#include "LiveDialog.h"
+#include "LivePicker.h"
+#include "LiveStore.h"
+#include "Overlays.h"
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -34,11 +39,18 @@
 #include <QDateTime>
 #include <QTest>
 #include <QWebEnginePage>
+#include <QWebEngineScript>
 #include <QBuffer>
 #include <QNetworkProxy>
 #include <QPainter>
 #include <QPdfWriter>
 #include <QSignalSpy>
+#include <QComboBox>
+#include <QCheckBox>
+#include <QDoubleSpinBox>
+#include <QLabel>
+#include <QPushButton>
+#include <QRadioButton>
 
 using namespace robin;
 
@@ -59,6 +71,10 @@ public:
     }
 
     void addFile(const QString& path, const QByteArray& body) { extra_.insert(path, body); }
+    void removeFile(const QString& path) { extra_.remove(path); }
+    // Shu yo'lga HTTP holati (masalan "429 Too Many Requests") qaytariladi; bo'sh — oddiy.
+    void setStatus(const QString& path, const QByteArray& status) { status_.insert(path, status); }
+    int hits(const QString& path) const { return hits_.value(path); }
 
 private:
     void handle(QTcpSocket* s)
@@ -89,7 +105,11 @@ private:
         }
         QByteArray body;
         QByteArray status = "200 OK";
-        if (method == "POST") {
+        hits_[path] += 1;
+        if (!status_.value(path).isEmpty()) {
+            status = status_.value(path);
+            body = "<!doctype html><title>Cheklov</title>keyinroq";
+        } else if (method == "POST") {
             body = "<!doctype html><meta charset=utf-8><title>Forma yuborildi</title><h1>Forma qabul qilindi</h1>";
         } else if (extra_.contains(path)) {
             body = extra_.value(path);
@@ -117,6 +137,8 @@ private:
     QString dir_;
     QHash<QTcpSocket*, QByteArray> buf_;
     QHash<QString, QByteArray> extra_;
+    QHash<QString, QByteArray> status_;
+    QHash<QString, int> hits_;
 };
 
 PageServer* g_server = nullptr;
@@ -169,20 +191,26 @@ struct Captured {
     QString error;
 };
 
-Captured waitCapture(BrowserWindow& w, BrowserTab* t, int timeout = 15000)
-{
-    Captured c;
-    QMetaObject::Connection con = QObject::connect(&w, &BrowserWindow::memoryCaptured, &w,
-        [&](BrowserTab* tab, int chunks, const QString& error) {
-            if (tab == t) {
-                c.ok = true;
-                c.chunks = chunks;
-                c.error = error;
-            }
+// Oyna yaratilishi bilan ulanadi: eslab qolish sahifa yuklanishi davomida (loaded() kutilayotganda)
+// tugab qolsa ham natija yo'qolmaydi (tez kompyuterda shunday bo'ladi).
+struct CaptureLog {
+    explicit CaptureLog(BrowserWindow& w)
+    {
+        QObject::connect(&w, &BrowserWindow::memoryCaptured, &w, [this](BrowserTab* tab, int chunks, const QString& error) {
+            Captured c;
+            c.ok = true;
+            c.chunks = chunks;
+            c.error = error;
+            got.insert(tab, c);
         });
-    test::waitFor([&] { return c.ok; }, timeout);
-    QObject::disconnect(con);
-    return c;
+    }
+    QHash<BrowserTab*, Captured> got;
+};
+
+Captured waitCapture(CaptureLog& log, BrowserTab* t, int timeout = 15000)
+{
+    test::waitFor([&] { return log.got.contains(t); }, timeout);
+    return log.got.take(t);
 }
 
 bool hasHit(const QString& q, const QString& urlPart = {})
@@ -642,11 +670,12 @@ private slots:
         prepareMemory();
         Settings::instance().setMemoryEnabled(false);
         BrowserWindow w(false);
+        CaptureLog cap(w);
         w.setMemoryCaptureDelay(0);
         w.show();
         BrowserTab* t = w.addTab(page(QStringLiteral("memory_article.html")));
         QVERIFY(loaded(t, QStringLiteral("Dizayn qo'llanmasi")));
-        QVERIFY(!waitCapture(w, t, 1500).ok);
+        QVERIFY(!waitCapture(cap, t, 1500).ok);
         QCOMPARE(MemoryStore::instance().pageCount(), 0);
         Settings::instance().setMemoryEnabled(true);
     }
@@ -656,11 +685,12 @@ private slots:
         prepareMemory();
         MemoryStore::instance().removeSite(QStringLiteral("ensiklopediya.test"));
         BrowserWindow w(false);
+        CaptureLog cap(w);
         w.setMemoryCaptureDelay(0);
         w.show();
         BrowserTab* t = w.addTab(page(QStringLiteral("memory_article.html")));
         QVERIFY(loaded(t, QStringLiteral("Dizayn qo'llanmasi")));
-        QVERIFY(!waitCapture(w, t, 1500).ok);
+        QVERIFY(!waitCapture(cap, t, 1500).ok);
         QCOMPARE(MemoryStore::instance().pageCount(), 0);
     }
 
@@ -668,11 +698,12 @@ private slots:
     {
         prepareMemory();
         BrowserWindow w(false);
+        CaptureLog cap(w);
         w.setMemoryCaptureDelay(0);
         w.show();
         BrowserTab* t = w.addTab(page(QStringLiteral("memory_article.html")));
         QVERIFY(loaded(t, QStringLiteral("Dizayn qo'llanmasi")));
-        const Captured c = waitCapture(w, t);
+        const Captured c = waitCapture(cap, t);
         QVERIFY2(c.ok, "sahifa eslab qolinmadi");
         QVERIFY2(c.error.isEmpty(), qPrintable(c.error));
         QVERIFY(c.chunks > 3);
@@ -699,11 +730,12 @@ private slots:
     {
         prepareMemory();
         BrowserWindow w(false);
+        CaptureLog cap(w);
         w.setMemoryCaptureDelay(0);
         w.show();
         BrowserTab* t = w.addTab(page(QStringLiteral("kirish.html")));
         QVERIFY(loaded(t, QStringLiteral("Kirish")));
-        const Captured c = waitCapture(w, t);
+        const Captured c = waitCapture(cap, t);
         QVERIFY(c.ok);
         QVERIFY(!c.error.isEmpty());
         QCOMPARE(MemoryStore::instance().pageCount(), 0);
@@ -716,11 +748,12 @@ private slots:
     {
         prepareMemory();
         BrowserWindow w(true);
+        CaptureLog cap(w);
         w.setMemoryCaptureDelay(0);
         w.show();
         BrowserTab* t = w.addTab(page(QStringLiteral("memory_article.html")));
         QVERIFY(loaded(t, QStringLiteral("Dizayn qo'llanmasi")));
-        QVERIFY(!waitCapture(w, t, 1500).ok);
+        QVERIFY(!waitCapture(cap, t, 1500).ok);
         QCOMPARE(MemoryStore::instance().pageCount(), 0);
     }
 
@@ -728,12 +761,13 @@ private slots:
     {
         prepareMemory();
         BrowserWindow w(false);
+        CaptureLog cap(w);
         w.setMemoryCaptureDelay(0);
         w.resize(1000, 700);
         w.show();
         BrowserTab* t = w.addTab(page(QStringLiteral("memory_article.html")));
         QVERIFY(loaded(t, QStringLiteral("Dizayn qo'llanmasi")));
-        QVERIFY(waitCapture(w, t).ok);
+        QVERIFY(waitCapture(cap, t).ok);
         // O'qish chizig'i — ekranning yuqori uchdan biri: kerakli xatboshini o'sha yerga keltiramiz.
         js(t, QStringLiteral("var e=document.getElementById('maqsad');"
                              "window.scrollTo(0, e.getBoundingClientRect().top + scrollY - innerHeight*0.3 + 4); 1"));
@@ -776,12 +810,13 @@ private slots:
     {
         prepareMemory();
         BrowserWindow w(false);
+        CaptureLog cap(w);
         w.setMemoryCaptureDelay(0);
         w.resize(1000, 700);
         w.show();
         BrowserTab* t = w.addTab(page(QStringLiteral("memory_article.html")));
         QVERIFY(loaded(t, QStringLiteral("Dizayn qo'llanmasi")));
-        QVERIFY(waitCapture(w, t).ok);
+        QVERIFY(waitCapture(cap, t).ok);
         const auto hits = MemoryStore::instance().search(QStringLiteral("kontrast"));
         QVERIFY(!hits.isEmpty());
         MemoryTarget tg;
@@ -801,11 +836,12 @@ private slots:
     {
         prepareMemory();
         BrowserWindow w(false);
+        CaptureLog cap(w);
         w.setMemoryCaptureDelay(0);
         w.show();
         BrowserTab* t = w.addTab(page(QStringLiteral("video.html")));
         QVERIFY(loaded(t, QStringLiteral("Video dars")));
-        const Captured c = waitCapture(w, t);
+        const Captured c = waitCapture(cap, t);
         QVERIFY(c.ok);
         QVERIFY2(c.error.isEmpty(), qPrintable(c.error));
         const auto hits = MemoryStore::instance().search(QStringLiteral("gradient"));
@@ -866,16 +902,202 @@ private slots:
     {
         prepareMemory();
         BrowserWindow w(false);
+        CaptureLog cap(w);
         w.setMemoryCaptureDelay(0);
         w.show();
         BrowserTab* t = w.addTab(page(QStringLiteral("memory_article.html")));
         QVERIFY(loaded(t, QStringLiteral("Dizayn qo'llanmasi")));
-        QVERIFY(waitCapture(w, t).ok);
+        QVERIFY(waitCapture(cap, t).ok);
         QVERIFY(MemoryStore::instance().pageCount() > 0);
         MemoryStore::instance().removeSite(QStringLiteral("ensiklopediya.test"));
         QCOMPARE(MemoryStore::instance().pageCount(), 0);
         QVERIFY(!stored(QStringLiteral("kontrast")));
         Settings::instance().setMemoryEnabled(false);
+    }
+
+    // ---- Jonli bosh sahifa ----
+
+    // Sahifadagi sonni tanlash → qo'shish oynasi → saqlash: yozuv to'g'ri turda va qiymatda.
+    void jonliQiymatniTanlashVaQoshish()
+    {
+        LiveStore::instance().clear();
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("live.html")));
+        QVERIFY(loaded(t, QStringLiteral("Valyuta kurslari")));
+        w.startLivePick();
+        QVERIFY(w.livePicker());
+        QVERIFY(test::waitFor([&] { return js(t, QStringLiteral("!!document.querySelector('[data-robin-live]')")).toBool(); }));
+        // Forma maydoni rad etiladi, rejim davom etadi.
+        js(t, QStringLiteral("document.querySelector('input').click()"));
+        QVERIFY(test::waitFor([&] { return w.findChild<Toast*>()->text().contains(QStringLiteral("Forma maydoni")); }));
+        QVERIFY(w.livePicker());
+        js(t, QStringLiteral("document.getElementById('kurs').click()"));
+        LiveDialog* dlg = nullptr;
+        QVERIFY(test::waitFor([&] { return (dlg = w.findChild<LiveDialog*>()) != nullptr; }));
+        QVERIFY(dlg->findChild<QLabel*>(QStringLiteral("LivePreview"))->text().contains(QStringLiteral("12 650,50")));
+        QVERIFY(dlg->findChild<QLabel*>(QStringLiteral("LiveConsent")));
+        // Belgi sahifadan olib tashlangan.
+        QVERIFY(test::waitFor([&] { return !js(t, QStringLiteral("!!document.querySelector('[data-robin-live]')")).toBool(); }));
+        auto* iv = dlg->findChild<QComboBox*>(QStringLiteral("LiveInterval"));
+        iv->setCurrentIndex(iv->findData(30));
+        dlg->findChild<QCheckBox*>(QStringLiteral("LiveThresholdOn"))->setChecked(true);
+        dlg->findChild<QDoubleSpinBox*>(QStringLiteral("LiveThreshold"))->setValue(12000);
+        dlg->findChild<QPushButton*>(QStringLiteral("Primary"))->click();
+        QVERIFY(test::waitFor([&] { return LiveStore::instance().count() == 1; }));
+        const LiveItem it = LiveStore::instance().items().first();
+        QCOMPARE(it.kind, LiveKind::Son);
+        QCOMPARE(it.value, QStringLiteral("12 650,50"));
+        QCOMPARE(it.intervalMin, 30);
+        QVERIFY(it.thresholdOn);
+        QCOMPARE(it.threshold, 12000.0);
+        QVERIFY(it.nextAt > QDateTime::currentDateTime().addSecs(25 * 60));
+        LiveStore::instance().clear();
+    }
+
+    // Maxfiy oyna va kirish sahifasida tanlash rejimi boshlanmaydi.
+    void jonliMaxfiyVaKirishRadEtiladi()
+    {
+        BrowserWindow m(true);
+        m.show();
+        BrowserTab* pt = m.addTab(page(QStringLiteral("live.html")));
+        QVERIFY(loaded(pt, QStringLiteral("Valyuta kurslari")));
+        m.startLivePick();
+        QVERIFY(!m.livePicker());
+        QVERIFY(m.findChild<Toast*>()->text().contains(QStringLiteral("Maxfiy")));
+
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("kirish.html")));
+        QVERIFY(loaded(t, QStringLiteral("Kirish")));
+        QVERIFY(test::waitFor([&] { return js(t, QStringLiteral("!!document.querySelector('h1')")).toBool(); }));
+        // Parol maydoni bor sahifada hech narsa tanlanmaydi.
+        w.startLivePick();
+        QVERIFY(w.livePicker());
+        QVERIFY(test::waitFor([&] { return js(t, QStringLiteral("!!document.querySelector('[data-robin-live]')")).toBool(); }));
+        js(t, QStringLiteral("document.querySelector('h1').click()"));
+        QVERIFY2(test::waitFor([&] { return w.findChild<Toast*>()->text().contains(QStringLiteral("parol")); }),
+                 qPrintable(w.findChild<Toast*>()->text()));
+        QVERIFY(!w.findChild<LiveDialog*>());
+        w.livePicker()->cancel();
+        QVERIFY(test::waitFor([&] { return !w.livePicker(); }));
+        QVERIFY(!LivePicker::refusal(QUrl(QStringLiteral("https://bank.test/login")), false).isEmpty());
+        QVERIFY(LivePicker::refusal(QUrl(QStringLiteral("file:///C:/a.html")), false).contains(QStringLiteral("internet")));
+    }
+
+    // Fon tekshiruvi: qiymat o'zgaradi → oldingisi saqlanadi, chegaradan o'tsa xabar keladi;
+    // jadvalda o'zgargan kataklar soni aytiladi. Bitta sahifa bitta yuklashda tekshiriladi.
+    void jonliTekshiruvOzgarishniTopadi()
+    {
+        LiveStore::instance().clear();
+        const QByteArray asl = [] {
+            QFile f(QStringLiteral(ROBIN_TEST_PAGES "/live.html"));
+            f.open(QIODevice::ReadOnly);
+            return f.readAll();
+        }();
+        g_server->addFile(QStringLiteral("/live_ozg.html"), asl);
+        const QString url = page(QStringLiteral("live_ozg.html")).toString();
+        LiveItem son;
+        son.title = QStringLiteral("Dollar");
+        son.url = url;
+        son.selector = QStringLiteral(R"({"path":"#kurs","tag":"span","label":"prev:Dollar kursi"})");
+        son.kind = LiveKind::Son;
+        son.value = QStringLiteral("12 650,50");
+        son.status = LiveStatus::Ok;
+        son.thresholdOn = true;
+        son.threshold = 12500;
+        son.thresholdBelow = true;
+        son.nextAt = QDateTime::currentDateTime().addSecs(3600);
+        const qint64 idSon = LiveStore::instance().add(son);
+        LiveItem jad;
+        jad.title = QStringLiteral("Dars jadvali");
+        jad.url = url;
+        jad.selector = QStringLiteral(R"({"path":"#jadval","tag":"table","label":"","tablePath":"#jadval"})");
+        jad.kind = LiveKind::Jadval;
+        jad.value = QStringLiteral(R"([["Fan","Xona"],["Matematika","204"],["Fizika","310"]])");
+        jad.status = LiveStatus::Ok;
+        jad.notifyChange = true;
+        jad.nextAt = QDateTime::currentDateTime().addSecs(3600);
+        const qint64 idJad = LiveStore::instance().add(jad);
+        QVERIFY(idSon > 0 && idJad > 0);
+
+        QByteArray yangi = asl;
+        yangi.replace("12 650,50", "12 480,00");
+        yangi.replace("<td>310</td>", "<td>112</td>");
+        g_server->addFile(QStringLiteral("/live_ozg.html"), yangi);
+        const int oldin = g_server->hits(QStringLiteral("/live_ozg.html"));
+
+        LiveChecker& lc = LiveChecker::instance();
+        lc.setSettleMs(200);
+        QSignalSpy checked(&lc, &LiveChecker::checked);
+        QSignalSpy alerts(&lc, &LiveChecker::alert);
+        lc.checkNow(idSon);
+        lc.checkNow(idJad);
+        QVERIFY(test::waitFor([&] { return checked.size() >= 2; }, 60000));
+        const LiveItem s2 = *LiveStore::instance().item(idSon);
+        QCOMPARE(s2.status, LiveStatus::Ok);
+        QCOMPARE(s2.value, QStringLiteral("12 480,00"));
+        QCOMPARE(s2.prevValue, QStringLiteral("12 650,50"));
+        QVERIFY(s2.changedAt.isValid());
+        QVERIFY(s2.nextAt > QDateTime::currentDateTime().addSecs(50 * 60));
+        const LiveItem j2 = *LiveStore::instance().item(idJad);
+        QCOMPARE(j2.status, LiveStatus::Ok);
+        QVERIFY(j2.value.contains(QStringLiteral("112")));
+        QVERIFY(test::waitFor([&] { return alerts.size() >= 2; }, 3000));
+        QStringList texts;
+        for (const auto& a : alerts) {
+            texts << a.at(2).toString();
+        }
+        const QString all = texts.join(QLatin1Char('|')).simplified();
+        QVERIFY2(all.contains(QStringLiteral("12 500 dan past")), qPrintable(all));
+        QVERIFY2(all.contains(QStringLiteral("1 ta katak")), qPrintable(all));
+        // Ikki qiymat bir sahifada — sahifa bir marta yuklangan.
+        QCOMPARE(g_server->hits(QStringLiteral("/live_ozg.html")) - oldin, 1);
+        g_server->removeFile(QStringLiteral("/live_ozg.html"));
+        LiveStore::instance().clear();
+    }
+
+    // Sayt 429 qaytarsa: eski qiymat tegilmaydi, holat «xato», keyingi tekshiruv kamida 1 soatdan keyin.
+    // Element topilmasa ham eski qiymat «yangi» deb ko'rsatilmaydi.
+    void jonliXatodaEskiQiymatQoladi()
+    {
+        LiveStore::instance().clear();
+        g_server->setStatus(QStringLiteral("/live429.html"), "429 Too Many Requests");
+        LiveItem it;
+        it.title = QStringLiteral("Narx");
+        it.url = page(QStringLiteral("live429.html")).toString();
+        it.selector = QStringLiteral(R"({"path":"#kurs","tag":"span","label":""})");
+        it.kind = LiveKind::Son;
+        it.value = QStringLiteral("100");
+        it.status = LiveStatus::Ok;
+        it.valueAt = QDateTime::currentDateTime().addSecs(-7200);
+        const qint64 id = LiveStore::instance().add(it);
+        LiveChecker& lc = LiveChecker::instance();
+        lc.setSettleMs(200);
+        QSignalSpy checked(&lc, &LiveChecker::checked);
+        lc.checkNow(id);
+        QVERIFY(test::waitFor([&] { return checked.size() >= 1; }, 60000));
+        QCOMPARE(checked.first().at(1).toBool(), false);
+        LiveItem x = *LiveStore::instance().item(id);
+        QCOMPARE(x.status, LiveStatus::Xato);
+        QCOMPARE(x.value, QStringLiteral("100"));
+        QVERIFY2(x.error.contains(QStringLiteral("429")), qPrintable(x.error));
+        QVERIFY(x.nextAt >= QDateTime::currentDateTime().addSecs(3500));
+        QCOMPARE(x.valueAt.toSecsSinceEpoch(), it.valueAt.toSecsSinceEpoch());
+
+        // Sahifa ochiladi, lekin element yo'q.
+        g_server->setStatus(QStringLiteral("/live429.html"), {});
+        g_server->addFile(QStringLiteral("/live429.html"),
+                          "<!doctype html><meta charset=utf-8><title>Bo'sh</title><p>Hech narsa</p>");
+        checked.clear();
+        lc.checkNow(id);
+        QVERIFY(test::waitFor([&] { return checked.size() >= 1; }, 60000));
+        x = *LiveStore::instance().item(id);
+        QCOMPARE(x.status, LiveStatus::Xato);
+        QCOMPARE(x.value, QStringLiteral("100"));
+        QCOMPARE(x.failCount, 2);
+        g_server->removeFile(QStringLiteral("/live429.html"));
+        LiveStore::instance().clear();
     }
 };
 

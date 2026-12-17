@@ -33,6 +33,7 @@ class PermissionBar;
 class StatusBubble;
 class FocusController;
 class DownloadManager;
+class LivePicker;
 struct Suggestion;
 struct PaletteItem;
 
@@ -84,6 +85,11 @@ public:
     int saveGroupToMemory(const QString& group);
     void setMemoryCaptureDelay(int ms) { memoryDelayMs_ = ms; }   // sinovlar uchun
 
+    // Jonli bosh sahifa: joriy sahifada qiymat tanlash rejimini boshlaydi (keyin qo'shish oynasi).
+    void startLivePick();
+    void showLiveAlert(qint64 id, const QString& title, const QString& text);
+    LivePicker* livePicker() const;
+
 signals:
     void memoryCaptured(robin::BrowserTab* tab, int chunks, const QString& error);
     void memoryRestored(robin::BrowserTab* tab, bool found);
@@ -123,6 +129,7 @@ private:
     void saveMemoryPlace(BrowserTab* t);
 
     bool maxfiy_;
+    QPointer<LivePicker> livePicker_;
     bool refreshPending_ = false;
     bool refreshChromePending_ = false;
     QUrl bookmarkCheckedUrl_;

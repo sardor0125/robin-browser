@@ -134,6 +134,7 @@ signals:
     void ntpResumeDismissed();
     void closeRequested();
     void tabSwitchRequested(int index);
+    void liveAddRequested();
 
 private:
     void createView();

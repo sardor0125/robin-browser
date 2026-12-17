@@ -16,6 +16,7 @@ public:
 signals:
     void backRequested();
     void forwardRequested();
+    void liveAddRequested();   // «Bosh sahifaga qo'shish» — qiymatni kuzatish
 
 protected:
     void contextMenuEvent(QContextMenuEvent* e) override;

@@ -5,6 +5,9 @@
 #include "FocusController.h"
 #include "FocusPopup.h"
 #include "Icons.h"
+#include "LiveDialog.h"
+#include "LivePicker.h"
+#include "LiveStore.h"
 #include "MemoryPanel.h"
 #include "MemoryStore.h"
 #include "MemoryText.h"
@@ -482,6 +485,11 @@ void BrowserWindow::connectTab(BrowserTab* tab)
         }
     });
     connect(tab, &BrowserTab::message, this, &BrowserWindow::showToast);
+    connect(tab, &BrowserTab::liveAddRequested, this, [this, tab] {
+        if (tab == currentTab()) {
+            startLivePick();
+        }
+    });
     connect(tab, &BrowserTab::loadSucceeded, this, [this, tab](const QUrl& u) { onMemoryLoad(tab, u); });
     connect(tab, &QObject::destroyed, this, [this, tab] { pendingRestore_.remove(tab); });
     connect(tab, &BrowserTab::permissionChanged, this, [this, tab] {
@@ -1027,6 +1035,11 @@ void BrowserWindow::showMoreMenu()
                 [this] { openPanel(QStringLiteral("history")); });
     m.addAction(Icons::get(Ic::Memory, pal.matn), tr("Xotira"), QKeySequence(QStringLiteral("Ctrl+Shift+M")), this,
                 [this] { openPanel(QStringLiteral("memory")); });
+    if (!maxfiy_) {
+        QAction* live = m.addAction(Icons::get(Ic::Plus, pal.matn), tr("Bosh sahifaga qo'shish…"), this, [this] { startLivePick(); });
+        BrowserTab* ct = currentTab();
+        live->setEnabled(ct && !ct->isNewTab());
+    }
     m.addAction(Icons::get(Ic::Bookmark, pal.matn), tr("Xatcho'plar"), QKeySequence(QStringLiteral("Ctrl+Shift+O")), this,
                 [this] { openPanel(QStringLiteral("bookmarks")); });
     m.addAction(Icons::get(Ic::Download, pal.matn), tr("Yuklamalar"), QKeySequence(QStringLiteral("Ctrl+J")), this,
@@ -1216,6 +1229,7 @@ QList<PaletteItem> BrowserWindow::paletteItems()
            [this] { openPanel(QStringLiteral("memory")); });
     if (!maxfiy_) {
         action(Ic::Memory, tr("Shu sahifani xotirada eslab qolish"), QString(), [this] { memoryAction(QStringLiteral("rememberPage")); });
+        action(Ic::Plus, tr("Bosh sahifaga qo'shish (qiymatni kuzatish)"), QString(), [this] { startLivePick(); });
     }
     action(Ic::Bookmark, tr("Xatcho'plar"), QStringLiteral("Ctrl+Shift+O"), [this] { openPanel(QStringLiteral("bookmarks")); });
     action(Ic::Download, tr("Yuklamalar"), QStringLiteral("Ctrl+J"), [this] { openPanel(QStringLiteral("downloads")); });
@@ -1272,6 +1286,59 @@ void BrowserWindow::toggleFocusMode()
 void BrowserWindow::showToast(const QString& text)
 {
     toast_->show(text);
+}
+
+void BrowserWindow::showLiveAlert(qint64 id, const QString& title, const QString& text)
+{
+    toast_->show(QStringLiteral("%1: %2").arg(title, text), tr("Ochish"), [this, id] {
+        if (const auto it = LiveStore::instance().item(id)) {
+            addTab(QUrl(it->url));
+        }
+    }, 10000);
+}
+
+LivePicker* BrowserWindow::livePicker() const
+{
+    return livePicker_.data();
+}
+
+void BrowserWindow::startLivePick()
+{
+    BrowserTab* t = currentTab();
+    if (!t || t->isNewTab()) {
+        showToast(tr("Avval kuzatmoqchi bo'lgan sahifani oching."));
+        return;
+    }
+    const QString why = LivePicker::refusal(t->url(), maxfiy_);
+    if (!why.isEmpty()) {
+        showToast(why);
+        return;
+    }
+    if (livePicker_) {
+        livePicker_->cancel();
+    }
+    auto* picker = new LivePicker(t, this);
+    livePicker_ = picker;
+    connect(picker, &LivePicker::refused, this, [this](const QString& w) { toast_->show(w, {}, {}, 6000); });
+    connect(picker, &LivePicker::picked, this, [this](const LivePick& pick) {
+        auto* dlg = new LiveDialog(pick, this);
+        connect(dlg, &LiveDialog::saved, this, [this](qint64) {
+            toast_->show(tr("Bosh sahifaga qo'shildi. Yangi varaqda ko'rasiz."), tr("Ko'rsatish"), [this] { addTab(); });
+        });
+        dlg->open();
+    });
+    const QString hint = tr("Kuzatmoqchi bo'lgan son, matn yoki jadval ustiga bosing. Bekor qilish — Esc.");
+    connect(picker, &LivePicker::finished, this, [this, picker, hint] {
+        if (livePicker_ == picker) {
+            livePicker_ = nullptr;
+        }
+        if (toast_->text() == hint) {
+            toast_->hide();   // yo'riqnoma endi kerak emas
+        }
+        picker->deleteLater();
+    });
+    picker->start();
+    toast_->show(hint, {}, {}, 8000);
 }
 
 void BrowserWindow::find(const QString& text, bool backward, bool caseSensitive)

@@ -1,6 +1,8 @@
 #include "AppInit.h"
 
 #include "BrowserWindow.h"
+#include "LiveChecker.h"
+#include "LiveStore.h"
 #include "ProfileManager.h"
 #include "Settings.h"
 #include "Storage.h"
@@ -8,6 +10,9 @@
 
 #include <QApplication>
 #include <QIcon>
+#include <QPointer>
+#include <QSystemTrayIcon>
+#include <QTimer>
 
 // Statik kutubxonadagi resurslar (logo, fon, «Faqat keraklisi» qoidalari) aniq ulanadi.
 static void initRobinResources()
@@ -56,8 +61,61 @@ void initApplication(QApplication& app)
                      [] { qApp->setStyleSheet(Theme::instance().styleSheet(false)); });
 }
 
+namespace {
+
+// Jonli qiymat o'zgardi: faol oynada xabar; Robin oynasi faol bo'lmasa va sozlamada yoqilgan
+// bo'lsa — Windows bildirishnomasi ham (tray belgisi faqat xabar paytida ko'rinadi).
+void showLiveAlert(qint64 id, const QString& title, const QString& text)
+{
+    BrowserWindow* target = nullptr;
+    for (BrowserWindow* w : BrowserWindow::windows()) {
+        if (w->isPrivate()) {
+            continue;
+        }
+        if (!target || w->isActiveWindow()) {
+            target = w;
+        }
+    }
+    if (target) {
+        target->showLiveAlert(id, title, text);
+    }
+    const bool appActive = QApplication::activeWindow() != nullptr;
+    if (!appActive && Settings::instance().liveSystemNotify() && QSystemTrayIcon::isSystemTrayAvailable()) {
+        static QPointer<QSystemTrayIcon> tray;
+        if (!tray) {
+            tray = new QSystemTrayIcon(QIcon(QStringLiteral(":/robin/assets/Robin.ico")), qApp);
+            tray->setToolTip(QStringLiteral("Robin"));
+            QObject::connect(tray, &QSystemTrayIcon::messageClicked, qApp, [] {
+                if (!BrowserWindow::windows().isEmpty()) {
+                    BrowserWindow* w = BrowserWindow::windows().first();
+                    w->showNormal();
+                    w->raise();
+                    w->activateWindow();
+                }
+            });
+        }
+        tray->show();
+        tray->showMessage(title, text, QSystemTrayIcon::Information, 8000);
+        QTimer::singleShot(12000, tray, [] {
+            if (tray) {
+                tray->hide();
+            }
+        });
+    }
+}
+
+} // namespace
+
+void startBackgroundServices()
+{
+    LiveChecker& lc = LiveChecker::instance();
+    QObject::connect(&lc, &LiveChecker::alert, qApp, &showLiveAlert, Qt::UniqueConnection);
+    lc.start();
+}
+
 void shutdownApplication()
 {
+    LiveChecker::instance().shutdown();
     const QList<BrowserWindow*> ws = BrowserWindow::windows();
     for (BrowserWindow* w : ws) {
         delete w;
