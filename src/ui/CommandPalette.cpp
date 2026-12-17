@@ -1,9 +1,11 @@
 #include "CommandPalette.h"
 
 #include "Icons.h"
+#include "MemoryText.h"
 #include "Theme.h"
 
 #include <QApplication>
+#include <algorithm>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -71,14 +73,36 @@ public:
     }
 };
 
-bool matches(const PaletteItem& it, const QStringList& words)
+// C12: tutuq belgisining turi (O'qish / O‘qish / Oʻqish) va katta-kichik harf qidiruvga xalal bermaydi.
+QString key(const QString& s)
+{
+    return memtext::normalize(s);
+}
+
+bool matches(const QString& title, const QString& sub, const QStringList& words)
 {
     for (const QString& w : words) {
-        if (!it.title.contains(w, Qt::CaseInsensitive) && !it.subtitle.contains(w, Qt::CaseInsensitive)) {
+        if (!title.contains(w) && !sub.contains(w)) {
             return false;
         }
     }
     return true;
+}
+
+// Moslik darajasi: nom aynan so'rov — 3, nom so'rov bilan boshlanadi — 2, biror so'z boshidan — 1.
+int score(const QString& title, const QString& q)
+{
+    if (q.isEmpty()) {
+        return 0;
+    }
+    if (title == q) {
+        return 3;
+    }
+    if (title.startsWith(q)) {
+        return 2;
+    }
+    const int at = title.indexOf(q);
+    return at > 0 && !title.at(at - 1).isLetterOrNumber() ? 1 : 0;
 }
 
 } // namespace
@@ -114,22 +138,51 @@ CommandPalette::CommandPalette(QWidget* parent)
     hide();
 }
 
-QList<PaletteItem> CommandPalette::filter(const QList<PaletteItem>& all, const QString& text)
+QList<PaletteItem> CommandPalette::filter(const QList<PaletteItem>& all, const QString& text, int* hiddenTabs)
 {
-    const QStringList words = text.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    const QString q = key(text);
+    const QStringList words = q.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (hiddenTabs) {
+        *hiddenTabs = 0;
+    }
+    struct Hit {
+        int idx;
+        int sc;
+    };
+    QList<Hit> groups[3];
+    for (int i = 0; i < all.size(); ++i) {
+        const PaletteItem& it = all.at(i);
+        const QString t = key(it.title);
+        if (!matches(t, key(it.subtitle), words)) {
+            continue;
+        }
+        groups[int(it.kind)].append({i, score(t, q)});
+    }
+    int best[3] = {0, 0, 0};
+    for (int g = 0; g < 3; ++g) {
+        // Guruh ichida eng mos natija yuqoriga (teng bo'lsa asl tartib saqlanadi).
+        std::stable_sort(groups[g].begin(), groups[g].end(), [](const Hit& a, const Hit& b) { return a.sc > b.sc; });
+        best[g] = groups[g].isEmpty() ? 0 : groups[g].first().sc;
+    }
+    // Odatiy tartib: varaqlar, xatcho'plar, amallar. Agar amal nomi so'rovga aniqroq mos bo'lsa
+    // (masalan «sozlamalar»), o'sha guruh birinchi turadi — ko'p varaq bo'lsa ham amal pastda qolib ketmaydi.
+    int order[3] = {0, 1, 2};
+    std::stable_sort(order, order + 3, [&](int a, int b) { return best[a] > best[b]; });
     QList<PaletteItem> out;
-    // Tartib: varaqlar, xatcho'plar, amallar.
-    for (auto kind : {PaletteItem::Kind::Varaq, PaletteItem::Kind::Xatchop, PaletteItem::Kind::Amal}) {
+    for (int g : order) {
         int n = 0;
-        for (const auto& it : all) {
-            if (it.kind != kind || !matches(it, words)) {
-                continue;
-            }
-            // Bo'sh so'rovda xatcho'plar ro'yxati ko'p joy egallamasin.
-            if (words.isEmpty() && kind == PaletteItem::Kind::Xatchop && n >= 5) {
+        for (const Hit& h : groups[g]) {
+            // Bo'sh so'rovda xatcho'plar va varaqlar ro'yxati ko'p joy egallamasin — qolgani yozib topiladi.
+            if (words.isEmpty() && g == int(PaletteItem::Kind::Xatchop) && n >= 5) {
                 break;
             }
-            out.append(it);
+            if (words.isEmpty() && g == int(PaletteItem::Kind::Varaq) && n >= kEmptyTabLimit) {
+                if (hiddenTabs) {
+                    *hiddenTabs = int(groups[g].size()) - n;
+                }
+                break;
+            }
+            out.append(all.at(h.idx));
             ++n;
         }
     }
@@ -169,7 +222,8 @@ void CommandPalette::reposition()
 
 void CommandPalette::refresh()
 {
-    shown_ = filter(all_, edit_->text());
+    int hidden = 0;
+    shown_ = filter(all_, edit_->text(), &hidden);
     list_->clear();
     const Palette& pal = Theme::instance().palette();
     int lastKind = -1;
@@ -179,7 +233,11 @@ void CommandPalette::refresh()
         if (int(it.kind) != lastKind) {
             lastKind = int(it.kind);
             const char* names[] = {QT_TR_NOOP("OCHIQ VARAQLAR"), QT_TR_NOOP("XATCHO'PLAR"), QT_TR_NOOP("AMALLAR")};
-            auto* h = new QListWidgetItem(tr(names[lastKind]), list_);
+            QString name = tr(names[lastKind]);
+            if (lastKind == int(PaletteItem::Kind::Varaq) && hidden > 0) {
+                name = tr("%1 · yana %2 ta — nomini yozing").arg(name).arg(hidden);
+            }
+            auto* h = new QListWidgetItem(name, list_);
             h->setData(kHeaderRole, true);
             h->setFlags(Qt::NoItemFlags);
         }

@@ -4,6 +4,7 @@
 #include "TestSupport.h"
 
 #include <QApplication>
+#include <QLineEdit>
 #include <QTest>
 
 using namespace robin;
@@ -69,6 +70,70 @@ private slots:
         const auto r = CommandPalette::filter(all, QString());
         QCOMPARE(r.size(), 6);   // 5 ta xatcho'p + amal
         QCOMPARE(r.last().title, QStringLiteral("Sozlamalar"));
+    }
+
+    // C12: tutuq belgisining turi va harf registri xalal bermaydi.
+    void tutuqTurlari()
+    {
+        const QList<PaletteItem> all = {
+            item(PaletteItem::Kind::Xatchop, QStringLiteral("O\u2018qish ro\u2018yxati"), QStringLiteral("https://kitob.example/")),
+            item(PaletteItem::Kind::Xatchop, QStringLiteral("Boshqa"), QStringLiteral("https://boshqa.example/")),
+        };
+        for (const QString& q : {QStringLiteral("O'qish"), QStringLiteral("o\u2018qish"), QStringLiteral("O\u02BBQISH"),
+                                 QStringLiteral("oqish royxati")}) {
+            const auto r = CommandPalette::filter(all, q);
+            QCOMPARE(r.size(), 1);
+            QCOMPARE(r[0].subtitle, QStringLiteral("https://kitob.example/"));
+        }
+    }
+
+    // C12: 50 varaq ochiq — aynan nomi yozilgan amal birinchi turadi; bo'sh so'rovda varaqlar cheklanadi.
+    void koPVaraqdaAmalYuqorida()
+    {
+        QList<PaletteItem> all;
+        for (int i = 0; i < 50; ++i) {
+            all << item(PaletteItem::Kind::Varaq, QStringLiteral("Sozlamalar bo'yicha maqola %1").arg(i),
+                        QStringLiteral("https://m.example/%1").arg(i));
+        }
+        all << item(PaletteItem::Kind::Amal, QStringLiteral("Yangi varaq"), QStringLiteral("Ctrl+T"));
+        all << item(PaletteItem::Kind::Amal, QStringLiteral("Sozlamalar"), QStringLiteral("Ctrl+,"));
+        const auto r = CommandPalette::filter(all, QStringLiteral("sozlamalar"));
+        QCOMPARE(r.size(), 51);
+        QCOMPARE(r[0].kind, PaletteItem::Kind::Amal);
+        QCOMPARE(r[0].title, QStringLiteral("Sozlamalar"));
+        int hidden = 0;
+        const auto e = CommandPalette::filter(all, QString(), &hidden);
+        QCOMPARE(e.size(), CommandPalette::kEmptyTabLimit + 2);
+        QCOMPARE(hidden, 50 - CommandPalette::kEmptyTabLimit);
+        QCOMPARE(e.last().title, QStringLiteral("Sozlamalar"));
+    }
+
+    // C12: faqat klaviatura — Ctrl+K oynasi ochiladi, nom yoziladi, Enter amalni bajaradi.
+    void klaviaturadanIshgaTushirish()
+    {
+        QWidget host;
+        host.resize(900, 700);
+        auto* p = new CommandPalette(&host);
+        int ran = 0;
+        p->setSource([&] {
+            QList<PaletteItem> all;
+            for (int i = 0; i < 50; ++i) {
+                all << item(PaletteItem::Kind::Varaq, QStringLiteral("Sozlamalar maqola %1").arg(i));
+            }
+            PaletteItem a = item(PaletteItem::Kind::Amal, QStringLiteral("Sozlamalar"));
+            a.run = [&] { ++ran; };
+            all << a;
+            return all;
+        });
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        p->open();
+        auto* edit = p->findChild<QLineEdit*>(QStringLiteral("PaletteEdit"));
+        QVERIFY(edit);
+        QTest::keyClicks(edit, QStringLiteral("sozlamalar"));
+        QTest::keyClick(edit, Qt::Key_Return);
+        QCOMPARE(ran, 1);
+        QVERIFY(!p->isVisible());
     }
 
     void hechNarsaTopilmadi()

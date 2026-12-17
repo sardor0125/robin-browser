@@ -35,7 +35,9 @@ public:
     void reposition();
 
     // Sinovlar uchun: joriy filtrlangan ro'yxat.
-    static QList<PaletteItem> filter(const QList<PaletteItem>& all, const QString& text);
+    // Bo'sh so'rovda ko'rsatiladigan varaqlar soni (qolganlari nomi bilan qidiriladi).
+    static constexpr int kEmptyTabLimit = 8;
+    static QList<PaletteItem> filter(const QList<PaletteItem>& all, const QString& text, int* hiddenTabs = nullptr);
 
 protected:
     bool eventFilter(QObject* obj, QEvent* e) override;
