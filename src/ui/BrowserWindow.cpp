@@ -774,13 +774,16 @@ void BrowserWindow::connectTab(BrowserTab* tab)
         }
         req.accept();
         webFullScreen_ = req.toggleOn();
-        sidebar_->setVisible(!webFullScreen_);
-        toolbar_->setVisible(!webFullScreen_);
         if (webFullScreen_) {
-            showFullScreen();
+            // F11 allaqachon yoqilgan bo'lsa, video chiqqanda ham F11 holati qoladi.
+            webOwnsFullScreen_ = !isFullScreen();
+            if (webOwnsFullScreen_) {
+                enterFullScreen();
+            }
             showToast(tr("To'liq ekran. Chiqish uchun Esc tugmasini bosing."));
-        } else {
-            showNormal();
+        } else if (webOwnsFullScreen_) {
+            webOwnsFullScreen_ = false;
+            leaveFullScreen();
         }
     });
 }
@@ -1965,18 +1968,38 @@ void BrowserWindow::zoomBy(int step)
 void BrowserWindow::toggleFullScreen()
 {
     if (isFullScreen()) {
-        sidebar_->setVisible(true);
-        toolbar_->setVisible(true);
-        showNormal();
-        if (windowState() & Qt::WindowMaximized) {
-            showMaximized();
+        if (webFullScreen_ && currentTab() && currentTab()->page()) {
+            // Video ham to'liq ekranda bo'lsa — avval undan chiqariladi, keyin oyna qaytadi.
+            webOwnsFullScreen_ = false;
+            currentTab()->page()->triggerAction(QWebEnginePage::ExitFullScreen);
         }
+        leaveFullScreen();
     } else {
-        sidebar_->setVisible(false);
-        toolbar_->setVisible(false);
-        showFullScreen();
+        enterFullScreen();
         showToast(tr("To'liq ekran. Chiqish uchun F11 yoki Esc."));
     }
+}
+
+void BrowserWindow::enterFullScreen()
+{
+    if (!isFullScreen()) {
+        preFullScreen_ = windowState() & ~(Qt::WindowFullScreen | Qt::WindowActive);
+    }
+    sidebar_->setVisible(false);
+    toolbar_->setVisible(false);
+    showFullScreen();
+}
+
+void BrowserWindow::leaveFullScreen()
+{
+    sidebar_->setVisible(true);
+    toolbar_->setVisible(true);
+    if (preFullScreen_ & Qt::WindowMaximized) {
+        showMaximized();
+    } else {
+        showNormal();
+    }
+    preFullScreen_ = Qt::WindowNoState;
 }
 
 void BrowserWindow::onPermission()

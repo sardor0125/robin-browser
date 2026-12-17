@@ -75,6 +75,7 @@ public:
     BrowserTab* currentTab() const { return tabs_.value(current_); }
     void moveTab(int from, int to);
     void reopenClosedTab();
+    void toggleFullScreen();   // F11
     FindBar* findBar() const { return findBar_; }
     // Joylashuv qoidasi: mahkamlangan varaqlar doim boshida, qolganlari ulardan keyin.
     // Varaq qo'yilishi mumkin bo'lgan eng yaqin o'rinni qaytaradi.
@@ -158,7 +159,8 @@ private:
     QList<PaletteItem> paletteItems();
     void find(const QString& text, bool backward, bool caseSensitive);
     void zoomBy(int step);
-    void toggleFullScreen();
+    void enterFullScreen();
+    void leaveFullScreen();   // oldingi holatga (kattalashtirilgan/oddiy) qaytaradi
     void onPermission();
     void applyDarkCaption();
     void updateFrameMode();
@@ -208,6 +210,10 @@ private:
     int memoryDelayMs_ = 1500;
 
     bool webFullScreen_ = false;
+
+    Qt::WindowStates preFullScreen_ = Qt::WindowNoState;   // F11/video to'liq ekranidan oldingi holat
+
+    bool webOwnsFullScreen_ = false;   // to'liq ekranga sayt (video) olib kirgan
     bool sidebarWasVisible_ = true;
     bool closing_ = false;
 };

@@ -504,6 +504,31 @@ private slots:
         QVERIFY(test::waitFor([&] { return w.currentIndex() == 38; }, 2000));
     }
 
+    // C15: F11 dan chiqqanda oyna avvalgi holatiga (kattalashtirilgan yoki oddiy) qaytadi.
+    void c15_f11AvvalgiHolat()
+    {
+        BrowserWindow w(false);
+        w.resize(900, 640);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.showMaximized();
+        QVERIFY(test::waitFor([&] { return w.windowState() & Qt::WindowMaximized; }, 3000));
+        w.toggleFullScreen();
+        QVERIFY(test::waitFor([&] { return w.isFullScreen(); }, 3000));
+        w.toggleFullScreen();
+        QVERIFY(test::waitFor([&] { return !w.isFullScreen(); }, 3000));
+        QVERIFY(w.windowState() & Qt::WindowMaximized);
+        // Oddiy oynada esa oddiy holat va asboblar paneli qaytadi.
+        w.showNormal();
+        QVERIFY(test::waitFor([&] { return !(w.windowState() & Qt::WindowMaximized); }, 3000));
+        w.toggleFullScreen();
+        QVERIFY(test::waitFor([&] { return w.isFullScreen(); }, 3000));
+        w.toggleFullScreen();
+        QVERIFY(test::waitFor([&] { return !w.isFullScreen(); }, 3000));
+        QVERIFY(!(w.windowState() & Qt::WindowMaximized));
+        QVERIFY(w.findChild<Sidebar*>()->isVisible());
+    }
+
     void c07_havolalarHammaVaraqda()
     {
         Settings::instance().setNtpShowLinks(true);
