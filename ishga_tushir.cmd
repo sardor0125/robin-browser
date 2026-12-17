@@ -1,19 +1,14 @@
 @echo off
 rem ===========================================================================
-rem  Robin Browser - Debug (ishlab chiqish) yig'ish skripti, cmd uchun.
-rem  Windows 11, MSVC 2022 x64, Qt 6.8+.
+rem  Robin Browser - yig'ish va ishga tushirish. Ikki marta bosing, bo'ldi.
 rem
-rem  Ishlatish (loyiha papkasida, oddiy cmd oynasida):
-rem    build.cmd                                     yig'ish
-rem    build.cmd /qt "C:\Qt\6.8.3\msvc2022_64"       Qt papkasini ko'rsatib yig'ish
-rem    build.cmd /run                                yig'ib, Robin.exe ni ochish
-rem    build.cmd /clean                              build-debug ni o'chirib, noldan
-rem    build.cmd /notests                            sinovlarsiz, tezroq
-rem    build.cmd /guiwin                             GUI sinovlari oddiy oynalarda
+rem  Birinchi marta: Qt va Visual Studio'ni o'zi topadi, loyihani yig'adi
+rem  (bir necha daqiqa) va brauzerni ochadi. Keyingi safar tez ochiladi.
+rem  Qt topilmasa, papkasini so'raydi va eslab qoladi.
 rem
-rem  Qt papkasi tartib bo'yicha qidiriladi: /qt -> ROBIN_QT_DIR -> Qt6_DIR ->
-rem  C:\Qt\6.*\msvc2022_64 ichidan eng yangisi.
-rem  Release paket, windeployqt va installer bu skriptda YO'Q - faqat ruxsat bilan.
+rem  Qo'shimcha (shart emas): /clean - noldan yig'ish, /tests - sinovlar bilan
+rem  yig'ish (keyin tools\test.cmd).
+rem  Release paket va installer bu yerda YO'Q - faqat ruxsat bilan.
 rem ===========================================================================
 setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul
@@ -26,16 +21,16 @@ set "CONFIG=Debug"
 set "QT_DIR="
 set "QT_SOURCE=/qt parametri"
 set "DO_CLEAN=0"
-set "DO_RUN=0"
-set "TESTS_FLAG=ON"
+set "DO_RUN=1"
+set "TESTS_FLAG=OFF"
 set "GUI_PLATFORM=offscreen"
 
 rem ---------------------------------------------------------------- parametrlar
 :args
 if "%~1"=="" goto args_done
 if /i "%~1"=="/clean"   ( set "DO_CLEAN=1" & shift & goto args )
-if /i "%~1"=="/run"     ( set "DO_RUN=1" & shift & goto args )
-if /i "%~1"=="/notests" ( set "TESTS_FLAG=OFF" & shift & goto args )
+if /i "%~1"=="/tests"   ( set "TESTS_FLAG=ON" & shift & goto args )
+if /i "%~1"=="/norun"   ( set "DO_RUN=0" & shift & goto args )
 if /i "%~1"=="/guiwin"  ( set "GUI_PLATFORM=windows" & shift & goto args )
 if /i "%~1"=="/qt" (
     if "%~2"=="" ( set "ERR=/qt dan keyin Qt papkasini yozing." & goto fail )
@@ -44,13 +39,18 @@ if /i "%~1"=="/qt" (
 )
 if /i "%~1"=="/?" goto usage
 if /i "%~1"=="/help" goto usage
-set "ERR=Noma'lum parametr: %~1   (yordam: build.cmd /?)"
+set "ERR=Noma'lum parametr: %~1   (yordam: %SELF% /?)"
 goto fail
 :args_done
 
 rem ---------------------------------------------------------------- 1. Qt papkasi
 echo.
 echo ==^> Qt papkasini qidiryapman
+if not defined QT_DIR if exist "%BUILD_DIR%\robin-qt-dir.txt" (
+    for /f "usebackq delims=" %%Q in ("%BUILD_DIR%\robin-qt-dir.txt") do if not defined QT_DIR set "QT_DIR=%%Q"
+    set "QT_SOURCE=oldingi safar"
+)
+if defined QT_DIR if not exist "!QT_DIR!\lib\cmake\Qt6\Qt6Config.cmake" set "QT_DIR="
 if not defined QT_DIR if defined ROBIN_QT_DIR (
     set "QT_DIR=!ROBIN_QT_DIR!"
     set "QT_SOURCE=ROBIN_QT_DIR"
@@ -58,7 +58,14 @@ if not defined QT_DIR if defined ROBIN_QT_DIR (
 if not defined QT_DIR if defined Qt6_DIR call :from_qt6dir
 if not defined QT_DIR call :scan_c_qt
 if not defined QT_DIR (
-    set "ERR=Qt topilmadi. Qt 6.8+ (MSVC 2022 64-bit + Qt WebEngine) o'rnating va yo'lini bering:  build.cmd /qt "C:\Qt\6.8.3\msvc2022_64""
+    echo Qt avtomatik topilmadi.
+    echo Qt papkasini kiriting, masalan: C:\Qt\6.8.3\msvc2022_64
+    set /p "QT_DIR=Qt papkasi: "
+    set "QT_SOURCE=siz kiritdingiz"
+)
+if defined QT_DIR set "QT_DIR=!QT_DIR:"=!"
+if not defined QT_DIR (
+    set "ERR=Qt topilmadi. Qt 6.8+ (MSVC 2022 64-bit + Qt WebEngine) o'rnating, keyin qayta ishga tushiring."
     goto fail
 )
 if "!QT_DIR:~-1!"=="\" set "QT_DIR=!QT_DIR:~0,-1!"
@@ -174,7 +181,7 @@ if exist "!BUILD_DIR!\CMakeCache.txt" (
     set "WANT_NINJA=0"
     if defined NINJA set "WANT_NINJA=1"
     if defined OLD_GEN if not "!OLD_IS_NINJA!"=="!WANT_NINJA!" (
-        set "ERR='!BUILD_DIR!' boshqa generator bilan yaratilgan. Qayta yig'ish uchun: build.cmd /clean"
+        set "ERR='!BUILD_DIR!' boshqa generator bilan yaratilgan. Qayta yig'ish uchun: %SELF% /clean"
         goto fail
     )
 )
@@ -191,7 +198,7 @@ if defined NINJA (
     "!CMAKE!" -S "!ROOT!" -B "!BUILD_DIR!" -G "!VS_GEN!" -A x64 "-DCMAKE_PREFIX_PATH=!QT_FWD!" -DROBIN_BUILD_GUI=ON -DROBIN_BUILD_TESTS=!TESTS_FLAG! -DROBIN_GUI_TEST_PLATFORM=!GUI_PLATFORM!
 )
 if errorlevel 1 (
-    set "ERR=CMake sozlash xatosi (yuqoridagi xato qatorlarini o'qing). Ko'p uchraydigan sabablar: Qt WebEngine o'rnatilmagan, noto'g'ri Qt papkasi, eski build papkasi (build.cmd /clean)."
+    set "ERR=CMake sozlash xatosi (yuqoridagi xato qatorlarini o'qing). Ko'p uchraydigan sabablar: Qt WebEngine o'rnatilmagan, noto'g'ri Qt papkasi, eski build papkasi (%SELF% /clean)."
     goto fail
 )
 
@@ -204,7 +211,7 @@ if errorlevel 1 (
     goto fail
 )
 
-rem test.cmd uchun Qt yo'lini eslab qolamiz.
+rem Keyingi safar va tools\test.cmd uchun Qt yo'lini eslab qolamiz.
 > "%BUILD_DIR%\robin-qt-dir.txt" echo(!QT_DIR!
 
 set "EXE=!BUILD_DIR!\src\Robin.exe"
@@ -213,8 +220,6 @@ if not exist "!EXE!" ( set "ERR=Robin.exe topilmadi (!BUILD_DIR! ichida)." & got
 
 echo.
 echo Tayyor: !EXE!
-echo Ishga tushirish:  build.cmd /run    yoki  run.cmd
-echo Sinovlar:         test.cmd
 
 if "!DO_RUN!"=="1" (
     echo.
@@ -224,7 +229,7 @@ if "!DO_RUN!"=="1" (
     set "EXE_DIR=!EXE_DIR:~0,-1!"
     start "" /d "!EXE_DIR!" "!EXE!"
 )
-call :maybe_pause
+if "!DO_RUN!"=="0" call :maybe_pause
 endlocal
 exit /b 0
 
@@ -262,15 +267,12 @@ exit /b 0
 
 :usage
 echo.
-echo Robin Browser - Debug yig'ish (cmd)
+echo Robin Browser: ikki marta bosing - o'zi yig'adi va ochadi.
 echo.
-echo   build.cmd [/qt "C:\Qt\6.8.3\msvc2022_64"] [/run] [/clean] [/notests] [/guiwin]
-echo.
-echo   /qt PAPKA   Qt to'plami papkasi (msvc2022_64)
-echo   /run        yig'ilgandan keyin Robin.exe ni ochish
-echo   /clean      build-debug ni o'chirib, noldan yig'ish
-echo   /notests    sinovlarsiz, tezroq yig'ish
-echo   /guiwin     GUI sinovlari oddiy oynalarda (offscreen o'rniga)
+echo   %SELF%            yig'ish va ochish
+echo   %SELF% /clean     noldan yig'ish
+echo   %SELF% /tests     sinovlar bilan yig'ish (keyin tools\test.cmd)
+echo   %SELF% /qt PAPKA  Qt papkasini qo'lda ko'rsatish
 endlocal
 exit /b 0
 

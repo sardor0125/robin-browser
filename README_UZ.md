@@ -10,16 +10,9 @@ Har bir talab bo‘yicha holat va dalillar: [STATUS.md](STATUS.md).
 
 ## 0. Eng qisqa yo‘l
 
-Kompyuter allaqachon sozlangan bo‘lsa (1-bo‘lim), oddiy **cmd** oynasida:
+Kompyuter allaqachon sozlangan bo‘lsa (1-bo‘lim): papkadagi **`ishga_tushir.cmd`** ni ikki marta bosing.
 
-```bat
-cd /d C:\Dev\RobinBrowser
-build.cmd /qt "C:\Qt\6.8.3\msvc2022_64"
-test.cmd
-run.cmd
-```
-
-`6.8.3` o‘rniga o‘zingizda o‘rnatilgan Qt versiyasini yozing (`C:\Qt` papkasini oching va qarang).
+U Qt va Visual Studio’ni o‘zi topadi, loyihani yig‘adi va brauzerni ochadi. Birinchi marta bir necha daqiqa oladi, keyingi safar tez ochiladi. Qt topilmasa, papkasini so‘raydi (masalan `C:\Qt\6.8.3\msvc2022_64`) va eslab qoladi.
 
 ---
 
@@ -109,63 +102,34 @@ git log --oneline
 
 ## 3. Yig‘ish va ishga tushirish
 
-### 3-A. cmd skriptlari bilan (eng oson)
+### 3-A. Bitta fayl bilan (eng oson)
 
-Oddiy **cmd** oynasini oching (Start → `cmd`, administrator shart emas):
+Explorer’da `C:\Dev\RobinBrowser\ishga_tushir.cmd` ni ikki marta bosing. Yoki cmd oynasida:
 
 ```bat
 cd /d C:\Dev\RobinBrowser
-
-rem 1) Yig'ish (Debug). Birinchi marta bir necha daqiqa oladi.
-build.cmd /qt "C:\Qt\6.8.3\msvc2022_64"
-
-rem 2) Sinovlar (29 ta)
-test.cmd
-
-rem 3) Ishga tushirish
-run.cmd
+ishga_tushir.cmd
 ```
 
-Skriptlarni Explorer’da ikki marta bosib ham ochish mumkin. Xato bo‘lsa, oyna yopilmay turadi va xatoni o‘qiysiz.
+`ishga_tushir.cmd` nima qiladi:
 
-`build.cmd` nima qiladi:
-
-1. Qt papkasini topadi: `/qt` → `ROBIN_QT_DIR` muhit o‘zgaruvchisi → `Qt6_DIR` → `C:\Qt\6.*\msvc2022_64` ichidan eng yangisi.
-2. Qt WebEngine, Sql, Svg, Network modullari borligini tekshiradi. Yo‘q bo‘lsa, qaysi biri yo‘qligini va Maintenance Tool’da nimani belgilashni aytadi.
+1. Qt papkasini topadi: oldingi safar eslab qolingan yo‘l → `ROBIN_QT_DIR` → `Qt6_DIR` → `C:\Qt\6.*\msvc2022_64` ichidan eng yangisi. Topilmasa, sizdan so‘raydi.
+2. Qt WebEngine, Sql, Svg, Network modullari borligini tekshiradi.
 3. Visual Studio 2022 C++ muhitini o‘zi yoqadi (`vswhere` va `vcvars64.bat` orqali).
-4. CMake va Ninja bilan `build-debug\` papkasiga yig‘adi.
-5. Natija: `build-debug\src\Robin.exe`.
+4. CMake va Ninja bilan `build-debug\` papkasiga yig‘adi va `build-debug\src\Robin.exe` ni ochadi.
 
-Foydali parametrlar:
+Xato bo‘lsa, oyna yopilmay turadi va `XATO:` qatorida sababi yoziladi.
+
+Qo‘shimcha (shart emas):
 
 | Buyruq | Ma’nosi |
 |---|---|
-| `build.cmd /clean` | `build-debug` ni o‘chirib, noldan yig‘ish |
-| `build.cmd /run` | Yig‘ib, darhol ishga tushirish |
-| `build.cmd /notests` | Sinovlarsiz, tezroq yig‘ish |
-| `build.cmd /guiwin` | GUI sinovlari ko‘rinadigan oynalarda ishlasin (pastdagi «Muammolar»ga qarang) |
-| `test.cmd /label core` | Faqat tarix yadrosi sinovlari (25 ta, Qt’siz) |
-| `test.cmd /label gui` | Faqat brauzer sinovlari (4 ta sinov dasturi) |
-| `test.cmd /filter tarix_json` | Nomida shu so‘z bor sinovlar |
+| `ishga_tushir.cmd /clean` | `build-debug` ni o‘chirib, noldan yig‘ish |
+| `ishga_tushir.cmd /tests` | Sinovlar bilan yig‘ish |
+| `tools\test.cmd` | Sinovlarni ishga tushirish (avval `/tests` bilan yig‘ing; 29 ta) |
+| `tools\test.cmd /label core` yoki `/label gui` | Faqat tarix yadrosi (25 ta) yoki brauzer sinovlari (4 ta) |
 
-Qt yo‘lini har safar yozmaslik uchun (ixtiyoriy, faqat sizning foydalanuvchingiz uchun):
-
-```bat
-setx ROBIN_QT_DIR "C:\Qt\6.8.3\msvc2022_64"
-```
-
-Yangi cmd oynasini ochganingizdan keyin `build.cmd` parametrsiz ishlaydi.
-
-**Robin.exe ni qo‘lda ishga tushirish.** Debug versiya Qt DLL’larini Qt papkasidan oladi, shuning uchun avval `PATH` ga Qt qo‘shiladi:
-
-```bat
-set PATH=C:\Qt\6.8.3\msvc2022_64\bin;%PATH%
-C:\Dev\RobinBrowser\build-debug\src\Robin.exe
-```
-
-`run.cmd` aynan shuni o‘zi qiladi.
-
-`build-debug\src\Robin.exe` ni Explorer’da ikki marta bossangiz, «Qt6Cored.dll topilmadi» xatosi chiqadi. Bu normal: DLL’larni yoniga ko‘chirish — paketlash ishi, u Release bosqichida, ruxsatingiz bilan qilinadi.
+**Robin.exe ni qo‘lda ishga tushirish.** Debug versiya Qt DLL’larini Qt papkasidan oladi. Shuning uchun `build-debug\src\Robin.exe` ni to‘g‘ridan-to‘g‘ri bossangiz, «Qt6Cored.dll topilmadi» xatosi chiqadi. Bu normal: har doim `ishga_tushir.cmd` orqali oching. DLL’larni yoniga ko‘chirish — paketlash ishi, u Release bosqichida, ruxsatingiz bilan qilinadi.
 
 ### 3-B. Qt Creator orqali
 
@@ -207,7 +171,7 @@ Hozircha **yo‘q**. Release yig‘ish, `windeployqt` bilan paket (`Robin-Window
 
   ```bat
   set ROBIN_PROFILE_DIR=C:\Temp\robin-sinov
-  run.cmd
+  ishga_tushir.cmd
   ```
 
   Profilni tozalash uchun shu papkani o‘chirish kifoya.
@@ -247,7 +211,8 @@ Barchasi veb-sahifa fokusda turganda ham ishlaydi.
 ```
 RobinBrowser/
   CMakeLists.txt          asosiy CMake (ROBIN_BUILD_GUI=OFF bo'lsa faqat tarix yadrosi)
-  build.cmd, test.cmd, run.cmd   Windows (cmd) skriptlari
+  ishga_tushir.cmd        yig'ish va ochish (ikki marta bosing)
+  tools/test.cmd          sinovlar
   src/core/               tarix yadrosi — sof C++20, Qt'siz (HistoryModel, HistorySync)
   src/browser/            brauzer mantiqi: varaq, navigatsiya, profil, SQLite, sozlamalar,
                           yuklamalar, «Faqat keraklisi», manzil satri tahlili
@@ -310,14 +275,14 @@ Tanlovchilar faqat yashiriladi (`display: none`). Sahifadan hech narsa o‘chiri
 
 | Belgi | Sabab va yechim |
 |---|---|
-| `XATO: Qt topilmadi` | `build.cmd /qt "C:\Qt\6.8.3\msvc2022_64"` ni bering. Papka nomida `msvc2022_64` bo‘lishi shart. |
+| `XATO: Qt topilmadi` | `ishga_tushir.cmd` so‘raganda Qt papkasini kiriting. Papka nomida `msvc2022_64` bo‘lishi shart. |
 | `Qt modullari topilmadi: Qt6WebEngineWidgets` | Maintenance Tool → Add or remove components → Qt 6.8.x → **Qt WebEngine** ni belgilang. |
 | `Visual Studio 2022 ... topilmadi` / `cl.exe topilmadi` | Visual Studio Installer → **Desktop development with C++** va **MSVC v143** ni o‘rnating. |
 | `Windows SDK topilmadi` | Visual Studio Installer → Modify → **Windows 11 SDK**. |
-| `boshqa generator bilan yaratilgan` | `build.cmd /clean` |
-| `Qt6Cored.dll topilmadi` | `run.cmd` orqali ishga tushiring yoki `PATH` ga Qt `bin` papkasini qo‘shing (3-A). |
-| Oyna ochiladi, lekin sayt joyi oq yoki qora | Video karta drayverini yangilang. Sinab ko‘rish uchun: `set QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu` va shu oynada qayta `run.cmd`. |
-| GUI sinovlari offscreen rejimda o‘tmaydi | `build.cmd /guiwin` va `test.cmd /label gui`. Bunda sinov oynalari ekranda bir zum ko‘rinadi. |
+| `boshqa generator bilan yaratilgan` | `ishga_tushir.cmd /clean` |
+| `Qt6Cored.dll topilmadi` | `ishga_tushir.cmd` orqali oching (3-A). |
+| Oyna ochiladi, lekin sayt joyi oq yoki qora | Video karta drayverini yangilang. Sinab ko‘rish uchun: `set QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu` va shu cmd oynasida qayta `ishga_tushir.cmd`. |
+| GUI sinovlari offscreen rejimda o‘tmaydi | `ishga_tushir.cmd /tests /guiwin` va `tools\test.cmd /label gui`. Bunda sinov oynalari ekranda bir zum ko‘rinadi. |
 | Saytlar ochilmaydi, hamma joyda «Sahifa ochilmadi» | Internet aloqasini, VPN va proksi sozlamalarini tekshiring. Xato sahifasidagi qisqa kod (masalan `ERR_NAME_NOT_RESOLVED`) sababni ko‘rsatadi. |
 
 Xato chiqsa, cmd oynasidagi `XATO:` qatorini yoki birinchi `error` qatorini nusxalab yuboring — tez topib tuzataman.

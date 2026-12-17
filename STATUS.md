@@ -57,7 +57,7 @@ Barcha sinovlar vaqtinchalik profilda ishlaydi va internetga chiqmaydi: sinov ic
 | Talab | Holat | Dalil |
 |---|---|---|
 | C++20, Qt Widgets + WebEngine, CMake | O‘tdi | `CMakeLists.txt`, `src/CMakeLists.txt` |
-| MSVC 2022 x64 bilan yig‘ish | Sinab bo‘lmadi | `/utf-8 /W4 /permissive-` sozlangan; Windows’da `build.cmd` bilan tekshiriladi |
+| MSVC 2022 x64 bilan yig‘ish | Sinab bo‘lmadi | `/utf-8 /W4 /permissive-` sozlangan; Windows’da `ishga_tushir.cmd` bilan tekshiriladi |
 | Modullar ajratilgan: HistoryModel, NavigationController, BrowserTab, BrowserWindow, ProfileManager, Storage, FocusController, Theme | O‘tdi | `src/core`, `src/browser`, `src/ui` |
 | `-DROBIN_BUILD_GUI=OFF` da Qt qidirilmaydi, yadro alohida sinaladi | O‘tdi | 25/25, Qt’siz yig‘ish |
 | AUTOMOC, resurslar, UTF-8, versiya, Windows `.rc` ikonasi | O‘tdi / ikona Sinab bo‘lmadi | `resources/robin.qrc`, `resources/robin.rc.in` |
@@ -228,8 +228,8 @@ Siz «so‘ramasdan tayyorlab qo‘y» deganingiz uchun quyidagilarni o‘zim ta
 
 Bu bandlarni konteynerda tekshirib bo‘lmadi. Iltimos, `README_UZ.md` bo‘yicha yig‘ib, ko‘rib chiqing:
 
-1. `build.cmd` xatosiz yig‘iladimi (MSVC 2022, Qt 6.8). Ogohlantirishlar bo‘lsa, ro‘yxatini yuboring.
-2. `test.cmd` — 29/29. GUI sinovlari offscreen’da o‘tmasa: `build.cmd /guiwin`, keyin `test.cmd /label gui`.
+1. `ishga_tushir.cmd` xatosiz yig‘iladimi (MSVC 2022, Qt 6.8). Ogohlantirishlar bo‘lsa, ro‘yxatini yuboring.
+2. `ishga_tushir.cmd /tests`, keyin `tools\test.cmd` — 29/29. GUI sinovlari offscreen’da o‘tmasa: `ishga_tushir.cmd /tests /guiwin`, keyin `tools\test.cmd /label gui`.
 3. Haqiqiy saytlar: google.com, kun.uz, github.com, wikipedia.org — ochilishi, havolalar, orqaga/oldinga.
 4. **YouTube**: «Faqat keraklisi» bosilganda tavsiyalar, Shorts javoni va chap menyudagi Shorts yashirinsinmi; video, tugmalar, subtitr qolsinmi; qayta bosganda hammasi qaytsinmi. Ovoz belgisi varaqda chiqsinmi.
 5. Oyna: Win+← / Win+→ (Snap), Alt+F4, chetidan tortish, sarlavhani ikki marta bosish, sarlavha qorong‘i bo‘lishi.

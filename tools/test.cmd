@@ -1,6 +1,6 @@
 @echo off
 rem ===========================================================================
-rem  Robin Browser sinovlari (CTest), cmd uchun. Avval build.cmd bilan yig'ing.
+rem  Robin Browser sinovlari (CTest). Avval: ishga_tushir.cmd /tests
 rem
 rem    test.cmd                     hammasi (29 ta)
 rem    test.cmd /label core         faqat tarix yadrosi (Qt'siz, 25 ta)
@@ -12,8 +12,7 @@ setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul
 
 set "SELF=%~nx0"
-set "ROOT=%~dp0"
-if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
+for %%R in ("%~dp0..") do set "ROOT=%%~fR"
 set "BUILD_DIR=%ROOT%\build-debug"
 set "CONFIG=Debug"
 set "LABEL=all"
@@ -44,11 +43,11 @@ if /i not "!LABEL!"=="all" if /i not "!LABEL!"=="core" if /i not "!LABEL!"=="gui
 )
 
 if not exist "%BUILD_DIR%\CTestTestfile.cmake" (
-    set "ERR=Yig'ilgan loyiha topilmadi (!BUILD_DIR!). Avval: build.cmd"
+    set "ERR=Yig'ilgan loyiha topilmadi (!BUILD_DIR!). Avval: ishga_tushir.cmd /tests"
     goto fail
 )
 
-rem Qt yo'li: /qt -> ROBIN_QT_DIR -> build.cmd eslab qolgan yo'l
+rem Qt yo'li: /qt -> ROBIN_QT_DIR -> ishga_tushir.cmd eslab qolgan yo'l
 if not defined QT_DIR if defined ROBIN_QT_DIR set "QT_DIR=!ROBIN_QT_DIR!"
 if not defined QT_DIR if exist "%BUILD_DIR%\robin-qt-dir.txt" (
     for /f "usebackq delims=" %%Q in ("%BUILD_DIR%\robin-qt-dir.txt") do if not defined QT_DIR set "QT_DIR=%%Q"
@@ -68,14 +67,14 @@ if not defined CTEST (
 )
 if not defined CTEST ( set "ERR=ctest.exe topilmadi. CMake o'rnatilganini tekshiring." & goto fail )
 
-set "CTEST_ARGS=--test-dir "%BUILD_DIR%" -C %CONFIG% --output-on-failure"
+set "CTEST_ARGS=--test-dir "%BUILD_DIR%" -C %CONFIG% --output-on-failure --no-tests=error"
 if /i not "!LABEL!"=="all" set "CTEST_ARGS=!CTEST_ARGS! -L !LABEL!"
 if defined FILTER set "CTEST_ARGS=!CTEST_ARGS! -R "!FILTER!""
 
 echo ==^> Sinovlar: !LABEL!  (Qt: !QT_DIR!)
 "!CTEST!" !CTEST_ARGS!
 if errorlevel 1 (
-    set "ERR=Ba'zi sinovlar o'tmadi. Batafsil: !BUILD_DIR!\Testing\Temporary\LastTest.log . Bitta sinovni qayta: test.cmd /filter NOMI"
+    set "ERR=Sinovlar o'tmadi yoki yig'ilmagan (sinovlar uchun: ishga_tushir.cmd /tests). Batafsil: !BUILD_DIR!\Testing\Temporary\LastTest.log . Bitta sinovni qayta: test.cmd /filter NOMI"
     goto fail
 )
 echo.
