@@ -47,6 +47,7 @@ public:
     void open(const QString& initial = {});
     void setResult(int active, int total);
     QString text() const;
+    QString resultText() const;   // «2/5», «Topilmadi» yoki bo'sh
 
 signals:
     void findRequested(const QString& text, bool backward, bool caseSensitive);

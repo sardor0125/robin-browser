@@ -75,6 +75,7 @@ public:
     BrowserTab* currentTab() const { return tabs_.value(current_); }
     void moveTab(int from, int to);
     void reopenClosedTab();
+    FindBar* findBar() const { return findBar_; }
     // Joylashuv qoidasi: mahkamlangan varaqlar doim boshida, qolganlari ulardan keyin.
     // Varaq qo'yilishi mumkin bo'lgan eng yaqin o'rinni qaytaradi.
     int allowedIndex(const BrowserTab* t, int want) const;
@@ -192,6 +193,7 @@ private:
     SidePanel* panel_ = nullptr;
     CommandPalette* palette_ = nullptr;
     FindBar* findBar_ = nullptr;
+    quint64 findSeq_ = 0;   // sahifada qidirish so'rovi raqami: eskirgan javoblar e'tiborsiz qoladi
     Toast* toast_ = nullptr;
     LoadingBar* loading_ = nullptr;
     PermissionBar* permission_ = nullptr;

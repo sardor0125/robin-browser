@@ -12,6 +12,7 @@
 #include "Storage.h"
 #include "DownloadManager.h"
 #include "NewTabPage.h"
+#include "Overlays.h"
 #include "Panels.h"
 #include "ProfileManager.h"
 #include "SessionKeeper.h"
@@ -436,6 +437,30 @@ private slots:
         w.reopenClosedTab();
         QVERIFY(!w.tabAt(2)->isPinned());
         QVERIFY(test::waitFor([&] { return w.tabAt(2)->url().toString().contains(QStringLiteral("nav_c")); }, 5000));
+    }
+
+    // C11: sahifada qidirishning kechikkan javobi boshqa varaq/so'rov natijasini buzmaydi.
+    void c11_qidiruvEskiJavob()
+    {
+        BrowserWindow w(false);
+        w.resize(1000, 700);
+        w.show();
+        BrowserTab* a = w.addTab(page(QStringLiteral("nav_a.html")));
+        BrowserTab* b = w.addTab(page(QStringLiteral("nav_b.html")));
+        QVERIFY(loaded(a, QStringLiteral("Sahifa A")));
+        QVERIFY(loaded(b, QStringLiteral("Sahifa B")));
+        w.setCurrent(w.indexOfTab(a));
+        FindBar* fb = w.findBar();
+        fb->open(QStringLiteral("Sahifa"));
+        QVERIFY(test::waitFor([&] { return fb->resultText().contains(QLatin1Char('/')); }, 5000));
+        // A da yangi so'rov, javobini kutmasdan B ga o'tib boshqa so'z.
+        emit fb->findRequested(QStringLiteral("Sahifa"), false, false);
+        w.setCurrent(w.indexOfTab(b));
+        QVERIFY(!fb->isVisible());
+        fb->open(QStringLiteral("hechqayerdayoqsoz"));
+        QVERIFY(test::waitFor([&] { return fb->resultText() == QStringLiteral("Topilmadi"); }, 5000));
+        QTest::qWait(400);
+        QCOMPARE(fb->resultText(), QStringLiteral("Topilmadi"));
     }
 
     void c07_havolalarHammaVaraqda()

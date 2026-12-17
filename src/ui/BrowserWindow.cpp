@@ -496,6 +496,7 @@ void BrowserWindow::buildUi()
     palette_->setSource([this] { return paletteItems(); });
     connect(findBar_, &FindBar::findRequested, this, &BrowserWindow::find);
     connect(findBar_, &FindBar::closed, this, [this] {
+        ++findSeq_;
         if (auto* t = currentTab(); t && t->page()) {
             t->page()->findText(QString());
             t->focusContent();
@@ -893,6 +894,7 @@ void BrowserWindow::setCurrent(int index)
         t->wake();
     }
     stack_->setCurrentWidget(t);
+    ++findSeq_;
     if (findBar_->isVisible()) {
         findBar_->hide();
     }
@@ -1916,11 +1918,17 @@ void BrowserWindow::find(const QString& text, bool backward, bool caseSensitive)
     if (caseSensitive) {
         flags |= QWebEnginePage::FindCaseSensitively;
     }
+    // Javob kelguncha varaq almashsa, qidiruv yopilsa yoki yangi so'rov yuborilsa — eski javob tashlanadi.
+    const quint64 seq = ++findSeq_;
     QPointer<FindBar> fb = findBar_;
-    t->page()->findText(text, flags, [fb](const QWebEngineFindTextResult& r) {
-        if (fb) {
-            fb->setResult(r.activeMatch(), r.numberOfMatches());
+    QPointer<BrowserWindow> self(this);
+    QPointer<BrowserTab> tab(t);
+    t->page()->findText(text, flags, [fb, self, tab, seq, text](const QWebEngineFindTextResult& r) {
+        if (!fb || !self || !tab || seq != self->findSeq_ || self->currentTab() != tab
+            || !fb->isVisible() || fb->text() != text) {
+            return;
         }
+        fb->setResult(r.activeMatch(), r.numberOfMatches());
     });
 }
 

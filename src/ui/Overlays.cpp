@@ -145,6 +145,10 @@ void FindBar::open(const QString& initial)
 {
     if (!initial.isEmpty()) {
         edit_->setText(initial);
+    } else if (!edit_->text().isEmpty()) {
+        // Qayta ochilganda eski hisob (boshqa varaqniki bo'lishi mumkin) ko'rinmasin — yangidan qidiriladi.
+        count_->clear();
+        emit findRequested(edit_->text(), false, matchCase_->isChecked());
     }
     show();
     raise();
@@ -162,6 +166,8 @@ void FindBar::setResult(int active, int total)
 }
 
 QString FindBar::text() const { return edit_->text(); }
+
+QString FindBar::resultText() const { return count_->text(); }
 
 bool FindBar::eventFilter(QObject* obj, QEvent* e)
 {
