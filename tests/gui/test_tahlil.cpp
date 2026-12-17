@@ -2,6 +2,9 @@
 // Har sinov nomi tahlildagi band raqami bilan boshlanadi. Internetga chiqilmaydi.
 #include "AppInit.h"
 #include "DesignPicker.h"
+#include "DictScript.h"
+#include "DictionaryPanel.h"
+#include "DictionaryStore.h"
 #include "SiteEditBar.h"
 #include "SiteEditor.h"
 #include "BrowserWindow.h"
@@ -38,6 +41,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFrame>
 #include <QJsonDocument>
@@ -1335,6 +1339,74 @@ private slots:
         w.finishSiteEdit();
         QVERIFY(SiteStyleStore::instance().rules(QStringLiteral("g05.test")).isEmpty());
         g_server->removeFile(QStringLiteral("/g05.html"));
+    }
+
+
+    // H01: katta lug'at va uzun sahifa — oxiridagi so'z ham topiladi, iboralar sanaladi, juda uzun matn
+    // to'liq tekshirilmaganda panel buni aytadi.
+    void h01_lugatKattaVaUzunSahifa()
+    {
+        DictionaryStore& ds = DictionaryStore::instance();
+        ds.clearAll();
+        QElapsedTimer add;
+        add.start();
+        for (int i = 0; i < 5000; ++i) {
+            DictEntry e;
+            e.word = QStringLiteral("soz%1x").arg(i);
+            QString err;
+            QVERIFY2(ds.save(e, &err) > 0, qPrintable(err));
+        }
+        for (const QString& p : {QStringLiteral("ko'z yumib"), QStringLiteral("qo'l keladi"), QStringLiteral("bosh qotirmoq")}) {
+            DictEntry e;
+            e.word = p;
+            QVERIFY(ds.save(e) > 0);
+        }
+        DictEntry last;
+        last.word = QStringLiteral("oxirgiso'z");
+        QVERIFY(ds.save(last) > 0);
+        qInfo("5004 ta so'z qo'shildi: %lld ms", static_cast<long long>(add.elapsed()));
+
+        // ~900 000 belgilik matn: so'zlar boshida, o'rtasida va eng oxirida; turli apostroflar.
+        QString text;
+        text.reserve(dictscript::kPageTextLimit);
+        text += QStringLiteral("soz1x soz2x Ko\u2018z yumib qaradi. ");
+        const QString filler = QStringLiteral("oddiy matn bo'lagi uzun maqola davom etadi ");
+        while (text.size() < 900000) {
+            text += filler;
+        }
+        text += QStringLiteral(" soz4999x qo`l keladi OXIRGISO\u2019Z.");
+        QVERIFY(!dictscript::isTruncated(text));
+        QElapsedTimer t;
+        t.start();
+        const QList<DictMatch> m = ds.matchText(text, 600);
+        const qint64 ms = t.elapsed();
+        qInfo("moslik qidiruvi: %lld ms", static_cast<long long>(ms));
+        QStringList found;
+        for (const DictMatch& d : m) {
+            found << d.entry.word;
+        }
+        for (const QString& w : {QStringLiteral("soz1x"), QStringLiteral("soz2x"), QStringLiteral("soz4999x"),
+                                 QStringLiteral("ko'z yumib"), QStringLiteral("qo'l keladi"), QStringLiteral("oxirgiso'z")}) {
+            QVERIFY2(found.contains(w), qPrintable(w + QStringLiteral(" topilmadi: ") + found.join(QLatin1Char(','))));
+        }
+        QVERIFY(!found.contains(QStringLiteral("bosh qotirmoq")));
+        QCOMPARE(found.size(), 6);
+        QVERIFY2(ms < 3000, "moslik qidiruvi juda sekin");
+
+        // Chegaradan uzun matn: tekshirilmagan qism borligi aniqlanadi va panelda aytiladi.
+        QString huge = text;
+        while (huge.size() <= dictscript::kPageTextLimit) {
+            huge += filler;
+        }
+        QVERIFY(dictscript::isTruncated(huge));
+        DictionaryPage dp(false);
+        dp.setPageMatches(ds.matchText(huge, 60), true, QString(), true);
+        auto* pt = dp.findChild<QLabel*>(QStringLiteral("DictPageText"));
+        QVERIFY(pt);
+        QVERIFY(pt->text().contains(QStringLiteral("faqat boshidagi")));
+        dp.setPageMatches(m, true);
+        QVERIFY(!pt->text().contains(QStringLiteral("faqat boshidagi")));
+        ds.clearAll();
     }
 
 };

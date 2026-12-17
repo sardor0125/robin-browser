@@ -10,6 +10,10 @@
 namespace robin::dictscript {
 
 QString selection();
+// H01: sahifa matnidan shuncha belgi tekshiriladi. Skript chegaradan bitta ortiq belgi qaytaradi —
+// shunda matn to'liq tekshirilmaganini bilish mumkin (isTruncated).
+constexpr int kPageTextLimit = 1000000;
 QString pageText();
+inline bool isTruncated(const QString& text) { return text.size() > kPageTextLimit; }
 
 } // namespace robin::dictscript

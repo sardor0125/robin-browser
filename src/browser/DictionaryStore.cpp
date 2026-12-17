@@ -1,4 +1,5 @@
 #include "DictionaryStore.h"
+#include "DictScript.h"
 
 #include "DictRules.h"
 #include "SiteRules.h"
@@ -376,32 +377,70 @@ QList<DictMatch> DictionaryStore::matchText(const QString& text, int limit) cons
     if (text.isEmpty() || !ready()) {
         return out;
     }
-    const QStringList toks = tokens(qs(dict::normalizeApostrophes(std8(text.left(400000)))).toCaseFolded());
+    // H01: matn chaqiruvchi chegarasigacha (dictscript::kPageTextLimit) to'liq olinadi.
+    const QStringList toks = tokens(qs(dict::normalizeApostrophes(std8(text.left(dictscript::kPageTextLimit)))).toCaseFolded());
     QHash<QString, int> single;
     for (const QString& t : toks) {
         ++single[t];
     }
-    QString joined;   // iboralar uchun: « so'z so'z so'z »
-    bool joinedReady = false;
-
-    QSqlQuery q(conn());
-    if (!q.exec(QStringLiteral("SELECT %1, word_key FROM dictionary").arg(QLatin1String(kColumns)))) {
+    if (single.isEmpty()) {
         return out;
     }
+
+    // 1) Bitta so'zlar — butun lug'atni o'qimay, sahifadagi so'zlar bo'yicha indeksdan (word_key UNIQUE) topiladi.
+    const QStringList keys = single.keys();
+    constexpr int kBatch = 400;
+    for (int i = 0; i < keys.size(); i += kBatch) {
+        const QStringList part = keys.mid(i, kBatch);
+        QString marks = QStringLiteral("?");
+        for (int k = 1; k < part.size(); ++k) {
+            marks += QStringLiteral(",?");
+        }
+        QSqlQuery q(conn());
+        q.prepare(QStringLiteral("SELECT %1, word_key FROM dictionary WHERE word_key IN (%2)")
+                      .arg(QLatin1String(kColumns), marks));
+        for (const QString& k : part) {
+            q.addBindValue(k);
+        }
+        if (!q.exec()) {
+            return {};
+        }
+        while (q.next()) {
+            const int n = single.value(q.value(9).toString());
+            if (n > 0) {
+                out << DictMatch{fromQuery(q), n};
+            }
+        }
+    }
+
+    // 2) Iboralar — faqat barcha so'zlari sahifada uchragan iboralar uchun matndan sanaladi.
+    QSqlQuery q(conn());
+    if (!q.exec(QStringLiteral("SELECT %1, word_key FROM dictionary WHERE word_key LIKE '% %'")
+                    .arg(QLatin1String(kColumns)))) {
+        return out;
+    }
+    QString joined;   // « so'z so'z so'z »
+    bool joinedReady = false;
     while (q.next()) {
         const QString key = q.value(9).toString();
+        bool possible = true;
+        for (const QString& part : key.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+            if (!single.contains(part)) {
+                possible = false;
+                break;
+            }
+        }
+        if (!possible) {
+            continue;
+        }
+        if (!joinedReady) {
+            joined = QLatin1Char(' ') + toks.join(QLatin1Char(' ')) + QLatin1Char(' ');
+            joinedReady = true;
+        }
+        const QString needle = QLatin1Char(' ') + key + QLatin1Char(' ');
         int n = 0;
-        if (!key.contains(QLatin1Char(' '))) {
-            n = single.value(key);
-        } else {
-            if (!joinedReady) {
-                joined = QLatin1Char(' ') + toks.join(QLatin1Char(' ')) + QLatin1Char(' ');
-                joinedReady = true;
-            }
-            const QString needle = QLatin1Char(' ') + key + QLatin1Char(' ');
-            for (qsizetype from = joined.indexOf(needle); from >= 0; from = joined.indexOf(needle, from + needle.size() - 1)) {
-                ++n;
-            }
+        for (qsizetype from = joined.indexOf(needle); from >= 0; from = joined.indexOf(needle, from + needle.size() - 1)) {
+            ++n;
         }
         if (n > 0) {
             out << DictMatch{fromQuery(q), n};

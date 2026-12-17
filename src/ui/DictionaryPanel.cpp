@@ -213,7 +213,7 @@ void DictionaryPage::focusSearch()
     search_->setFocus();
 }
 
-void DictionaryPage::setPageMatches(const QList<DictMatch>& matches, bool hasPage, const QString& why)
+void DictionaryPage::setPageMatches(const QList<DictMatch>& matches, bool hasPage, const QString& why, bool partial)
 {
     auto* flow = chipsHolder_->layout();
     while (QLayoutItem* it = flow->takeAt(0)) {
@@ -236,6 +236,11 @@ void DictionaryPage::setPageMatches(const QList<DictMatch>& matches, bool hasPag
         text = tr("Bu sahifada lug'atingizdagi %1 ta so'z bor (jami %2 marta). Bosing — sahifada ko'rsatiladi.")
                    .arg(matches.size())
                    .arg(total);
+    }
+    if (hasPage && partial) {
+        // H01: juda uzun sahifada matnning faqat boshi tekshiriladi — buni ochiq aytamiz.
+        text += QStringLiteral("\n") + tr("Sahifa juda uzun: faqat boshidagi taxminan 1 mln belgi tekshirildi — "
+                                           "oxiridagi so'zlar bu ro'yxatda bo'lmasligi mumkin.");
     }
     if (maxfiy_) {
         text += QStringLiteral("\n") + tr("Maxfiy oyna: bu yerda lug'atga yangi so'z qo'shilmaydi.");

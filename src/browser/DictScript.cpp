@@ -75,14 +75,14 @@ QString pageText()
   }
   var w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
   var out = [], len = 0, n;
-  while ((n = w.nextNode()) && len < 400000) {
+  while ((n = w.nextNode()) && len <= LIMIT) {
     var t = n.nodeValue;
     if (!t || !/\S/.test(t) || !ok(n.parentElement)) continue;
     out.push(t);
     len += t.length + 1;
   }
-  return out.join(' ').slice(0, 400000);
-})())JS");
+  return out.join(' ').slice(0, LIMIT + 1);
+})())JS").replace(QLatin1String("LIMIT"), QString::number(kPageTextLimit));
 }
 
 } // namespace robin::dictscript

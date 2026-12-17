@@ -30,7 +30,7 @@ public:
     void focusSearch();
     void openReview();   // «Takrorlash» oynasi
     // Ochiq sahifa natijasi. hasPage=false — sahifa yo'q yoki uni tekshirib bo'lmaydi (why).
-    void setPageMatches(const QList<DictMatch>& matches, bool hasPage, const QString& why = {});
+    void setPageMatches(const QList<DictMatch>& matches, bool hasPage, const QString& why = {}, bool partial = false);
     int cardCount() const { return cards_; }   // sinovlar uchun
     int chipCount() const { return chips_; }
 

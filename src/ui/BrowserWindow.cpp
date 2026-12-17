@@ -1769,8 +1769,10 @@ void BrowserWindow::refreshDictMatches()
                                  if (!guard || seq != dictScanSeq_) {
                                      return;
                                  }
-                                 const QList<DictMatch> m = DictionaryStore::instance().matchText(v.toString(), 60);
-                                 panel_->dictionaryPage()->setPageMatches(m, true);
+                                 const QString text = v.toString();
+                                 const QList<DictMatch> m = DictionaryStore::instance().matchText(text, 60);
+                                 panel_->dictionaryPage()->setPageMatches(m, true, QString(),
+                                                                          dictscript::isTruncated(text));
                              });
 }
 
