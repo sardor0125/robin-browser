@@ -100,6 +100,27 @@ private slots:
         QCOMPARE(UrlInput::resolve(kirish, kGoogle).kind, UrlInputResult::Kind::Qidiruv);
     }
 
+    // B04: noaniq "nom.zona" — qidiruv, lekin manzil tanlovi ham beriladi.
+    void noaniq_manzil()
+    {
+        const auto r = UrlInput::resolve(QStringLiteral("example.design"), kGoogle);
+        QCOMPARE(r.kind, UrlInputResult::Kind::Qidiruv);
+        QCOMPARE(UrlInput::addressAlternative(QStringLiteral("example.design")),
+                 QUrl(QStringLiteral("https://example.design")));
+        // Yo'l bor — aniq manzil, tanlov kerak emas.
+        QCOMPARE(UrlInput::resolve(QStringLiteral("example.design/docs"), kGoogle).kind, UrlInputResult::Kind::Manzil);
+        QVERIFY(UrlInput::addressAlternative(QStringLiteral("example.design/docs")).isEmpty());
+        // Ma'lum zona — manzil.
+        QCOMPARE(UrlInput::resolve(QStringLiteral("example.uz"), kGoogle).kind, UrlInputResult::Kind::Manzil);
+        QVERIFY(UrlInput::addressAlternative(QStringLiteral("example.uz")).isEmpty());
+        // Son va ikki so'z — faqat qidiruv.
+        QCOMPARE(UrlInput::resolve(QStringLiteral("3.14"), kGoogle).kind, UrlInputResult::Kind::Qidiruv);
+        QVERIFY(UrlInput::addressAlternative(QStringLiteral("3.14")).isEmpty());
+        QCOMPARE(UrlInput::resolve(QStringLiteral("toshkent ob-havo"), kGoogle).kind, UrlInputResult::Kind::Qidiruv);
+        QVERIFY(UrlInput::addressAlternative(QStringLiteral("toshkent ob-havo")).isEmpty());
+        QVERIFY(UrlInput::addressAlternative(QStringLiteral("salom.")).isEmpty());
+    }
+
     void ichki_hostlar_qidiruvga_ketmaydi()
     {
         for (const char* h : {"localhost", "127.0.0.1", "192.168.0.1", "10.1.2.3", "172.20.0.1", "router.lan",

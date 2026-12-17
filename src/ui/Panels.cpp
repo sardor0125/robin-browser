@@ -51,6 +51,7 @@
 #include <QRadioButton>
 #include <QScrollArea>
 #include <QStackedWidget>
+#include <QScrollBar>
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -181,13 +182,33 @@ HistoryPage::HistoryPage(bool maxfiy, QWidget* parent)
     l->addWidget(tree_, 1);
     empty_ = emptyLabel(tr("Tarix bo'sh"), this);
     l->addWidget(empty_);
+    // B08: ko'rsatilgan yozuvlar soni va davomini olish.
+    count_ = new QLabel(this);
+    count_->setObjectName(QStringLiteral("Muted"));
+    count_->setAccessibleName(tr("Ko'rsatilgan yozuvlar soni"));
+    more_ = new QPushButton(tr("Yana ko'rsatish"), this);
+    more_->setObjectName(QStringLiteral("HistoryMore"));
+    auto* foot = new QHBoxLayout();
+    foot->addWidget(count_, 1);
+    foot->addWidget(more_);
+    l->addLayout(foot);
+    connect(more_, &QPushButton::clicked, this, [this] {
+        limit_ += kPageSize;
+        const int keep = tree_->verticalScrollBar()->value();
+        reload();
+        tree_->verticalScrollBar()->setValue(keep);
+    });
 
     auto* timer = new QTimer(this);
     timer->setSingleShot(true);
     timer->setInterval(180);
     connect(search_, &QLineEdit::textChanged, timer, qOverload<>(&QTimer::start));
+    connect(search_, &QLineEdit::textChanged, this, [this] { limit_ = kPageSize; });
     connect(timer, &QTimer::timeout, this, &HistoryPage::reload);
-    connect(range_, &QComboBox::currentIndexChanged, this, &HistoryPage::reload);
+    connect(range_, &QComboBox::currentIndexChanged, this, [this] {
+        limit_ = kPageSize;
+        reload();
+    });
     connect(clear, &QPushButton::clicked, this, &HistoryPage::clearMenu);
     connect(&Storage::instance(), &Storage::visitsChanged, this, [this] {
         if (isVisible()) {
@@ -251,7 +272,13 @@ void HistoryPage::reload()
     } else if (r > 2) {
         from = today.addDays(-(r - 1)).startOfDay();
     }
-    const QList<Visit> vs = Storage::instance().visits(search_->text().trimmed(), from, to, 1000);
+    // Bitta ortiqcha yozuv so'raladi — davomi bormi, shundan bilinadi. Tartib (vaqt, id) bo'yicha
+    // qat'iy, shuning uchun kengaytirilgan ro'yxatda takror yozuv bo'lmaydi.
+    QList<Visit> vs = Storage::instance().visits(search_->text().trimmed(), from, to, limit_ + 1);
+    const bool davomi = vs.size() > limit_;
+    if (davomi) {
+        vs.removeLast();
+    }
     QDate last;
     const Palette& pal = Theme::instance().palette();
     const QIcon globe = Icons::get(Ic::Globe, pal.yordamchiMatn);
@@ -273,6 +300,10 @@ void HistoryPage::reload()
     empty_->setVisible(vs.isEmpty());
     empty_->setText(search_->text().isEmpty() && r == 0 ? tr("Tarix bo'sh") : tr("Hech narsa topilmadi"));
     tree_->setVisible(!vs.isEmpty());
+    count_->setVisible(!vs.isEmpty());
+    count_->setText(davomi ? tr("Oxirgi %1 ta yozuv ko'rsatilmoqda").arg(vs.size())
+                           : tr("%1 ta yozuv").arg(vs.size()));
+    more_->setVisible(davomi);
 }
 
 void HistoryPage::clearMenu()

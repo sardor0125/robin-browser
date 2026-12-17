@@ -30,6 +30,10 @@ public:
 
     // Faqat manzilga o'xshash bo'lsa (qidiruvsiz) — completer va sinovlar uchun.
     static bool looksLikeAddress(const QString& text);
+    // B04: noaniq holat — "nom.zona" ko'rinishidagi bitta so'z, zona ro'yxatda yo'q (masalan
+    // "example.design"). resolve() uni qidiruvga beradi, bu esa ochish uchun manzilni qaytaradi,
+    // shunda takliflarda ikkalasi ham ko'rsatiladi. Noaniq bo'lmasa — bo'sh QUrl.
+    static QUrl addressAlternative(const QString& text);
     static bool isPrivateHost(const QString& host);
     static bool isAllowedScheme(const QString& scheme);
     // chrome://gpu, chrome://version va boshqa bir nechta tekshiruv sahifasi.

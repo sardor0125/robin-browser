@@ -129,6 +129,23 @@ bool UrlInput::looksLikeAddress(const QString& textIn)
     return knownTld(tld) || port || yol || tld.startsWith(QLatin1String("xn--"));
 }
 
+QUrl UrlInput::addressAlternative(const QString& textIn)
+{
+    const QString text = textIn.trimmed();
+    if (text.isEmpty() || looksLikeAddress(text)) {
+        return {};
+    }
+    // Faqat harfli zona (3.14 kabi son emas), kamida ikki qism, bo'shliq va sxemasiz.
+    static const QRegularExpression re(
+        QStringLiteral("^(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]*[\\p{L}\\p{N}])?\\.)+(\\p{L}{2,63})$"));
+    const auto m = re.match(text);
+    if (!m.hasMatch()) {
+        return {};
+    }
+    const QUrl url(QStringLiteral("https://") + text, QUrl::StrictMode);
+    return url.isValid() && !url.host().isEmpty() ? url : QUrl();
+}
+
 UrlInputResult UrlInput::resolve(const QString& textIn, const QString& searchTemplate)
 {
     UrlInputResult r;

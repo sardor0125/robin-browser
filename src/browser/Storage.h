@@ -40,6 +40,8 @@ class Storage : public QObject {
     Q_OBJECT
 public:
     static Storage& instance();
+    // B06: sarlavha qidiruv kaliti — kichik harf (Unicode, kirill ham), tutuq belgilari yo'q.
+    static QString searchKey(const QString& text);
 
     // `path` bo'sh bo'lsa profil papkasidagi robin.sqlite ochiladi.
     bool open(const QString& path = {});

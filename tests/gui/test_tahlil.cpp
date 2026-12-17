@@ -11,6 +11,7 @@
 #include "Storage.h"
 #include "DownloadManager.h"
 #include "NewTabPage.h"
+#include "Panels.h"
 #include "ProfileManager.h"
 #include "SessionKeeper.h"
 #include "SessionStore.h"
@@ -32,6 +33,8 @@
 #include <QNetworkProxy>
 #include <QPointer>
 #include <QTest>
+#include <QSet>
+#include <QTreeWidget>
 #include <QWebEngineProfile>
 
 using namespace robin;
@@ -388,7 +391,7 @@ private slots:
         QTemporaryDir dir;
         // Yangi bazada migratsiya oxirigacha o'tadi.
         QVERIFY(s.open(dir.filePath(QStringLiteral("yangi.sqlite"))));
-        QCOMPARE(s.schemaVersion(), 4);
+        QCOMPARE(s.schemaVersion(), 5);
         auto* w = new BrowserWindow(false);
         w->show();
         auto* notice = w->findChild<QFrame*>(QStringLiteral("StorageNotice"));
@@ -415,6 +418,98 @@ private slots:
         const auto r = s.suggestions(QStringLiteral("sarlavha.example"));
         QCOMPARE(r.size(), 1);
         QCOMPARE(r.first().title, QStringLiteral("Yangi sarlavha"));
+    }
+
+    // B06: eski (4-versiya) baza 5-ga o'tadi; tutuq belgilari va kirill registridan
+    // mustaqil topiladi, ko'rinadigan sarlavha va URL o'zgarmaydi.
+    void b06_tutuqVaKirillQidiruv()
+    {
+        Storage& s = Storage::instance();
+        const QString asl = s.path();
+        QTemporaryDir dir;
+        const QString fayl = dir.filePath(QStringLiteral("eski.sqlite"));
+        {
+            QSqlDatabase d = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("b06-eski"));
+            d.setDatabaseName(fayl);
+            QVERIFY(d.open());
+            QSqlQuery q(d);
+            QVERIFY(q.exec(QStringLiteral("CREATE TABLE visits (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                                          " url TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', visited_at INTEGER NOT NULL)")));
+            QVERIFY(q.exec(QStringLiteral("CREATE TABLE bookmarks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,"
+                                          " url TEXT NOT NULL, folder TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)")));
+            QVERIFY(q.exec(QStringLiteral("CREATE TABLE quick_links (pos INTEGER PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL)")));
+            QVERIFY(q.exec(QStringLiteral("CREATE TABLE live_items (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,"
+                                          " url TEXT NOT NULL, selector TEXT NOT NULL)")));
+            QVERIFY(q.exec(QStringLiteral("CREATE TABLE site_styles (domain TEXT PRIMARY KEY, rules TEXT NOT NULL,"
+                                          " updated_at INTEGER NOT NULL DEFAULT 0)")));
+            QVERIFY(q.exec(QStringLiteral("CREATE TABLE site_templates (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,"
+                                          " text TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT 0)")));
+            QVERIFY(q.exec(QStringLiteral("CREATE TABLE dictionary (id INTEGER PRIMARY KEY AUTOINCREMENT, word TEXT NOT NULL,"
+                                          " word_key TEXT NOT NULL UNIQUE)")));
+            q.prepare(QStringLiteral("INSERT INTO visits(url,title,visited_at) VALUES(?,?,1000)"));
+            q.addBindValue(QStringLiteral("https://kitob.example/Oqish/Bob1"));
+            q.addBindValue(QString::fromUtf8("O\u2018qish kitobi"));
+            QVERIFY(q.exec());
+            QVERIFY(q.exec(QStringLiteral("PRAGMA user_version = 4")));
+            d.close();
+        }
+        QSqlDatabase::removeDatabase(QStringLiteral("b06-eski"));
+        QVERIFY(s.open(fayl));
+        QCOMPARE(s.schemaVersion(), 5);
+        for (const QString& soz : {QString::fromUtf8("O\u2018qish"), QString::fromUtf8("O\u02BBqish"),
+                                   QStringLiteral("O'qish"), QStringLiteral("oqish")}) {
+            const auto r = s.suggestions(soz);
+            QVERIFY2(r.size() == 1, qPrintable(soz));
+            QCOMPARE(r.first().title, QString::fromUtf8("O\u2018qish kitobi"));   // asl ko'rinish saqlangan
+            QCOMPARE(r.first().url, QStringLiteral("https://kitob.example/Oqish/Bob1"));
+        }
+        // Yangi yozuv: kirill registri.
+        QVERIFY(s.addVisit(QStringLiteral("https://kutubxona.example/"), QString::fromUtf8("\u041A\u0438\u0442\u043E\u0431 \u0434\u0443\u043D\u0451\u0441\u0438")) > 0);
+        QCOMPARE(s.suggestions(QString::fromUtf8("\u043A\u0438\u0442\u043E\u0431")).size(), 1);
+        QCOMPARE(s.suggestions(QString::fromUtf8("\u041A\u0418\u0422\u041E\u0411")).size(), 1);
+        QCOMPARE(s.visits(QString::fromUtf8("\u043A\u0438\u0442\u043E\u0431")).size(), 1);
+        // Xatcho'p filtri ham.
+        QVERIFY(s.addBookmark(QString::fromUtf8("Ma\u02BClumotlar"), QStringLiteral("https://m.example/"), QString()) > 0);
+        QCOMPARE(s.bookmarks(QStringLiteral("ma'lumot")).size(), 1);
+        QVERIFY(s.open(asl));
+    }
+
+    // B08: tarix paneli 500 tadan ko'rsatadi; «Yana ko'rsatish» qolganini takrorsiz qo'shadi.
+    void b08_tarixYanaKorsatish()
+    {
+        Storage& s = Storage::instance();
+        const QString asl = s.path();
+        QTemporaryDir dir;
+        QVERIFY(s.open(dir.filePath(QStringLiteral("tarix.sqlite"))));
+        for (int i = 0; i < 1005; ++i) {
+            QVERIFY(s.addVisit(QStringLiteral("https://t.example/%1").arg(i), QStringLiteral("T%1").arg(i)) > 0);
+        }
+        HistoryPage page(false);
+        page.show();
+        page.reload();
+        auto* tree = page.findChild<QTreeWidget*>();
+        auto* more = page.findChild<QPushButton*>(QStringLiteral("HistoryMore"));
+        QVERIFY(tree && more);
+        auto urls = [&] {
+            QStringList out;
+            for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+                const QString u = tree->topLevelItem(i)->data(0, Qt::UserRole + 1).toString();
+                if (!u.isEmpty()) {
+                    out << u;
+                }
+            }
+            return out;
+        };
+        QCOMPARE(urls().size(), HistoryPage::kPageSize);
+        QVERIFY(more->isVisible());
+        more->click();
+        more->click();
+        const QStringList hammasi = urls();
+        QCOMPARE(hammasi.size(), 1005);
+        QCOMPARE(QSet<QString>(hammasi.begin(), hammasi.end()).size(), 1005);
+        QVERIFY(hammasi.contains(QStringLiteral("https://t.example/0")));
+        QVERIFY(!more->isVisible());
+        QVERIFY(s.open(asl));
     }
 
     // B09/J03: yo'q yozuvni o'chirish/tahrirlash muvaffaqiyat deb hisoblanmaydi.

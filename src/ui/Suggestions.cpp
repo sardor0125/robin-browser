@@ -121,6 +121,11 @@ QList<Suggestion> Suggestions::build(const QString& textIn, const QList<Suggesti
     } else if (r.kind == UrlInputResult::Kind::Qidiruv) {
         add({Suggestion::Kind::Qidiruv, QObject::tr("«%1» — %2 da qidirish").arg(text, Settings::instance().searchEngine().name),
              r.url.toString(), -1});
+        // B04: "example.design" — sayt ham, so'z ham bo'lishi mumkin: manzilni ochish ham taklif qilinadi.
+        const QUrl alt = UrlInput::addressAlternative(text);
+        if (alt.isValid()) {
+            add({Suggestion::Kind::Manzil, QObject::tr("Manzilni ochish: %1").arg(alt.host()), alt.toString(), -1});
+        }
     }
     // 2. Ochiq varaqlar, 3. xatcho'plar, 4. tarix.
     for (const Suggestion& t : tabs) {

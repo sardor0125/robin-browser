@@ -14,6 +14,7 @@
 
 class QComboBox;
 class QLabel;
+class QPushButton;
 class QLineEdit;
 class QStackedWidget;
 class QToolButton;
@@ -35,6 +36,8 @@ public:
     explicit HistoryPage(bool maxfiy, QWidget* parent = nullptr);
     void reload();
     void focusSearch();
+    // B08: bir sahifada nechta yozuv; «Yana ko'rsatish» shuncha qo'shadi.
+    static constexpr int kPageSize = 500;
 
 signals:
     void openUrl(const QUrl& url, bool newTab);
@@ -45,6 +48,9 @@ private:
     QComboBox* range_;
     QTreeWidget* tree_;
     QLabel* empty_;
+    QLabel* count_;
+    QPushButton* more_;
+    int limit_ = kPageSize;
 };
 
 class BookmarksPage : public QWidget {

@@ -1,5 +1,7 @@
 #include "Storage.h"
 
+#include "MemoryText.h"
+
 #include "Settings.h"
 
 #include <QDir>
@@ -12,7 +14,15 @@ namespace robin {
 
 namespace {
 
-constexpr int kSchemaVersion = 4;
+constexpr int kSchemaVersion = 5;
+
+QString likePattern(const QString& text)
+{
+    QString f = text;
+    f.replace(QLatin1Char('\\'), QLatin1String("\\\\")).replace(QLatin1Char('%'), QLatin1String("\\%"))
+        .replace(QLatin1Char('_'), QLatin1String("\\_"));
+    return QLatin1Char('%') + f + QLatin1Char('%');
+}
 
 QSqlDatabase db(const QString& name)
 {
@@ -85,6 +95,11 @@ int Storage::schemaVersion() const
         return q.value(0).toInt();
     }
     return -1;
+}
+
+QString Storage::searchKey(const QString& text)
+{
+    return memtext::normalize(text);
 }
 
 bool Storage::migrate()
@@ -206,7 +221,39 @@ bool Storage::migrate()
         }
         v = 4;
     }
-    // Keyingi versiyalar shu yerga qo'shiladi: if (v < 5) { ... PRAGMA user_version = 5 }
+    if (v < 5) {
+        // 5 (B06): sarlavhaning qidiruv kaliti — kichik harf (kirill ham), tutuq belgilari
+        // (' ‘ ’ ʻ ʼ `) olib tashlangan. Ko'rinadigan sarlavha o'zgarmaydi.
+        if (!d.transaction()) {
+            lastError_ = d.lastError().text();
+            return false;
+        }
+        bool ok = exec(QStringLiteral("ALTER TABLE visits ADD COLUMN title_key TEXT NOT NULL DEFAULT ''"));
+        if (ok) {
+            QSqlQuery sel(d);
+            ok = sel.exec(QStringLiteral("SELECT id, title FROM visits WHERE title <> ''"));
+            QSqlQuery upd(d);
+            upd.prepare(QStringLiteral("UPDATE visits SET title_key=? WHERE id=?"));
+            while (ok && sel.next()) {
+                upd.addBindValue(searchKey(sel.value(1).toString()));
+                upd.addBindValue(sel.value(0).toLongLong());
+                ok = upd.exec();
+            }
+            if (!ok) {
+                lastError_ = sel.lastError().isValid() ? sel.lastError().text() : upd.lastError().text();
+            }
+        }
+        ok = ok && exec(QStringLiteral("PRAGMA user_version = 5"));
+        if (!ok || !d.commit()) {
+            if (ok) {
+                lastError_ = d.lastError().text();
+            }
+            d.rollback();
+            return false;
+        }
+        v = 5;
+    }
+    // Keyingi versiyalar shu yerga qo'shiladi: if (v < 6) { ... PRAGMA user_version = 6 }
     // Versiya faqat yakun muvaffaqiyatli bo'lgach qabul qilinadi — bazadan qayta o'qib tekshiramiz.
     if (schemaVersion() != kSchemaVersion) {
         if (lastError_.isEmpty()) {
@@ -225,9 +272,10 @@ qint64 Storage::addVisit(const QString& url, const QString& title)
         return 0;
     }
     QSqlQuery q(db(connection_));
-    q.prepare(QStringLiteral("INSERT INTO visits(url,title,visited_at) VALUES(?,?,?)"));
+    q.prepare(QStringLiteral("INSERT INTO visits(url,title,title_key,visited_at) VALUES(?,?,?,?)"));
     q.addBindValue(url);
     q.addBindValue(title);
+    q.addBindValue(searchKey(title));
     q.addBindValue(QDateTime::currentMSecsSinceEpoch());
     if (!q.exec()) {
         lastError_ = q.lastError().text();
@@ -243,8 +291,9 @@ void Storage::updateVisitTitle(qint64 id, const QString& title)
         return;
     }
     QSqlQuery q(db(connection_));
-    q.prepare(QStringLiteral("UPDATE visits SET title=? WHERE id=?"));
+    q.prepare(QStringLiteral("UPDATE visits SET title=?, title_key=? WHERE id=?"));
     q.addBindValue(title);
+    q.addBindValue(searchKey(title));
     q.addBindValue(id);
     q.exec();
     emit visitsChanged();
@@ -258,7 +307,7 @@ QList<Visit> Storage::visits(const QString& filter, const QDateTime& from, const
     }
     QString sql = QStringLiteral("SELECT id,url,title,visited_at FROM visits WHERE 1=1");
     if (!filter.isEmpty()) {
-        sql += QStringLiteral(" AND (url LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')");
+        sql += QStringLiteral(" AND (url LIKE ? ESCAPE '\\' OR title_key LIKE ? ESCAPE '\\')");
     }
     if (from.isValid()) {
         sql += QStringLiteral(" AND visited_at >= ?");
@@ -270,12 +319,8 @@ QList<Visit> Storage::visits(const QString& filter, const QDateTime& from, const
     QSqlQuery q(db(connection_));
     q.prepare(sql);
     if (!filter.isEmpty()) {
-        QString f = filter;
-        f.replace(QLatin1Char('\\'), QLatin1String("\\\\")).replace(QLatin1Char('%'), QLatin1String("\\%"))
-            .replace(QLatin1Char('_'), QLatin1String("\\_"));
-        const QString like = QLatin1Char('%') + f + QLatin1Char('%');
-        q.addBindValue(like);
-        q.addBindValue(like);
+        q.addBindValue(likePattern(filter));
+        q.addBindValue(likePattern(searchKey(filter)));
     }
     if (from.isValid()) {
         q.addBindValue(from.toMSecsSinceEpoch());
@@ -300,20 +345,19 @@ QList<Visit> Storage::suggestions(const QString& text, int limit) const
     if (!open_ || text.trimmed().isEmpty()) {
         return r;
     }
-    QString f = text.trimmed();
-    f.replace(QLatin1Char('\\'), QLatin1String("\\\\")).replace(QLatin1Char('%'), QLatin1String("\\%"))
-        .replace(QLatin1Char('_'), QLatin1String("\\_"));
+    const QString f = text.trimmed();
     QSqlQuery q(db(connection_));
     // Sarlavha — shu manzilning eng so'nggi tashrifidagi sarlavha (eski sarlavha adashtirmasin).
+    // B06: sarlavha qidiruv kaliti bo'yicha (registr, kirill va tutuq belgilaridan mustaqil);
+    // URL asl holicha solishtiriladi (yo'l registri o'zgartirilmaydi).
     q.prepare(QStringLiteral("SELECT MAX(id), url,"
                              " (SELECT v2.title FROM visits v2 WHERE v2.url = visits.url"
                              "  ORDER BY v2.visited_at DESC, v2.id DESC LIMIT 1),"
                              " MAX(visited_at), COUNT(*) AS n FROM visits"
-                             " WHERE url LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\'"
+                             " WHERE url LIKE ? ESCAPE '\\' OR title_key LIKE ? ESCAPE '\\'"
                              " GROUP BY url ORDER BY n DESC, MAX(visited_at) DESC LIMIT ?"));
-    const QString like = QLatin1Char('%') + f + QLatin1Char('%');
-    q.addBindValue(like);
-    q.addBindValue(like);
+    q.addBindValue(likePattern(f));
+    q.addBindValue(likePattern(searchKey(f)));
     q.addBindValue(limit);
     if (q.exec()) {
         while (q.next()) {
@@ -453,24 +497,18 @@ QList<Bookmark> Storage::bookmarks(const QString& filter) const
         return r;
     }
     QSqlQuery q(db(connection_));
-    if (filter.isEmpty()) {
-        q.prepare(QStringLiteral("SELECT id,title,url,folder,created_at FROM bookmarks ORDER BY folder, title COLLATE NOCASE"));
-    } else {
-        QString f = filter;
-        f.replace(QLatin1Char('\\'), QLatin1String("\\\\")).replace(QLatin1Char('%'), QLatin1String("\\%"))
-            .replace(QLatin1Char('_'), QLatin1String("\\_"));
-        q.prepare(QStringLiteral("SELECT id,title,url,folder,created_at FROM bookmarks"
-                                 " WHERE title LIKE ? ESCAPE '\\' OR url LIKE ? ESCAPE '\\' OR folder LIKE ? ESCAPE '\\'"
-                                 " ORDER BY folder, title COLLATE NOCASE"));
-        const QString like = QLatin1Char('%') + f + QLatin1Char('%');
-        q.addBindValue(like);
-        q.addBindValue(like);
-        q.addBindValue(like);
-    }
+    q.prepare(QStringLiteral("SELECT id,title,url,folder,created_at FROM bookmarks ORDER BY folder, title COLLATE NOCASE"));
+    // B06: xatcho'plar kam — filtr C++ da, kirill registri va tutuq belgilaridan mustaqil.
+    const QString key = searchKey(filter);
     if (q.exec()) {
         while (q.next()) {
-            r.push_back({q.value(0).toLongLong(), q.value(1).toString(), q.value(2).toString(), q.value(3).toString(),
-                         QDateTime::fromMSecsSinceEpoch(q.value(4).toLongLong())});
+            Bookmark b{q.value(0).toLongLong(), q.value(1).toString(), q.value(2).toString(), q.value(3).toString(),
+                       QDateTime::fromMSecsSinceEpoch(q.value(4).toLongLong())};
+            if (!filter.isEmpty() && !searchKey(b.title).contains(key) && !b.url.contains(filter, Qt::CaseInsensitive)
+                && !searchKey(b.folder).contains(key)) {
+                continue;
+            }
+            r.push_back(std::move(b));
         }
     }
     return r;
