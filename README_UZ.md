@@ -1,6 +1,6 @@
 # Robin Browser — o‘rnatish va ishga tushirish (Windows 11)
 
-Robin — C++20 va Qt 6 WebEngine asosidagi brauzer. Hozir **A bosqichi** tayyor: dizayn, haqiqiy saytlarni ochish, varaqlar, tarix, «Faqat keraklisi», panellar va sinovlar.
+Robin — C++20 va Qt 6 WebEngine asosidagi brauzer. Hozir A va B bosqichlari, Robin Kids va 5 ta dizayn tayyor: haqiqiy saytlarni ochish, varaqlar, tarix, Robin Focus, Lug'at, panellar va sinovlar.
 
 Loyiha faqat **Debug (ishlab chiqish)** rejimida yig‘iladi. Release paket, `windeployqt` va installer siz ruxsat berguningizcha tayyorlanmaydi.
 
@@ -178,6 +178,16 @@ Hozircha **yo‘q**. Release yig‘ish, `windeployqt` bilan paket (`Robin-Window
 
 - Maxfiy oyna (**Ctrl+Shift+N**) diskka hech narsa yozmaydi. Lekin yuklab olingan fayllar diskda qoladi va maxfiy oyna IP manzilni yashirmaydi.
 
+### Dizayn tanlash
+
+Robin'da 5 ta dizayn bor: **Robin Original** (hozirgi ko‘rinish, standart), **Aurora** va **Eclipse** (qorong‘i), **Pearl** va **Samarqand** (yorug‘). Tanlash oynasini uch joydan ochish mumkin:
+
+- Sozlamalar → «KO‘RINISH» → «Dizayn» → «Dizaynni tanlash»;
+- yangi varaqning pastki o‘ng burchagidagi tugma → «Dizaynni tanlash…»;
+- «…» menyusi yoki Ctrl+K → «Dizaynni tanlash».
+
+Kartani bosish dizaynni darrov ko‘rsatadi, lekin saqlamaydi. «Qo‘llash» saqlaydi, «Bekor qilish», Esc yoki oynani yopish avvalgi dizaynni qaytaradi. «Original’ga qaytish» Robin Original’ni tanlaydi. Yorug‘/qorong‘i mavzu va yangi varaq foni faqat Robin Original’ga tegishli. Maxfiy oynaning yangi varag‘i har doim o‘zining qorong‘i ko‘rinishida qoladi.
+
 ### Robin Kids
 
 «…» menyusi → «Robin Kids». Alohida oyna ochiladi: faqat ruxsat etilgan bolalar saytlari; ularning ichida ham begona ramkalar, reklama va kattalar saytlari yopiq, YouTube pleyeri tavsiyalarsiz, qidiruv xavfsiz rejimda; kunlik vaqt. Chiqish — yuqoridagi «Robin Kids'dan chiqish» tugmasi. Saytlar ro‘yxati va vaqt: Sozlamalar → «ROBIN KIDS». Batafsil: `STATUS.md`, 1d.
@@ -202,7 +212,7 @@ Barchasi veb-sahifa fokusda turganda ham ishlaydi.
 | Ctrl+H / Ctrl+Shift+O / Ctrl+J | Tarix / xatcho‘plar / yuklamalar paneli |
 | Ctrl+F, F3 | Sahifadan qidirish |
 | Ctrl++ / Ctrl+− / Ctrl+0 | Kattalashtirish / kichraytirish / 100% |
-| Ctrl+Shift+F | «Faqat keraklisi» |
+| Ctrl+Shift+F | Robin Focus |
 | Ctrl+B | Yon panelni yig‘ish / yoyish |
 | F11 | To‘liq ekran |
 
@@ -219,11 +229,11 @@ RobinBrowser/
   tools/test.cmd          sinovlar
   src/core/               tarix yadrosi — sof C++20, Qt'siz (HistoryModel, HistorySync)
   src/browser/            brauzer mantiqi: varaq, navigatsiya, profil, SQLite, sozlamalar,
-                          yuklamalar, «Faqat keraklisi», manzil satri tahlili
+                          yuklamalar, Robin Focus, manzil satri tahlili
   src/ui/                 interfeys: oyna, yon panel, asboblar paneli, yangi varaq,
                           panellar, buyruqlar paneli, mavzu va ikonkalar
   src/app/                main.cpp va dasturni tayyorlash
-  resources/              logo, fon, «Faqat keraklisi» qoidalari (focus/rules.json, focus/focus.js)
+  resources/              logo, fon, dizayn rasmlari (themes/), Robin Focus qoidalari (focus/rules.json, focus/focus.js)
   translations/           ruscha va inglizcha tarjima fayllari (hali bo'sh)
   tests/core/             tarix yadrosi sinovlari (HistoryCases.json + chegaraviy holatlar)
   tests/gui/              brauzer sinovlari (vaqtinchalik profil, lokal sinov sahifalari)
@@ -250,7 +260,7 @@ Model `src/core/HistoryModel.h` da. Har varaqda `std::list<Entry> sahifalar` va 
 
 Nusxalash taqiqlangan, ko‘chirish xavfsiz: iterator hech qachon boshqa ro‘yxatni ko‘rsatib qolmaydi.
 
-### «Faqat keraklisi» uchun yangi sayt qo‘shish
+### Robin Focus uchun yangi sayt qo‘shish
 
 `resources/focus/rules.json` ga yangi blok qo‘shing va qayta yig‘ing:
 

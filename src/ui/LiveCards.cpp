@@ -1,5 +1,7 @@
 #include "LiveCards.h"
 
+#include <algorithm>
+
 #include "Icons.h"
 #include "LiveChecker.h"
 #include "LiveDialog.h"
@@ -156,10 +158,20 @@ LiveCard::LiveCard(const LiveItem& item, QWidget* parent)
     v->addStretch(1);
 
     const bool d = pal.qorongi;
-    const QString bg = d ? QStringLiteral("rgba(23,29,44,0.88)") : QStringLiteral("rgba(255,255,255,0.94)");
-    const QString border = stale_ ? pal.iliq.name() : (d ? QStringLiteral("#3A4560") : pal.chegara.name());
-    const QString fg = d ? QStringLiteral("#F4F7FF") : pal.matn.name();
-    const QString sub = d ? QStringLiteral("#AAB4C8") : pal.yordamchiMatn.name();
+    QString bg = d ? QStringLiteral("rgba(23,29,44,0.88)") : QStringLiteral("rgba(255,255,255,0.94)");
+    QString border = stale_ ? pal.iliq.name() : (d ? QStringLiteral("#3A4560") : pal.chegara.name());
+    QString fg = d ? QStringLiteral("#F4F7FF") : pal.matn.name();
+    QString sub = d ? QStringLiteral("#AAB4C8") : pal.yordamchiMatn.name();
+    if (!Theme::instance().isOriginal()) {
+        // Boshqa dizaynlarda kartalar yangi varaqdagi tezkor havolalar bilan bir xil.
+        const NtpLook& n = Theme::instance().ntp();
+        QColor k = n.kartaFon;
+        k.setAlpha(std::max(k.alpha(), 230));
+        bg = QStringLiteral("rgba(%1,%2,%3,%4)").arg(k.red()).arg(k.green()).arg(k.blue()).arg(k.alpha());
+        border = stale_ ? pal.iliq.name() : n.kartaChegara.name(QColor::HexArgb);
+        fg = n.matn.name();
+        sub = n.yordamchi.name();
+    }
     QString diffColor = sub;
     if (item_.kind == LiveKind::Son && !item_.prevValue.isEmpty()) {
         const auto a = live::parseNumber(item_.prevValue.toStdString());
@@ -265,7 +277,8 @@ void LiveBoard::rebuild()
     const QList<LiveItem> items = LiveStore::instance().items();
     const Palette& pal = Theme::instance().palette();
     heading_->setStyleSheet(QStringLiteral("color: %1; font-size: 13px; font-weight: 600; background: transparent;")
-                                .arg(pal.qorongi ? QStringLiteral("#C3CCDD") : pal.yordamchiMatn.name()));
+                                .arg(!Theme::instance().isOriginal() ? Theme::instance().ntp().yordamchi.name()
+                                     : pal.qorongi ? QStringLiteral("#C3CCDD") : pal.yordamchiMatn.name()));
     for (int i = 0; i < items.size() && i < kMaxCards; ++i) {
         auto* c = new LiveCard(items[i], grid_);
         connect(c, &LiveCard::openUrl, this, &LiveBoard::openUrl);

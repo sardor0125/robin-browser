@@ -133,6 +133,32 @@ Cheklov: PIN yo‘qligi sababli bola «Chiqish» tugmasini o‘zi bosishi mumkin
 
 ---
 
+## 1e. Sozlamalar, Robin Focus, Lug‘at va 5 dizayn (2026-12-17)
+
+**Sozlamalar oynasi** yangi ko‘rinishda: chapda bo‘limlar ro‘yxati, o‘ngda kartalar, har bir sozlama qisqa izoh bilan.
+
+**Robin Focus** — avvalgi «Faqat keraklisi». Asboblar qatorida «RF» belgisi («Robin Focus» yordam matni bilan), menyu va Sozlamalarda to‘liq nomi. Qoidalar va oynacha qayta ishlandi. Quyidagi A bosqichi bo‘limlarida eski nom tarix sifatida qoldi.
+
+**Lug‘at**: ochiq sahifada lug‘atdagi so‘zlar belgilanadi, «Takrorlash» oynasi qo‘shildi, panel yangilandi.
+
+**5 dizayn**: Robin Original (standart, hozirgi ko‘rinish o‘zgarmagan), Aurora va Eclipse (qorong‘i), Pearl va Samarqand (yorug‘).
+
+| Nima | Qanday |
+|---|---|
+| Tanlash | Sozlamalar → Ko‘rinish → «Dizayn»; yangi varaq pastki o‘ng tugmasi → «Dizaynni tanlash…»; «…» menyu va Ctrl+K → «Dizaynni tanlash» |
+| Tanlash oynasi | 5 karta. Karta bosilsa dizayn darrov ko‘rinadi, saqlanmaydi. «Qo‘llash» saqlaydi; «Bekor qilish», Esc, yopish — avvalgisi qaytadi; «Original’ga qaytish». Saqlangan dizayn kartasida «hozirgi» yozuvi |
+| Saqlash | `appearance/design` (original/aurora/pearl/eclipse/samarqand). Noma’lum qiymat → original. Mavzu va yangi varaq foni alohida saqlanadi va faqat Robin Original’ga ta’sir qiladi («Robin Original uchun» yozuvi bilan) |
+| Fon rasmlari | `assets/themes/<id>.png` → `:/robin/themes/<id>.png`. Namuna rasmlar (references) dasturga kirmaydi |
+| Kontrast | Asosiy matn: Aurora 15.9, Pearl 13.8, Eclipse 17.6, Samarqand 11.1; urg‘u tugmasidagi matn 5.2–7.7 (hammasi ≥ 4.5) |
+| Sinovlar | `BrowserTest::dizaynStandartVaNomalum`, `dizaynTanlagichBekorVaQollash`, `dizaynAlmashtirishYangiVaraq` (saqlash, bekor qilish, qorong‘idan qorong‘iga o‘tishda ham `Theme::changed`, Eclipse chapda va yon panel ochilganda, Pearl/Samarqand havola shakllari, 12 ta uzun havola sig‘ishi, maxfiy oyna). Linux’da 44/44 o‘tdi |
+| Rasmlar | `robin_shots_designs` — 25 ta haqiqiy skrinshot (5 dizayn, tanlash oynasi, Sozlamalar, sahifa, Robin Focus, yon panel, 1024×640, 1366×768, uzun havolalar, maxfiy oyna) |
+
+Men tanlagan standartlar: Eclipse guruhi chapda faqat bo‘sh joy ≥ 1100 px va yon panel yopiq bo‘lsa, aks holda o‘rtada; maxfiy yangi varaq har doim o‘zining qorong‘i ko‘rinishida (oyna ramkasi tanlangan dizaynda); yangi dizaynlarda faol RF tugmasi urg‘u rangida to‘ldiriladi; Eclipse faol varaq matni to‘q (#1A0C02) — kontrast uchun; tanlash oynasidagi kichik rasmlar fon rasmlaridan dastur ichida yasaladi; Pearl qidiruv belgisi ko‘k.
+
+Tekshirilmagan: haqiqiy saytlar, sizning kompyuteringiz, 125–150% ekran masshtabi, haqiqiy 1920×1080 ekran.
+
+---
+
 ## 3. A bosqichi talablari
 
 ### 3.1. Texnologiya va tuzilish (topshiriq 3-bo‘lim)

@@ -217,7 +217,8 @@ void Toolbar::restyle()
     site_->setIcon(Icons::get(siteIc, siteCol));
     switch (focusState_) {
     case FocusState::Yoqilgan:
-        focus_->setIcon(Icons::get(Ic::FilterActive, pal.urgu));
+        // Yangi dizaynlarda yoqilgan tugma to'la urg'u rangida, belgi esa uning ustida o'qiladigan rangda.
+        focus_->setIcon(Icons::get(Ic::FilterActive, Theme::instance().isOriginal() ? pal.urgu : pal.faolVaraqMatn));
         break;
     default:
         focus_->setIcon(Icons::get(Ic::Filter, pal.urgu));

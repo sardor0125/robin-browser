@@ -51,6 +51,8 @@
 #include <QWebEngineScript>
 #include "SettingsKit.h"
 #include "SettingsPage.h"
+#include "DesignPicker.h"
+#include "NewTabPage.h"
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -2448,6 +2450,138 @@ private slots:
         DictReviewDialog bosh;
         QCOMPARE(bosh.total(), 0);
         QVERIFY(bosh.findChild<QLabel*>(QStringLiteral("ReviewSummaryTitle"))->text().contains(QStringLiteral("yo'q")));
+    }
+
+    // Dizayn: standart Original, noma'lum qiymat Original'ga qaytadi, eski sozlamalar tegilmaydi.
+    void dizaynStandartVaNomalum()
+    {
+        Settings& st = Settings::instance();
+        st.raw().setValue(QStringLiteral("appearance/design"), QStringLiteral("yoq-bunday"));
+        QCOMPARE(st.design(), QStringLiteral("original"));
+        QCOMPARE(Theme::designInfo(QStringLiteral("yoq-bunday")).id, QStringLiteral("original"));
+        QCOMPARE(Theme::designs().size(), 5);
+        st.setTheme(QStringLiteral("light"));
+        st.setNtpBackground(QStringLiteral("gradient"));
+        st.setDesign(QStringLiteral("aurora"));
+        QCOMPARE(st.design(), QStringLiteral("aurora"));
+        QCOMPARE(Theme::instance().design(), QStringLiteral("aurora"));
+        QVERIFY(Theme::instance().isDark());   // Aurora — qorong'i
+        // Eski rejim va fon tanlovi o'zgarmadi; Original'ga qaytganda ular ishlaydi.
+        QCOMPARE(st.theme(), QStringLiteral("light"));
+        QCOMPARE(st.ntpBackground(), QStringLiteral("gradient"));
+        st.setDesign(QStringLiteral("original"));
+        QVERIFY(!Theme::instance().isDark());
+        st.setDesign(QStringLiteral("pearl"));
+        QVERIFY(!Theme::instance().isDark());
+        st.setDesign(QStringLiteral("original"));
+        st.setTheme(QStringLiteral("dark"));
+        st.setNtpBackground(QStringLiteral("wallpaper"));
+    }
+
+    // Tanlagich: tanlash darrov ko'rsatadi, «Bekor qilish» qaytaradi, «Qo'llash» saqlaydi.
+    void dizaynTanlagichBekorVaQollash()
+    {
+        Settings& st = Settings::instance();
+        st.setDesign(QStringLiteral("original"));
+        BrowserWindow w(false);
+        w.resize(1200, 800);
+        w.show();
+        DesignPicker* p = DesignPicker::open(&w);
+        QVERIFY(p);
+        QCOMPARE(DesignPicker::open(&w), p);   // bitta nusxa
+        p->select(QStringLiteral("eclipse"));
+        QCOMPARE(Theme::instance().design(), QStringLiteral("eclipse"));   // ko'rib chiqish
+        QCOMPARE(st.design(), QStringLiteral("original"));                 // hali saqlanmagan
+        QTest::keyClick(p, Qt::Key_Escape);
+        QVERIFY(test::waitFor([] { return DesignPicker::current() == nullptr; }, 2000));
+        QCOMPARE(Theme::instance().design(), QStringLiteral("original"));
+        QCOMPARE(st.design(), QStringLiteral("original"));
+
+        p = DesignPicker::open(&w);
+        QPushButton* qollash = p->applyButton();
+        QVERIFY(qollash);
+        QVERIFY(!qollash->isEnabled());   // hech narsa o'zgarmagan
+        p->select(QStringLiteral("samarqand"));
+        QVERIFY(qollash->isEnabled());
+        qollash->click();
+        QVERIFY(test::waitFor([] { return DesignPicker::current() == nullptr; }, 2000));
+        QCOMPARE(st.design(), QStringLiteral("samarqand"));
+        QCOMPARE(Theme::instance().design(), QStringLiteral("samarqand"));
+
+        // «Original'ga qaytish» ham shu tartibda: tanlaydi, «Qo'llash» saqlaydi.
+        p = DesignPicker::open(&w);
+        QPushButton* orig = p->originalButton();
+        QVERIFY(orig);
+        orig->click();
+        QCOMPARE(p->selected(), QStringLiteral("original"));
+        QCOMPARE(st.design(), QStringLiteral("samarqand"));
+        p->applyButton()->click();
+        QVERIFY(test::waitFor([] { return DesignPicker::current() == nullptr; }, 2000));
+        QCOMPARE(st.design(), QStringLiteral("original"));
+    }
+
+    // Bir xil rejimli dizaynlar orasida (Aurora → Eclipse) ham ko'rinish yangilanadi;
+    // yangi varaq fonini, havola shaklini va joylashuvini o'zgartiradi.
+    void dizaynAlmashtirishYangiVaraq()
+    {
+        Settings& st = Settings::instance();
+        st.setDesign(QStringLiteral("aurora"));
+        BrowserWindow w(false);
+        w.resize(1440, 900);
+        w.show();
+        BrowserTab* t = w.addTab(QUrl());
+        QVERIFY(t->newTabPage());
+        NewTabPage* ntp = t->newTabPage();
+        QVERIFY(test::waitFor([&] { return ntp->isVisible() && ntp->width() > 1000; }, 3000));
+        QCOMPARE(ntp->wallpaperKey(), QStringLiteral(":/robin/themes/aurora.png"));
+
+        QSignalSpy spy(&Theme::instance(), &Theme::changed);
+        st.setDesign(QStringLiteral("eclipse"));
+        QVERIFY(spy.count() >= 1);   // qorong'i → qorong'i ham signal beradi
+        QCOMPARE(ntp->wallpaperKey(), QStringLiteral(":/robin/themes/eclipse.png"));
+        QCoreApplication::processEvents();
+        // Keng oynada Eclipse guruhi chapda; yon panel ochilsa — bo'sh joy markazida.
+        QVERIFY(ntp->groupGeometry().left() < ntp->width() * 0.2);
+        ntp->setReservedRight(420);
+        QCoreApplication::processEvents();
+        const QRect g = ntp->groupGeometry();
+        QVERIFY(g.right() <= ntp->width() - 420);
+        ntp->setReservedRight(0);
+
+        // Pearl — tugmalar, Samarqand — doiralar: hammasi bir sahifada qayta quriladi.
+        st.setDesign(QStringLiteral("pearl"));
+        QCOMPARE(ntp->wallpaperKey(), QStringLiteral(":/robin/themes/pearl.png"));
+        const QList<QWidget*> tugmalar = ntp->linkTiles();
+        QVERIFY(!tugmalar.isEmpty());
+        QVERIFY(tugmalar.first()->width() > tugmalar.first()->height() * 2);   // gorizontal tugma
+        st.setDesign(QStringLiteral("samarqand"));
+        const QList<QWidget*> doiralar = ntp->linkTiles();
+        QVERIFY(!doiralar.isEmpty());
+        QVERIFY(doiralar.first()->width() < doiralar.first()->height());
+
+        // Havolalar nomi kesilmaydi: guruh balandligi havolalar maydonini to'liq sig'diradi.
+        QList<QuickLink> l = Storage::instance().quickLinks();
+        const QList<QuickLink> eski = l;
+        for (int i = 0; i < 12; ++i) {
+            l << QuickLink{QStringLiteral("Juda uzun nomli sinov havolasi %1").arg(i),
+                           QStringLiteral("https://sinov%1.example/").arg(i)};
+        }
+        Storage::instance().setQuickLinks(l);
+        QCoreApplication::processEvents();
+        QVERIFY(ntp->linkRows() > 1);
+        QVERIFY(test::waitFor([&] { return ntp->linksFit(); }, 2000));
+        Storage::instance().setQuickLinks(eski);
+
+        // Maxfiy oyna o'z ko'rinishini saqlaydi, shaxsiy havolalar ko'rinmaydi.
+        BrowserWindow mw(true);
+        mw.resize(1200, 800);
+        mw.show();
+        BrowserTab* mt = mw.addTab(QUrl());
+        QVERIFY(mt->newTabPage());
+        QCOMPARE(mt->newTabPage()->wallpaperKey(), QStringLiteral("maxfiy"));
+
+        st.setDesign(QStringLiteral("original"));
+        QCOMPARE(Theme::instance().design(), QStringLiteral("original"));
     }
 };
 

@@ -70,6 +70,14 @@ void Settings::setSaveSession(bool on) { set(QStringLiteral("general/saveSession
 
 QString Settings::theme() const { return s_.value(QStringLiteral("appearance/theme"), QStringLiteral("dark")).toString(); }
 void Settings::setTheme(const QString& v) { set(QStringLiteral("appearance/theme"), v); }
+QString Settings::design() const
+{
+    static const QStringList known = {QStringLiteral("original"), QStringLiteral("aurora"), QStringLiteral("pearl"),
+                                      QStringLiteral("eclipse"), QStringLiteral("samarqand")};
+    const QString v = s_.value(QStringLiteral("appearance/design"), QStringLiteral("original")).toString();
+    return known.contains(v) ? v : QStringLiteral("original");
+}
+void Settings::setDesign(const QString& v) { set(QStringLiteral("appearance/design"), v); }
 bool Settings::reduceMotion() const { return s_.value(QStringLiteral("appearance/reduceMotion"), false).toBool(); }
 void Settings::setReduceMotion(bool on) { set(QStringLiteral("appearance/reduceMotion"), on); }
 

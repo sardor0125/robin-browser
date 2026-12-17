@@ -59,6 +59,7 @@ add_library(robin_browser STATIC
     ui/LiveCards.h                  ui/LiveCards.cpp
     ui/LiveDialog.h                 ui/LiveDialog.cpp
     ui/NewTabPage.h                 ui/NewTabPage.cpp
+    ui/DesignPicker.h               ui/DesignPicker.cpp
     ui/Overlays.h                   ui/Overlays.cpp
     ui/Panels.h                     ui/Panels.cpp
     ui/SettingsKit.h                ui/SettingsKit.cpp

@@ -1,5 +1,7 @@
 #include "SettingsPage.h"
 
+#include "DesignPicker.h"
+
 #include <QSignalBlocker>
 
 #include "BrowserWindow.h"
@@ -416,7 +418,15 @@ void SettingsPage::buildAppearance()
 {
     Settings& s = Settings::instance();
     SettingsCard* card = addCard(QStringLiteral("korinish"), Ic::Palette, tr("Ko'rinish"),
-                                 tr("Mavzu, masshtab va animatsiyalar"), QStringLiteral("violet"));
+                                 tr("Dizayn, mavzu, masshtab va animatsiyalar"), QStringLiteral("violet"));
+
+    // Dizayn: Robin Original yoki to'rtta yangi dizayndan biri.
+    auto* pick = new QPushButton(tr("Dizaynni tanlash"), card);
+    pick->setObjectName(QStringLiteral("DesignPickButton"));
+    pick->setCursor(Qt::PointingHandCursor);
+    connect(pick, &QPushButton::clicked, this, [this] { DesignPicker::open(window()); });
+    SettingRow* designRow = card->addRow(tr("Dizayn"), QString(), pick);
+    designRow->addKeywords(tr("dizayn aurora pearl eclipse samarqand original fon rang ko'rinish"));
 
     auto* theme = new SegmentedControl(card);
     theme->setObjectName(QStringLiteral("ThemeMode"));
@@ -430,8 +440,29 @@ void SettingsPage::buildAppearance()
             theme->setCurrent(Settings::instance().theme());
         }
     });
-    card->addRow(tr("Mavzu"), tr("«Tizim» — Windows qaysi rangda bo'lsa, Robin ham shunday."), theme)->addKeywords(
-        tr("qorong'i yorug' tungi rang"));
+    SettingRow* themeRow = card->addRow(tr("Mavzu"), QString(), theme);
+    themeRow->addKeywords(tr("qorong'i yorug' tungi rang"));
+
+    // Matnlar hozirgi dizaynga qarab: boshqa dizaynda Mavzu faqat Robin Original uchun.
+    auto describe = [designRow, themeRow] {
+        const QString cur = Theme::instance().design();
+        const QString saved = Settings::instance().design();
+        QString d = tr("Hozirgi: %1").arg(Theme::designInfo(saved).nom);
+        if (cur != saved) {
+            d += QStringLiteral(" · ") + tr("ko'rib chiqilmoqda: %1").arg(Theme::designInfo(cur).nom);
+        }
+        designRow->setDescription(d);
+        themeRow->setDescription(Theme::designInfo(saved).id == QLatin1String("original")
+                                     ? tr("«Tizim» — Windows qaysi rangda bo'lsa, Robin ham shunday.")
+                                     : tr("Robin Original uchun. Tanlovingiz saqlanadi va Original'ga qaytganda ishlaydi."));
+    };
+    describe();
+    connect(&Theme::instance(), &Theme::changed, designRow, describe);
+    connect(&s, &Settings::changed, designRow, [describe](const QString& k) {
+        if (k == QLatin1String("appearance/design")) {
+            describe();
+        }
+    });
 
     auto* zoom = makeCombo(card, "DefaultZoom", 110);
     for (int z : {67, 75, 80, 90, 100, 110, 125, 150, 175, 200}) {

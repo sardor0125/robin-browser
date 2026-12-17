@@ -31,6 +31,8 @@ void applyTheme()
     Theme& th = Theme::instance();
     th.setReduceMotion(Settings::instance().reduceMotion());
     th.setMode(Theme::modeFromKey(Settings::instance().theme()));
+    // Dizayn rang rejimidan alohida saqlanadi; Original'da rang rejimi ishlaydi.
+    th.setDesign(Settings::instance().design());
     qApp->setStyleSheet(th.styleSheet(false));
 }
 
@@ -56,7 +58,8 @@ void initApplication(QApplication& app)
     }
     applyTheme();
     QObject::connect(&Settings::instance(), &Settings::changed, &app, [](const QString& key) {
-        if (key == QLatin1String("appearance/theme") || key == QLatin1String("appearance/reduceMotion")) {
+        if (key == QLatin1String("appearance/theme") || key == QLatin1String("appearance/reduceMotion")
+            || key == QLatin1String("appearance/design")) {
             applyTheme();
         }
     });

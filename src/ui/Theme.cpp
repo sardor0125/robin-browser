@@ -55,6 +55,230 @@ Palette lightPalette()
     return p;
 }
 
+// ---- Qo'shimcha dizaynlar (Aurora, Pearl, Eclipse, Samarqand) ----
+// Ranglar maketlardan olingan; matn kontrasti sirtga nisbatan kamida 4.5:1.
+
+Palette auroraPalette()
+{
+    Palette p;
+    p.qorongi = true;
+    p.asosiySirt = QColor("#082421");
+    p.ikkinchiSirt = QColor("#0E2E2A");
+    p.uchinchiSirt = QColor("#143B36");
+    p.bosilgan = QColor("#1A4842");
+    p.matn = QColor("#F2FFFB");
+    p.yordamchiMatn = QColor("#A9D2C6");
+    p.ochiqMatn = QColor("#6E968C");
+    p.urgu = QColor("#59E8BA");
+    p.faolVaraq = QColor("#0E7C60");     // zumrad yashil
+    p.faolVaraqMatn = QColor("#FFFFFF");
+    p.chegara = QColor("#1E4A44");
+    p.iliq = QColor("#FF8A4C");
+    p.xato = QColor("#FF8F8F");
+    p.muvaffaqiyat = QColor("#59E8BA");
+    p.maxfiy = QColor("#B58CFF");
+    return p;
+}
+
+Palette pearlPalette()
+{
+    Palette p;
+    p.qorongi = false;
+    p.asosiySirt = QColor("#F5F7FC");
+    p.ikkinchiSirt = QColor("#FFFFFF");
+    p.uchinchiSirt = QColor("#EBEFF7");
+    p.bosilgan = QColor("#DDE4F2");
+    p.matn = QColor("#202838");
+    p.yordamchiMatn = QColor("#566074");
+    p.ochiqMatn = QColor("#8E97A8");
+    p.urgu = QColor("#2455E8");
+    p.faolVaraq = QColor("#2455E8");
+    p.faolVaraqMatn = QColor("#FFFFFF");
+    p.chegara = QColor("#DDE3EE");
+    p.iliq = QColor("#E2531A");
+    p.xato = QColor("#C62828");
+    p.muvaffaqiyat = QColor("#1B7F4B");
+    p.maxfiy = QColor("#6B3FD1");
+    return p;
+}
+
+Palette eclipsePalette()
+{
+    Palette p;
+    p.qorongi = true;
+    p.asosiySirt = QColor("#101012");
+    p.ikkinchiSirt = QColor("#1A1A1D");
+    p.uchinchiSirt = QColor("#242428");
+    p.bosilgan = QColor("#2E2E33");
+    p.matn = QColor("#F6F6F7");
+    p.yordamchiMatn = QColor("#B4B4BA");
+    p.ochiqMatn = QColor("#77777E");
+    p.urgu = QColor("#FF8229");          // olovrang
+    p.faolVaraq = QColor("#FF8229");
+    p.faolVaraqMatn = QColor("#1A0C02"); // oq matn olovrangda o'qilmaydi (2.5:1), to'q matn 7.7:1
+    p.chegara = QColor("#2E2E34");
+    p.iliq = QColor("#FF8229");
+    p.xato = QColor("#FF7A7A");
+    p.muvaffaqiyat = QColor("#5BD69A");
+    p.maxfiy = QColor("#B58CFF");
+    return p;
+}
+
+Palette samarqandPalette()
+{
+    Palette p;
+    p.qorongi = false;
+    p.asosiySirt = QColor("#FFF1DF");
+    p.ikkinchiSirt = QColor("#FFF8EE");
+    p.uchinchiSirt = QColor("#F8E5CC");
+    p.bosilgan = QColor("#F0D8B8");
+    p.matn = QColor("#073B3D");
+    p.yordamchiMatn = QColor("#476563");
+    p.ochiqMatn = QColor("#93A19D");
+    p.urgu = QColor("#006B6A");          // feruza
+    p.faolVaraq = QColor("#006B6A");
+    p.faolVaraqMatn = QColor("#FFFFFF");
+    p.chegara = QColor("#EAD2B2");
+    p.iliq = QColor("#C8501A");
+    p.xato = QColor("#B3261E");
+    p.muvaffaqiyat = QColor("#1B7F4B");
+    p.maxfiy = QColor("#6B3FD1");
+    return p;
+}
+
+Palette paletteFor(const QString& design, bool originalDark)
+{
+    if (design == QLatin1String("aurora")) {
+        return auroraPalette();
+    }
+    if (design == QLatin1String("pearl")) {
+        return pearlPalette();
+    }
+    if (design == QLatin1String("eclipse")) {
+        return eclipsePalette();
+    }
+    if (design == QLatin1String("samarqand")) {
+        return samarqandPalette();
+    }
+    return originalDark ? darkPalette() : lightPalette();
+}
+
+// Yangi varaq ko'rinishi. Original'da qiymatlar avvalgi kodda qat'iy yozilganlar bilan bir xil.
+NtpLook ntpFor(const QString& design, const Palette& p)
+{
+    NtpLook n;
+    n.fonRang = p.asosiySirt;
+    if (design == QLatin1String("aurora")) {
+        n.wallpaper = QStringLiteral(":/robin/themes/aurora.png");
+        n.fokus = QPointF(0.5, 0.62);
+        n.fonRang = QColor("#082421");
+        n.matn = QColor("#F2FFFB");
+        n.yordamchi = QColor("#B5DDD1");
+        n.wordmark = QColor("#FFFFFF");
+        n.qidiruvFon = QColor(6, 30, 27, 205);
+        n.qidiruvChegara = QColor(89, 232, 186, 150);
+        n.qidiruvRadius = 28;
+        n.kartaFon = QColor(8, 40, 36, 175);
+        n.kartaHover = QColor(18, 64, 57, 210);
+        n.kartaBosilgan = QColor(24, 80, 72, 230);
+        n.kartaChegara = QColor(89, 232, 186, 70);
+        n.kartaMatn = n.matn;
+        n.kartaRadius = 18;
+        n.yuqoriVazn = 4;
+        n.pastkiVazn = 8;
+        return n;
+    }
+    if (design == QLatin1String("pearl")) {
+        n.wallpaper = QStringLiteral(":/robin/themes/pearl.png");
+        n.fonRang = QColor("#F5F7FC");
+        n.matn = QColor("#202838");
+        n.yordamchi = QColor("#566074");
+        n.wordmark = QColor("#202838");
+        n.qidiruvFon = QColor(255, 255, 255, 250);
+        n.qidiruvChegara = QColor("#DDE3EE");
+        n.qidiruvRadius = 26;
+        n.kartaFon = QColor(255, 255, 255, 245);
+        n.kartaHover = QColor(238, 242, 250, 250);
+        n.kartaBosilgan = QColor(225, 232, 246, 255);
+        n.kartaChegara = QColor("#E1E6EF");
+        n.kartaMatn = n.matn;
+        n.shakl = LinkShape::Tugma;
+        n.soya = true;
+        return n;
+    }
+    if (design == QLatin1String("eclipse")) {
+        n.wallpaper = QStringLiteral(":/robin/themes/eclipse.png");
+        n.fokus = QPointF(0.78, 0.45);     // o'ngdagi quyosh tutilishi kesilmasin
+        n.fonRang = QColor("#101012");
+        n.matn = QColor("#F6F6F7");
+        n.yordamchi = QColor("#BDBDC3");
+        n.wordmark = QColor("#FFFFFF");
+        n.qidiruvFon = QColor(22, 22, 25, 225);
+        n.qidiruvChegara = QColor("#3A3A41");
+        n.qidiruvRadius = 12;
+        n.kartaFon = QColor(30, 30, 34, 225);
+        n.kartaHover = QColor(44, 44, 50, 235);
+        n.kartaBosilgan = QColor(56, 56, 63, 245);
+        n.kartaChegara = QColor("#3A3A41");
+        n.kartaMatn = n.matn;
+        n.kartaRadius = 12;
+        n.chapga = true;
+        n.qoplama = true;
+        return n;
+    }
+    if (design == QLatin1String("samarqand")) {
+        n.wallpaper = QStringLiteral(":/robin/themes/samarqand.png");
+        n.fokus = QPointF(0.5, 1.0);       // pastdagi gumbazlar doim ko'rinsin
+        n.fonRang = QColor("#F6C9A5");
+        n.matn = QColor("#073B3D");
+        n.yordamchi = QColor("#3E5C5A");
+        n.wordmark = QColor("#073B3D");
+        n.qidiruvFon = QColor(255, 248, 238, 245);
+        n.qidiruvChegara = QColor("#E8CBA6");
+        n.qidiruvRadius = 26;
+        n.kartaFon = QColor(255, 248, 238, 245);
+        n.kartaHover = QColor(255, 255, 255, 255);
+        n.kartaBosilgan = QColor(246, 228, 205, 255);
+        n.kartaChegara = QColor("#E2C29C");
+        n.kartaMatn = n.matn;
+        n.shakl = LinkShape::Doira;
+        n.yuqoriVazn = 3;
+        n.pastkiVazn = 9;
+        return n;
+    }
+    // Robin Original
+    if (p.qorongi) {
+        n.wallpaper = QStringLiteral(":/robin/assets/Robin_Wallpaper.png");
+        n.fonRang = QColor("#0B0E16");
+        n.matn = QColor("#F4F7FF");
+        n.yordamchi = QColor("#C3CCDD");
+        n.wordmark = QColor("#FFFFFF");
+        n.qidiruvFon = QColor(23, 29, 44, 222);
+        n.qidiruvChegara = QColor("#3A4560");
+        n.kartaFon = QColor(23, 29, 44, 220);
+        n.kartaHover = QColor(38, 47, 69, 235);
+        n.kartaBosilgan = QColor(45, 56, 82, 240);
+        n.kartaChegara = QColor("#3A4560");
+    } else {
+        n.matn = p.matn;
+        n.yordamchi = p.yordamchiMatn;
+        n.wordmark = p.matn;
+        n.qidiruvFon = QColor(255, 255, 255, 236);
+        n.qidiruvChegara = p.chegara;
+        n.kartaFon = QColor(255, 255, 255, 235);
+        n.kartaHover = QColor(233, 238, 247, 245);
+        n.kartaBosilgan = QColor(220, 228, 242, 250);
+        n.kartaChegara = p.chegara;
+    }
+    n.kartaMatn = n.matn;
+    return n;
+}
+
+QString rgba(const QColor& c)
+{
+    return QStringLiteral("rgba(%1,%2,%3,%4)").arg(c.red()).arg(c.green()).arg(c.blue()).arg(c.alpha());
+}
+
 QColor mix(const QColor& a, const QColor& b, double t)
 {
     return QColor::fromRgbF(a.redF() * (1 - t) + b.redF() * t, a.greenF() * (1 - t) + b.greenF() * t,
@@ -73,7 +297,7 @@ Theme::Theme()
 {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
-        if (mode_ == ThemeMode::Tizim) {
+        if (mode_ == ThemeMode::Tizim && isOriginal()) {
             rebuild();
         }
     });
@@ -111,6 +335,55 @@ void Theme::setMode(ThemeMode mode)
     rebuild();
 }
 
+void Theme::setDesign(const QString& id)
+{
+    const QString d = designInfo(id).id;
+    if (design_ == d) {
+        return;
+    }
+    design_ = d;
+    rebuild();   // rang rejimi bir xil bo'lsa ham (masalan, Aurora → Eclipse) changed tarqaladi
+}
+
+QList<DesignInfo> Theme::designs()
+{
+    return {
+        {QStringLiteral("original"), tr("Robin Original"), tr("Ko'k va to'q sariq, asosiy ko'rinish"), true,
+         QStringLiteral(":/robin/assets/Robin_Wallpaper.png")},
+        {QStringLiteral("aurora"), tr("Aurora"), tr("To'q yashil, shimol yog'dusi"), true,
+         QStringLiteral(":/robin/themes/aurora.png")},
+        {QStringLiteral("pearl"), tr("Pearl"), tr("Yorug', yengil va ochiq"), false,
+         QStringLiteral(":/robin/themes/pearl.png")},
+        {QStringLiteral("eclipse"), tr("Eclipse"), tr("Qora-grafit, olovrang urg'u"), true,
+         QStringLiteral(":/robin/themes/eclipse.png")},
+        {QStringLiteral("samarqand"), tr("Samarqand"), tr("Iliq shaftoli, feruza urg'u"), false,
+         QStringLiteral(":/robin/themes/samarqand.png")},
+    };
+}
+
+DesignInfo Theme::designInfo(const QString& id)
+{
+    const QList<DesignInfo> all = designs();
+    for (const DesignInfo& d : all) {
+        if (d.id == id) {
+            return d;
+        }
+    }
+    return all.first();
+}
+
+NtpLook Theme::ntpLook(const QString& id, bool originalDark)
+{
+    const QString d = designInfo(id).id;
+    return ntpFor(d, paletteFor(d, originalDark));
+}
+
+QList<QColor> Theme::swatches(const QString& id, bool originalDark)
+{
+    const Palette p = paletteFor(designInfo(id).id, originalDark);
+    return {p.asosiySirt, p.matn, p.urgu, p.faolVaraq};
+}
+
 void Theme::setReduceMotion(bool on)
 {
     if (reduceMotion_ == on) {
@@ -135,6 +408,9 @@ bool Theme::systemIsDark() const
 
 bool Theme::isDark() const
 {
+    if (!isOriginal()) {
+        return designInfo(design_).qorongi;
+    }
     switch (mode_) {
     case ThemeMode::Tizim: return systemIsDark();
     case ThemeMode::Yorug: return false;
@@ -145,7 +421,8 @@ bool Theme::isDark() const
 
 void Theme::rebuild()
 {
-    palette_ = isDark() ? darkPalette() : lightPalette();
+    palette_ = paletteFor(design_, isDark());
+    ntp_ = ntpFor(design_, palette_);
     if (qApp) {
         QPalette pal;
         pal.setColor(QPalette::Window, palette_.asosiySirt);
@@ -412,12 +689,22 @@ QLabel#FocusStatus[on="true"] { color: %matn%; }
 )");
 
     const bool d = p.qorongi;
-    // Yangi varaq foni doim to'q (fon rasmi) yoki yorug' rejimda och gradient.
-    const QString ntpMatn = d ? QStringLiteral("#F4F7FF") : p.matn.name();
-    const QString ntpYordamchi = d ? QStringLiteral("#C3CCDD") : p.yordamchiMatn.name();
-    const QString qidiruvRgb = d ? QStringLiteral("23,29,44,222") : QStringLiteral("255,255,255,236");
+    // Yangi varaq ranglari dizayndan olinadi (Original'da avvalgi qiymatlar).
+    const NtpLook& n = ntp_;
+    const QString ntpMatn = n.matn.name();
+    const QString ntpYordamchi = n.yordamchi.name();
+    const QString qidiruvRgb = QStringLiteral("%1,%2,%3,%4").arg(n.qidiruvFon.red()).arg(n.qidiruvFon.green())
+                                   .arg(n.qidiruvFon.blue()).arg(n.qidiruvFon.alpha());
     const QString hoverRgb = d ? QStringLiteral("255,255,255,20") : QStringLiteral("20,34,58,16");
-    const QString ntpChegara = d ? QStringLiteral("#3A4560") : p.chegara.name();
+    const QString ntpChegara = n.qidiruvChegara.name(QColor::HexArgb);
+
+    if (!isOriginal()) {
+        // Yangi dizaynlarda Robin Focus yoqilgani aniq ko'rinsin: to'la urg'u rangida.
+        s += QStringLiteral(R"(
+QToolButton#FocusButton[active="true"] { background: %faol%; border: 2px solid %faol%; color: %faolMatn%; }
+QToolButton#FocusButton[active="true"]:hover { background: %faolHover%; }
+)");
+    }
 
     s.replace(QLatin1String("%chevron%"), d ? QStringLiteral("dark") : QStringLiteral("light"));
     s.replace(QLatin1String("%matn%"), p.matn.name());

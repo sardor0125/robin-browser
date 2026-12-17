@@ -1,5 +1,7 @@
 #include "BrowserWindow.h"
 
+#include "DesignPicker.h"
+
 #include "CaptureController.h"
 #include "CaptureOverlay.h"
 #include "CommandPalette.h"
@@ -309,6 +311,7 @@ void BrowserWindow::buildUi()
     });
     connect(panel_, &SidePanel::closed, this, [this] {
         sidebar_->setActivePanel(QString());
+        layoutOverlays();   // yangi varaq guruhi yana butun kenglikda joylashadi
         if (auto* t = currentTab()) {
             t->focusContent();
         }
@@ -1092,6 +1095,7 @@ void BrowserWindow::showMoreMenu()
         layoutOverlays();
     });
     findA->setEnabled(t && !t->isNewTab() && t->page());
+    m.addAction(Icons::get(Ic::Palette, pal.matn), tr("Dizaynni tanlash…"), this, [this] { DesignPicker::open(this); });
 
     // Masshtab qatori
     auto* zoomW = new QWidget(&m);
@@ -1373,9 +1377,13 @@ QList<PaletteItem> BrowserWindow::paletteItems()
     action(Ic::Fullscreen, tr("To'liq ekran"), QStringLiteral("F11"), [this] { toggleFullScreen(); });
     action(Ic::SidebarCollapse, tr("Yon panelni yig'ish / ochish"), QStringLiteral("Ctrl+B"),
            [this] { sidebar_->setCollapsed(!sidebar_->isCollapsed()); });
-    action(Ic::Settings, tr("Mavzu: yorug'"), QString(), [] { Settings::instance().setTheme(QStringLiteral("light")); });
-    action(Ic::Settings, tr("Mavzu: qorong'i"), QString(), [] { Settings::instance().setTheme(QStringLiteral("dark")); });
-    action(Ic::Settings, tr("Mavzu: tizim bo'yicha"), QString(), [] { Settings::instance().setTheme(QStringLiteral("system")); });
+    action(Ic::Palette, tr("Dizaynni tanlash"), QString(), [this] { DesignPicker::open(this); });
+    // Rang rejimi faqat Robin Original'ga ta'sir qiladi; boshqa dizaynda buyruq nomi shuni aytadi.
+    const QString izoh = Theme::instance().isOriginal() ? QString() : tr(" (Robin Original uchun)");
+    action(Ic::Settings, tr("Mavzu: yorug'") + izoh, QString(), [] { Settings::instance().setTheme(QStringLiteral("light")); });
+    action(Ic::Settings, tr("Mavzu: qorong'i") + izoh, QString(), [] { Settings::instance().setTheme(QStringLiteral("dark")); });
+    action(Ic::Settings, tr("Mavzu: tizim bo'yicha") + izoh, QString(),
+           [] { Settings::instance().setTheme(QStringLiteral("system")); });
     return items;
 }
 
@@ -1824,6 +1832,10 @@ void BrowserWindow::layoutOverlays()
     if (toast_->isVisible()) {
         toast_->reposition();
         toast_->raise();
+    }
+    // Yon panel ochiq bo'lsa, yangi varaqdagi guruh qolgan bo'sh joyda turadi (panel uni yopmasin).
+    if (auto* t = currentTab(); t && t->newTabPage()) {
+        t->newTabPage()->setReservedRight(panel_->isVisible() ? w - panel_->geometry().left() : 0);
     }
     Q_UNUSED(h);
 }

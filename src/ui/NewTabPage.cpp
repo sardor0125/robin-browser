@@ -1,5 +1,6 @@
 #include "NewTabPage.h"
 
+#include "DesignPicker.h"
 #include "Icons.h"
 #include "LiveCards.h"
 #include "Settings.h"
@@ -18,6 +19,8 @@
 #include <QDir>
 #include <QFormLayout>
 #include <QFrame>
+#include <QHash>
+#include <QSpacerItem>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -72,69 +75,152 @@ QPixmap cachedFavicon(const QString& url)
     return px;
 }
 
-// Bitta tezkor havola: yumaloq kvadrat ichida belgi, ostida nom.
+// Bitta tezkor havola. Shakli dizaynga qarab: yumaloq kvadrat (nomi pastida),
+// gorizontal tugma (ikonka chapda, nom o'ngda) yoki doira (nomi pastida).
 class QuickLinkTile : public QAbstractButton {
 public:
-    QuickLinkTile(const QString& title, const QString& url, bool isAdd, QWidget* parent)
-        : QAbstractButton(parent), title_(title), url_(url), add_(isAdd)
+    QuickLinkTile(const QString& title, const QString& url, bool isAdd, LinkShape shape, QWidget* parent)
+        : QAbstractButton(parent), title_(title), url_(url), add_(isAdd), shape_(shape)
     {
         setCursor(Qt::PointingHandCursor);
         setFocusPolicy(Qt::StrongFocus);
-        setFixedSize(112, 118);
         setToolTip(isAdd ? tr("Tezkor havola qo'shish") : QStringLiteral("%1\n%2").arg(title, url));
         setAccessibleName(isAdd ? tr("Tezkor havola qo'shish") : title);
         icon_ = isAdd ? QPixmap() : cachedFavicon(url);
         setAttribute(Qt::WA_Hover);
+        switch (shape_) {
+        case LinkShape::Kvadrat:
+            setFixedSize(112, 118);
+            break;
+        case LinkShape::Doira:
+            setFixedSize(100, 112);
+            break;
+        case LinkShape::Tugma: {
+            const QFontMetrics fm(Theme::instance().uiFont(15, QFont::Medium));
+            const int w = 14 + 26 + 10 + fm.horizontalAdvance(nom()) + 18;
+            setFixedSize(std::clamp(w, 132, 236), 50);
+            break;
+        }
+        }
     }
     QString url() const { return url_; }
 
 protected:
-    void paintEvent(QPaintEvent*) override
-    {
-        const Palette& pal = Theme::instance().palette();
-        const bool d = pal.qorongi;
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        const QRect tile((width() - 84) / 2, 4, 84, 76);
-        QColor bg = d ? QColor(23, 29, 44, 220) : QColor(255, 255, 255, 235);
-        if (underMouse()) {
-            bg = d ? QColor(38, 47, 69, 235) : QColor(233, 238, 247, 245);
-        }
-        if (isDown()) {
-            bg = d ? QColor(45, 56, 82, 240) : QColor(220, 228, 242, 250);
-        }
-        p.setPen(QPen(hasFocus() ? pal.urgu : (d ? QColor("#3A4560") : pal.chegara), hasFocus() ? 2 : 1));
-        p.setBrush(bg);
-        p.drawRoundedRect(QRectF(tile).adjusted(0.5, 0.5, -0.5, -0.5), 14, 14);
+    QString nom() const { return add_ ? tr("Qo'shish") : title_; }
 
-        const QRect ic(tile.center().x() - 18, tile.center().y() - 18, 36, 36);
+    QColor fon() const
+    {
+        const NtpLook& n = Theme::instance().ntp();
+        if (isDown()) {
+            return n.kartaBosilgan;
+        }
+        return underMouse() ? n.kartaHover : n.kartaFon;
+    }
+
+    // Nom yorug' bo'lsa (to'q fon ustida), o'qilishi uchun ostiga yengil soya.
+    static void drawName(QPainter& p, const QRect& r, int flags, const QString& text, const QColor& c, bool soya)
+    {
+        if (soya) {
+            p.setPen(QColor(0, 0, 0, 120));
+            p.drawText(r.translated(0, 1), flags, text);
+        }
+        p.setPen(c);
+        p.drawText(r, flags, text);
+    }
+
+    void drawIcon(QPainter& p, const QRect& ic, const QColor& plusColor)
+    {
         if (add_) {
-            Icons::get(Ic::Plus, d ? QColor("#F4F7FF") : pal.matn).paint(&p, ic.adjusted(4, 4, -4, -4));
+            Icons::get(Ic::Plus, plusColor).paint(&p, ic.adjusted(4, 4, -4, -4));
         } else if (!icon_.isNull()) {
             p.drawPixmap(ic.adjusted(2, 2, -2, -2), icon_);
         } else {
-            // Belgi yo'q — nomning birinchi harfi rangli doirada.
+            // Belgi yo'q — nomning birinchi harfi rangli kvadratchada.
             p.setPen(Qt::NoPen);
             p.setBrush(letterColor(QUrl(url_).host()));
-            p.drawRoundedRect(ic, 10, 10);
-            QFont f = Theme::instance().uiFont(18, QFont::DemiBold);
+            p.drawRoundedRect(ic, ic.width() * 0.28, ic.width() * 0.28);
+            QFont f = Theme::instance().uiFont(ic.height() >= 32 ? 18 : 14, QFont::DemiBold);
             p.setFont(f);
             p.setPen(Qt::white);
             const QString harf = title_.trimmed().isEmpty() ? QStringLiteral("?") : title_.trimmed().left(1).toUpper();
             p.drawText(ic, Qt::AlignCenter, harf);
         }
+    }
+
+    static void drawSoftShadow(QPainter& p, const QRectF& r, qreal radius)
+    {
+        p.setPen(Qt::NoPen);
+        for (int i = 3; i >= 1; --i) {
+            p.setBrush(QColor(20, 34, 58, 7 + 3 * (3 - i)));
+            p.drawRoundedRect(r.adjusted(-i, -i + 2, i, i + 2), radius + i, radius + i);
+        }
+    }
+
+    void paintEvent(QPaintEvent*) override
+    {
+        const Palette& pal = Theme::instance().palette();
+        const NtpLook& n = Theme::instance().ntp();
+        const bool original = Theme::instance().isOriginal();
+        const bool nomSoyasi = !original && n.matn.lightness() > 150;
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QPen chegara(hasFocus() ? pal.urgu : n.kartaChegara, hasFocus() ? 2 : 1);
+
+        if (shape_ == LinkShape::Tugma) {
+            const QRectF r = QRectF(rect()).adjusted(3.5, 3.5, -3.5, -5.5);
+            if (n.soya) {
+                drawSoftShadow(p, r, n.kartaRadius);
+            }
+            p.setPen(chegara);
+            p.setBrush(fon());
+            p.drawRoundedRect(r, n.kartaRadius, n.kartaRadius);
+            const QRect ic(int(r.left()) + 12, int(r.center().y()) - 12, 24, 24);
+            drawIcon(p, ic, n.kartaMatn);
+            QFont f = Theme::instance().uiFont(15, QFont::Medium);
+            p.setFont(f);
+            const QRect tr(ic.right() + 10, int(r.top()), int(r.right()) - ic.right() - 10 - 12, int(r.height()));
+            p.setPen(n.kartaMatn);
+            p.drawText(tr, Qt::AlignVCenter | Qt::AlignLeft, p.fontMetrics().elidedText(nom(), Qt::ElideRight, tr.width()));
+            return;
+        }
+
+        if (shape_ == LinkShape::Doira) {
+            const QRectF c((width() - 68) / 2.0, 4, 68, 68);
+            if (n.soya || !original) {
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(60, 30, 10, 26));
+                p.drawEllipse(c.adjusted(-1, 1, 1, 3));
+            }
+            p.setPen(chegara);
+            p.setBrush(fon());
+            p.drawEllipse(c.adjusted(0.5, 0.5, -0.5, -0.5));
+            const QRect ic(int(c.center().x()) - 16, int(c.center().y()) - 16, 32, 32);
+            drawIcon(p, ic, n.kartaMatn);
+            QFont f = Theme::instance().uiFont(14, QFont::DemiBold);
+            p.setFont(f);
+            drawName(p, QRect(0, int(c.bottom()) + 8, width(), 22), Qt::AlignHCenter | Qt::AlignTop,
+                     p.fontMetrics().elidedText(nom(), Qt::ElideRight, width() - 6), n.matn, nomSoyasi);
+            return;
+        }
+
+        // Kvadrat: Original'da avvalgi o'lcham va ranglar.
+        const QRect tile((width() - 84) / 2, 4, 84, 76);
+        p.setPen(chegara);
+        p.setBrush(fon());
+        p.drawRoundedRect(QRectF(tile).adjusted(0.5, 0.5, -0.5, -0.5), n.kartaRadius, n.kartaRadius);
+        const QRect ic(tile.center().x() - 18, tile.center().y() - 18, 36, 36);
+        drawIcon(p, ic, n.matn);
         QFont f = Theme::instance().uiFont(15);
         p.setFont(f);
-        p.setPen(d ? QColor("#F4F7FF") : pal.matn);
-        const QString nom = add_ ? tr("Qo'shish") : title_;
-        p.drawText(QRect(0, tile.bottom() + 8, width(), 22), Qt::AlignHCenter | Qt::AlignTop,
-                   p.fontMetrics().elidedText(nom, Qt::ElideRight, width() - 8));
+        drawName(p, QRect(0, tile.bottom() + 8, width(), 22), Qt::AlignHCenter | Qt::AlignTop,
+                 p.fontMetrics().elidedText(nom(), Qt::ElideRight, width() - 8), n.matn, nomSoyasi);
     }
 
 private:
     QString title_;
     QString url_;
     bool add_;
+    LinkShape shape_;
     QPixmap icon_;
 };
 
@@ -176,21 +262,140 @@ bool linkDialog(QWidget* parent, const QString& heading, QString& title, QString
 
 // ------------------------------------------------------------------
 
+// Tezkor havolalar maydoni: tugmalar qatorlarga o'raladi, markazda yoki chapda.
+class QuickLinksArea : public QWidget {
+public:
+    explicit QuickLinksArea(QWidget* parent) : QWidget(parent)
+    {
+        QSizePolicy sp(QSizePolicy::Preferred, QSizePolicy::Preferred);
+        sp.setHeightForWidth(true);
+        setSizePolicy(sp);
+    }
+
+    void setTiles(const QList<QWidget*>& tiles, int hGap, int vGap)
+    {
+        tiles_ = tiles;
+        hGap_ = hGap;
+        vGap_ = vGap;
+        updateGeometry();
+        place();
+    }
+    void setLeftAligned(bool on)
+    {
+        if (left_ != on) {
+            left_ = on;
+            place();
+        }
+    }
+    int rowCount() const { return rows(width(), false); }
+    QList<QWidget*> tiles() const { return tiles_; }
+
+    bool hasHeightForWidth() const override { return true; }
+    int heightForWidth(int w) const override { return rows(w, false) == 0 ? 0 : height(w); }
+    QSize sizeHint() const override
+    {
+        int w = 0;
+        int h = 0;
+        for (QWidget* t : tiles_) {
+            w += t->width() + (w ? hGap_ : 0);
+            h = std::max(h, t->height());
+        }
+        return {w, h};
+    }
+    QSize minimumSizeHint() const override { return {0, 0}; }
+
+protected:
+    void resizeEvent(QResizeEvent* e) override
+    {
+        QWidget::resizeEvent(e);
+        place();
+    }
+
+private:
+    // Qatorlarga bo'lish: har qatorda sig'adigan tugmalar.
+    QList<QList<QWidget*>> split(int w) const
+    {
+        QList<QList<QWidget*>> out;
+        QList<QWidget*> row;
+        int x = 0;
+        for (QWidget* t : tiles_) {
+            const int need = (row.isEmpty() ? 0 : hGap_) + t->width();
+            if (!row.isEmpty() && x + need > w) {
+                out.append(row);
+                row.clear();
+                x = 0;
+            }
+            x += row.isEmpty() ? t->width() : need;
+            row.append(t);
+        }
+        if (!row.isEmpty()) {
+            out.append(row);
+        }
+        return out;
+    }
+    int rows(int w, bool) const { return split(std::max(1, w)).size(); }
+    int height(int w) const
+    {
+        int h = 0;
+        for (const auto& row : split(std::max(1, w))) {
+            int rh = 0;
+            for (QWidget* t : row) {
+                rh = std::max(rh, t->height());
+            }
+            h += rh + (h ? vGap_ : 0);
+        }
+        return h;
+    }
+    void place()
+    {
+        int y = 0;
+        for (const auto& row : split(std::max(1, width()))) {
+            int rw = 0;
+            int rh = 0;
+            for (QWidget* t : row) {
+                rw += t->width() + (rw ? hGap_ : 0);
+                rh = std::max(rh, t->height());
+            }
+            int x = left_ ? 0 : (width() - rw) / 2;
+            for (QWidget* t : row) {
+                t->move(x, y + (rh - t->height()) / 2);
+                t->show();
+                x += t->width() + hGap_;
+            }
+            y += rh + vGap_;
+        }
+    }
+
+    QList<QWidget*> tiles_;
+    int hGap_ = 18;
+    int vGap_ = 14;
+    bool left_ = false;
+};
+
+
 namespace {
 
-// Fon rasmi butun dastur uchun bir marta o'qiladi (har yangi varaqda 1.4 MB PNG qayta o'qilmasin).
-const QPixmap& wallpaperSource()
+// Fon rasmlari butun dastur uchun bir marta o'qiladi (har yangi varaqda PNG qayta o'qilmasin).
+// Ko'pi bilan ikkita: hozirgi va oldingi dizayn (tanlagichda oldinga-orqaga o'tganda tez bo'lsin).
+const QPixmap& wallpaperSource(const QString& path)
 {
-    static const QPixmap px(QStringLiteral(":/robin/assets/Robin_Wallpaper.png"));
-    return px;
+    static QHash<QString, QPixmap> cache;
+    auto it = cache.find(path);
+    if (it == cache.end()) {
+        if (cache.size() >= 2) {
+            cache.clear();
+        }
+        it = cache.insert(path, QPixmap(path));
+    }
+    return it.value();
 }
 
 // Oyna o'lchamiga moslangan nusxa ham umumiy: barcha yangi varaqlar bir xil o'lchamda.
-// Sifatli (silliq) masshtablash qimmat, shuning uchun o'lcham o'zgarganda avval tez chiziladi,
-// sifatli nusxa esa o'lcham to'xtagach tayyorlanadi.
+// Kalit: rasm + haqiqiy o'lcham + DPR. Sifatli (silliq) masshtablash qimmat, shuning uchun
+// o'lcham o'zgarganda avval tez chiziladi, sifatli nusxa esa o'lcham to'xtagach tayyorlanadi.
 struct ScaledWallpaper {
+    QString key;
     QPixmap pixmap;
-    QSize forSize;
 };
 
 ScaledWallpaper& scaledCache()
@@ -199,33 +404,46 @@ ScaledWallpaper& scaledCache()
     return c;
 }
 
-const QPixmap* scaledWallpaper(const QSize& target)
+QString cacheKey(const QString& path, const QSize& target, qreal dpr)
 {
-    return scaledCache().forSize == target ? &scaledCache().pixmap : nullptr;
+    return QStringLiteral("%1|%2x%3|%4").arg(path).arg(target.width()).arg(target.height()).arg(dpr);
 }
 
-void buildScaledWallpaper(const QSize& target, qreal dpr)
+// «Cover» kesish: rasm cho'zilmaydi, tomonlar nisbati saqlanadi; `fokus` nuqtasi kesilmay qoladi.
+QRectF coverRect(const QSizeF& src, const QSizeF& dst, const QPointF& fokus)
+{
+    const qreal k = std::max(dst.width() / src.width(), dst.height() / src.height());
+    const QSizeF part(dst.width() / k, dst.height() / k);
+    return {(src.width() - part.width()) * fokus.x(), (src.height() - part.height()) * fokus.y(), part.width(),
+            part.height()};
+}
+
+void buildScaledWallpaper(const QString& path, const QPointF& fokus, const QSize& target, qreal dpr)
 {
     ScaledWallpaper& c = scaledCache();
-    if (c.forSize == target) {
+    const QString key = cacheKey(path, target, dpr);
+    if (c.key == key) {
         return;
     }
-    const QPixmap s = wallpaperSource().scaled(target, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-    const QRect crop((s.width() - target.width()) / 2, (s.height() - target.height()) / 2, target.width(),
-                     target.height());
-    c.pixmap = s.copy(crop);
+    const QPixmap& src = wallpaperSource(path);
+    if (src.isNull() || target.isEmpty()) {
+        return;
+    }
+    const QRect from = coverRect(src.size(), target, fokus).toAlignedRect().intersected(src.rect());
+    c.pixmap = src.copy(from).scaled(target, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     c.pixmap.setDevicePixelRatio(dpr);
-    c.forSize = target;
+    c.key = key;
 }
 
 // Tez (sifati pastroq) chizish: manba rasmdan kerakli qismini to'g'ridan-to'g'ri cho'zib chizadi.
-void drawWallpaperFast(QPainter& p, const QRect& dst)
+void drawWallpaperFast(QPainter& p, const QRect& dst, const QPixmap& src, const QPointF& fokus)
 {
-    const QPixmap& src = wallpaperSource();
-    const qreal k = std::max(qreal(dst.width()) / src.width(), qreal(dst.height()) / src.height());
-    const QSizeF part(dst.width() / k, dst.height() / k);
-    const QRectF from((src.width() - part.width()) / 2, (src.height() - part.height()) / 2, part.width(), part.height());
-    p.drawPixmap(QRectF(dst), src, from);
+    p.drawPixmap(QRectF(dst), src, coverRect(src.size(), dst.size(), fokus));
+}
+
+QString rgbaCss(const QColor& c)
+{
+    return QStringLiteral("rgba(%1,%2,%3,%4)").arg(c.red()).arg(c.green()).arg(c.blue()).arg(c.alpha());
 }
 
 } // namespace
@@ -237,32 +455,37 @@ NewTabPage::NewTabPage(bool maxfiy, QWidget* parent)
     setAttribute(Qt::WA_OpaquePaintEvent);
     pages().append(this);
 
-    auto* outer = new QVBoxLayout(this);
-    outer->setContentsMargins(24, 24, 24, 24);
-    outer->setSpacing(0);
-    outer->addStretch(5);
+    // Logotip, qidiruv va havolalar bitta guruhda; guruhning joyi relayout() da hisoblanadi
+    // (Original — markazda, Eclipse keng oynada — chapda, yon panel ochiq bo'lsa — qolgan joyda).
+    group_ = new QWidget(this);
+    group_->installEventFilter(this);
+    group_->setObjectName(QStringLiteral("NtpGroup"));
+    groupLayout_ = new QVBoxLayout(group_);
+    groupLayout_->setContentsMargins(0, 0, 0, 0);
+    groupLayout_->setSpacing(0);
 
     // Logotip va so'z belgisi
-    auto* brand = new QHBoxLayout();
+    brand_ = new QWidget(group_);
+    auto* brand = new QHBoxLayout(brand_);
+    brand->setContentsMargins(0, 0, 0, 0);
     brand->setSpacing(18);
-    brand->addStretch(1);
-    logo_ = new QLabel(this);
+    logo_ = new QLabel(brand_);
     logo_->setFixedSize(100, 100);
     logo_->setAccessibleName(QStringLiteral("Robin"));
-    wordmark_ = new QLabel(QStringLiteral("Robin"), this);
+    wordmark_ = new QLabel(QStringLiteral("Robin"), brand_);
     wordmark_->setObjectName(QStringLiteral("Wordmark"));
     brand->addWidget(logo_);
     brand->addWidget(wordmark_);
-    brand->addStretch(1);
-    outer->addLayout(brand);
-    outer->addSpacing(36);
+    groupLayout_->addWidget(brand_, 0, Qt::AlignHCenter);
+    gapBrand_ = new QSpacerItem(0, 36, QSizePolicy::Minimum, QSizePolicy::Fixed);
+    groupLayout_->addItem(gapBrand_);
 
     // Qidiruv maydoni
-    searchFrame_ = new QFrame(this);
+    searchFrame_ = new QFrame(group_);
     searchFrame_->setObjectName(QStringLiteral("NtpSearch"));
     searchFrame_->setFixedHeight(58);
     auto* sl = new QHBoxLayout(searchFrame_);
-    sl->setContentsMargins(22, 0, 22, 0);
+    sl->setContentsMargins(22, 0, 16, 0);
     sl->setSpacing(14);
     searchIcon_ = new QLabel(searchFrame_);
     searchIcon_->setFixedSize(22, 22);
@@ -275,13 +498,10 @@ NewTabPage::NewTabPage(bool maxfiy, QWidget* parent)
     hint_->setObjectName(QStringLiteral("NtpHint"));
     sl->addWidget(searchIcon_);
     sl->addWidget(edit_, 1);
-    sl->addWidget(hint_);
-    auto* sh = new QHBoxLayout();
-    sh->addStretch(1);
-    sh->addWidget(searchFrame_, 0);
-    sh->addStretch(1);
-    outer->addLayout(sh);
-    outer->addSpacing(44);
+    sl->addWidget(hint_, 0, Qt::AlignVCenter);
+    groupLayout_->addWidget(searchFrame_, 0, Qt::AlignHCenter);
+    gapSearch_ = new QSpacerItem(0, 44, QSizePolicy::Minimum, QSizePolicy::Fixed);
+    groupLayout_->addItem(gapSearch_);
 
     suggestions_ = new Suggestions(edit_, this);
     connect(suggestions_, &Suggestions::committed, this, [this](const Suggestion& s) {
@@ -293,17 +513,10 @@ NewTabPage::NewTabPage(bool maxfiy, QWidget* parent)
     });
 
     // Tezkor havolalar yoki maxfiy oyna izohi
-    linksRow_ = new QWidget(this);
-    linksLayout_ = new QHBoxLayout(linksRow_);
-    linksLayout_->setContentsMargins(0, 0, 0, 0);
-    linksLayout_->setSpacing(18);
-    auto* lh = new QHBoxLayout();
-    lh->addStretch(1);
-    lh->addWidget(linksRow_);
-    lh->addStretch(1);
-    outer->addLayout(lh);
+    links_ = new QuickLinksArea(group_);
+    groupLayout_->addWidget(links_);
     if (maxfiy_) {
-        privateInfo_ = new QLabel(this);
+        privateInfo_ = new QLabel(group_);
         privateInfo_->setObjectName(QStringLiteral("PrivateInfo"));
         privateInfo_->setWordWrap(true);
         privateInfo_->setMaximumWidth(600);
@@ -312,20 +525,16 @@ NewTabPage::NewTabPage(bool maxfiy, QWidget* parent)
             tr("<b>Maxfiy oyna</b><br>Bu oynadagi tarix, cookie fayllar va forma ma'lumotlari faqat xotirada "
                "turadi va oyna yopilganda o'chiriladi. Yuklab olingan fayllar va xatcho'plar diskda qoladi. "
                "IP manzilingiz va tarmoq egasi uchun faolligingiz yashirilmaydi."));
-        auto* ph = new QHBoxLayout();
-        ph->addStretch(1);
-        ph->addWidget(privateInfo_);
-        ph->addStretch(1);
-        outer->addLayout(ph);
-        linksRow_->hide();
+        groupLayout_->addWidget(privateInfo_, 0, Qt::AlignHCenter);
+        links_->hide();
     } else {
         // Jonli bosh sahifa: foydalanuvchi o'zi qo'shgan qiymatlar (bo'lmasa — ko'rinmaydi).
-        live_ = new LiveBoard(this);
+        live_ = new LiveBoard(group_);
         connect(live_, &LiveBoard::openUrl, this, &NewTabPage::openUrl);
-        outer->addSpacing(28);
-        outer->addWidget(live_, 0, Qt::AlignHCenter);
+        gapLive_ = new QSpacerItem(0, 28, QSizePolicy::Minimum, QSizePolicy::Fixed);
+        groupLayout_->addItem(gapLive_);
+        groupLayout_->addWidget(live_, 0, Qt::AlignHCenter);
     }
-    outer->addStretch(7);
 
     // Pastki o'ng burchakdagi sozlash tugmasi
     customize_ = new QToolButton(this);
@@ -366,9 +575,42 @@ NewTabPage::NewTabPage(bool maxfiy, QWidget* parent)
             update();
         }
     });
-    rebuildLinks();
-    restyle();
+    restyle();   // havolalarni ham dizayn shaklida quradi
     updateResume();
+}
+
+NtpLook NewTabPage::look() const
+{
+    // Maxfiy oyna o'z belgisini saqlaydi: doim to'q Original ko'rinishi (binafsha fon ustida).
+    return maxfiy_ ? Theme::ntpLook(QStringLiteral("original"), true) : Theme::instance().ntp();
+}
+
+void NewTabPage::setReservedRight(int px)
+{
+    px = std::max(0, px);
+    if (px != reservedRight_) {
+        reservedRight_ = px;
+        relayout();
+        update();
+    }
+}
+
+QRect NewTabPage::groupGeometry() const
+{
+    return group_->geometry();
+}
+
+QString NewTabPage::wallpaperKey() const
+{
+    const NtpLook n = look();
+    if (maxfiy_) {
+        return QStringLiteral("maxfiy");
+    }
+    const bool original = Theme::instance().isOriginal();
+    if (n.wallpaper.isEmpty() || (original && Settings::instance().ntpBackground() == QLatin1String("gradient"))) {
+        return Theme::instance().palette().qorongi ? QStringLiteral("gradient-dark") : QStringLiteral("gradient-light");
+    }
+    return n.wallpaper;
 }
 
 void NewTabPage::focusSearch()
@@ -400,50 +642,109 @@ void NewTabPage::updateResume()
         resumeText_->setText(tr("%1 · %2 ta varaq").arg(r.label).arg(r.count));
     }
     resume_->setVisible(show);
-    layoutOverlays();
+    relayout();
 }
 
 void NewTabPage::restyle()
 {
     const Palette& pal = Theme::instance().palette();
+    const NtpLook n = look();
+    const bool original = Theme::instance().isOriginal() || maxfiy_;
+    const QColor urgu = maxfiy_ ? pal.maxfiy : pal.urgu;
     const qreal dpr = devicePixelRatioF();
-    logo_->setPixmap(Icons::logo(100, dpr));
-    const bool qorongiFon = pal.qorongi || maxfiy_;
-    QFont wf = Theme::instance().uiFont(68, QFont::DemiBold);
+    const int logo = ixcham_ ? 76 : 100;
+    const int wsize = ixcham_ ? 54 : 68;
+    logo_->setFixedSize(logo, logo);
+    logo_->setPixmap(Icons::logo(logo, dpr));
+    QFont wf = Theme::instance().uiFont(wsize, QFont::DemiBold);
     wf.setLetterSpacing(QFont::PercentageSpacing, 98);
     wordmark_->setFont(wf);
     QPalette wp = wordmark_->palette();
-    wp.setColor(QPalette::WindowText, qorongiFon ? QColor("#FFFFFF") : pal.matn);
+    wp.setColor(QPalette::WindowText, n.wordmark);
     wordmark_->setPalette(wp);
     // Uslublar jadvali shriftni ham bekor qiladi, shuning uchun o'lcham shu yerda beriladi.
-    wordmark_->setStyleSheet(QStringLiteral("color: %1; background: transparent; font-size: 68px; font-weight: 600;")
-                                 .arg(qorongiFon ? QStringLiteral("#FFFFFF") : pal.matn.name()));
-    searchIcon_->setPixmap(Icons::get(Ic::Search, qorongiFon ? QColor("#F4F7FF") : pal.matn).pixmap(QSize(22, 22), dpr));
-    customize_->setIcon(Icons::get(Ic::Sliders, qorongiFon ? QColor("#F4F7FF") : pal.matn));
-    resumeClose_->setIcon(Icons::get(Ic::Close, pal.yordamchiMatn));
+    wordmark_->setStyleSheet(QStringLiteral("color: %1; background: transparent; font-size: %2px; font-weight: 600;")
+                                 .arg(n.wordmark.name())
+                                 .arg(wsize));
+    // Pearl'da qidiruv belgisi ko'k urg'u rangida (maketdagidek).
+    const bool pearl = !maxfiy_ && Theme::instance().design() == QLatin1String("pearl");
+    searchIcon_->setPixmap(
+        Icons::get(Ic::Search, pearl ? Theme::instance().palette().urgu : n.matn).pixmap(QSize(22, 22), dpr));
+    customize_->setIcon(Icons::get(Ic::Sliders, n.matn));
+    resumeClose_->setIcon(Icons::get(Ic::Close, n.yordamchi));
     if (privateInfo_) {
         privateInfo_->setStyleSheet(QStringLiteral("color: #C3CCDD; font-size: 15px; background: transparent;"));
     }
+
+    // Yangi varaqdagi elementlar ranglari shu sahifaning o'z uslubida (dizayndan).
+    const QColor tugmaFon = original ? n.qidiruvFon : n.kartaFon;
+    const QColor tugmaChegara = original ? n.qidiruvChegara : n.kartaChegara;
+    QColor qatorFon = tugmaFon;
+    qatorFon.setAlpha(std::max(qatorFon.alpha(), 222));
+    QString css = QStringLiteral(
+        "QFrame#NtpSearch { background: %1; border: 1px solid %2; border-radius: %3px; }"
+        "QFrame#NtpSearch[focused=\"true\"] { border: 2px solid %4; }"
+        "QLineEdit#NtpSearchEdit { background: transparent; border: none; font-size: 18px; color: %5;"
+        " selection-background-color: %6; selection-color: %7; }"
+        "QLabel#NtpHint { color: %8; font-size: 14px; background: transparent; }"
+        "QToolButton#NtpCustomize { background: %9; border: 1px solid %10; border-radius: 12px; }"
+        "QToolButton#NtpCustomize:hover { background: %11; }"
+        "QToolButton#NtpCustomize:focus { border: 2px solid %4; }"
+        "QFrame#ResumeBar { background: %12; border: 1px solid %10; border-radius: 14px; }"
+        "QLabel#ResumeText { color: %5; font-size: 14px; background: transparent; }"
+        "QToolButton#ResumeClose { color: %8; }")
+        .arg(rgbaCss(n.qidiruvFon), n.qidiruvChegara.name(QColor::HexArgb))
+        .arg(n.qidiruvRadius)
+        .arg(urgu.name(), n.matn.name(), (maxfiy_ ? pal.maxfiy : pal.faolVaraq).name(), pal.faolVaraqMatn.name(),
+             n.yordamchi.name(), rgbaCss(tugmaFon))
+        .arg(tugmaChegara.name(QColor::HexArgb), rgbaCss(original ? n.qidiruvFon : n.kartaHover), rgbaCss(qatorFon));
+    if (!original) {
+        const QString d = Theme::instance().design();
+        if (d == QLatin1String("eclipse")) {
+            // Eclipse: kvadratroq qidiruv, pastida olovrang chiziq.
+            css += QStringLiteral("QFrame#NtpSearch { border-bottom: 2px solid %1; }").arg(pal.urgu.name());
+        } else if (d == QLatin1String("pearl")) {
+            // Pearl: o'ngda ixcham «Ctrl + L» belgisi.
+            css += QStringLiteral("QLabel#NtpHint { background: #EEF2FA; border: 1px solid #DDE3EE; border-radius: 8px;"
+                                  " padding: 3px 9px; font-size: 13px; color: #566074; }");
+        } else if (d == QLatin1String("aurora")) {
+            css += QStringLiteral("QFrame#NtpSearch[focused=\"true\"] { border: 2px solid %1; }").arg(pal.urgu.name());
+        }
+    }
+    if (css != styleSheet()) {
+        setStyleSheet(css);
+    }
+    if (shape_ != static_cast<int>(n.shakl)) {
+        rebuildLinks();   // shakl o'zgardi (masalan, Pearl'dan Samarqand'ga)
+    } else {
+        for (QWidget* t : links_->tiles()) {
+            t->update();
+        }
+    }
+    relayout();
     update();
 }
 
 void NewTabPage::rebuildLinks()
 {
-    while (QLayoutItem* it = linksLayout_->takeAt(0)) {
-        delete it->widget();
-        delete it;
-    }
+    const NtpLook n = look();
+    shape_ = static_cast<int>(n.shakl);
+    const QList<QWidget*> old = links_->tiles();
+    links_->setTiles({}, 0, 0);
+    qDeleteAll(old);
     if (maxfiy_) {
         return;
     }
     const bool show = Settings::instance().raw().value(QStringLiteral("ntp/showLinks"), true).toBool();
-    linksRow_->setVisible(show);
+    links_->setVisible(show);
     if (!show) {
+        relayout();
         return;
     }
+    QList<QWidget*> tiles;
     const QList<QuickLink> links = Storage::instance().quickLinks();
     for (int i = 0; i < links.size(); ++i) {
-        auto* tile = new QuickLinkTile(links[i].title, links[i].url, false, linksRow_);
+        auto* tile = new QuickLinkTile(links[i].title, links[i].url, false, n.shakl, links_);
         const QUrl u(links[i].url);
         connect(tile, &QAbstractButton::clicked, this, [this, u] { emit openUrl(u); });
         tile->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -475,13 +776,39 @@ void NewTabPage::rebuildLinks()
                 Storage::instance().setQuickLinks(l);
             }
         });
-        linksLayout_->addWidget(tile);
+        tiles.append(tile);
     }
     if (links.size() < 10) {
-        auto* add = new QuickLinkTile(QString(), QString(), true, linksRow_);
+        auto* add = new QuickLinkTile(QString(), QString(), true, n.shakl, links_);
         connect(add, &QAbstractButton::clicked, this, [this] { editLink(-1); });
-        linksLayout_->addWidget(add);
+        tiles.append(add);
     }
+    switch (n.shakl) {
+    case LinkShape::Kvadrat:
+        links_->setTiles(tiles, 18, 12);
+        break;
+    case LinkShape::Tugma:
+        links_->setTiles(tiles, 12, 12);
+        break;
+    case LinkShape::Doira:
+        links_->setTiles(tiles, 14, 10);
+        break;
+    }
+    // Tab tartibi: qidiruvdan keyin havolalar chapdan o'ngga.
+    QWidget* prev = edit_;
+    for (QWidget* t : tiles) {
+        setTabOrder(prev, t);
+        prev = t;
+    }
+    relayout();
+}
+
+QList<QWidget*> NewTabPage::linkTiles() const { return links_->tiles(); }
+int NewTabPage::linkRows() const { return links_->rowCount(); }
+bool NewTabPage::linksFit() const
+{
+    return links_->QWidget::height() >= links_->heightForWidth(links_->width())
+        && links_->geometry().bottom() <= group_->height();
 }
 
 void NewTabPage::editLink(int index)
@@ -503,6 +830,16 @@ void NewTabPage::editLink(int index)
 void NewTabPage::showCustomizeMenu()
 {
     QMenu m(this);
+    QAction* design = nullptr;
+    if (!maxfiy_) {
+        design = m.addAction(Icons::get(Ic::Sliders), tr("Dizaynni tanlash…"));
+        m.addSeparator();
+    }
+    const bool original = Theme::instance().isOriginal();
+    if (!original) {
+        // Fon va rang rejimi faqat Robin Original'ga tegishli; tanlov saqlanadi, Original'ga qaytganda ishlaydi.
+        m.addSection(tr("Robin Original uchun"));
+    }
     auto* bgGroup = new QActionGroup(&m);
     QAction* wp = m.addAction(tr("Fon: Robin rasmi"));
     QAction* plain = m.addAction(tr("Fon: oddiy"));
@@ -513,13 +850,7 @@ void NewTabPage::showCustomizeMenu()
     const bool isWp = Settings::instance().ntpBackground() != QLatin1String("gradient");
     wp->setChecked(isWp);
     plain->setChecked(!isWp);
-    m.addSeparator();
-    QAction* links = m.addAction(tr("Tezkor havolalarni ko'rsatish"));
-    links->setCheckable(true);
-    links->setChecked(Settings::instance().raw().value(QStringLiteral("ntp/showLinks"), true).toBool());
-    QAction* addLink = m.addAction(Icons::get(Ic::Plus), tr("Tezkor havola qo'shish…"));
-    m.addSeparator();
-    QMenu* theme = m.addMenu(tr("Mavzu"));
+    QMenu* theme = m.addMenu(original ? tr("Mavzu") : tr("Mavzu (Robin Original uchun)"));
     auto* tg = new QActionGroup(theme);
     const QString cur = Settings::instance().theme();
     for (const auto& [key, name] : {std::pair{QStringLiteral("system"), tr("Tizim bo'yicha")},
@@ -531,6 +862,11 @@ void NewTabPage::showCustomizeMenu()
         a->setData(key);
         tg->addAction(a);
     }
+    m.addSeparator();
+    QAction* links = m.addAction(tr("Tezkor havolalarni ko'rsatish"));
+    links->setCheckable(true);
+    links->setChecked(Settings::instance().raw().value(QStringLiteral("ntp/showLinks"), true).toBool());
+    QAction* addLink = m.addAction(Icons::get(Ic::Plus), tr("Tezkor havola qo'shish…"));
     if (maxfiy_) {
         links->setEnabled(false);
         addLink->setEnabled(false);
@@ -539,7 +875,9 @@ void NewTabPage::showCustomizeMenu()
     if (!a) {
         return;
     }
-    if (a == wp) {
+    if (a == design) {
+        DesignPicker::open(window());
+    } else if (a == wp) {
         Settings::instance().setNtpBackground(QStringLiteral("wallpaper"));
     } else if (a == plain) {
         Settings::instance().setNtpBackground(QStringLiteral("gradient"));
@@ -556,6 +894,19 @@ void NewTabPage::showCustomizeMenu()
 
 bool NewTabPage::eventFilter(QObject* obj, QEvent* e)
 {
+    // Guruh ichidagi narsa o'lchamini o'zgartirsa (masalan, jonli kartalar keyinroq paydo bo'lsa),
+    // guruh balandligi qayta hisoblanadi — havolalar nomi kesilib qolmasin.
+    if (obj == group_ && e->type() == QEvent::LayoutRequest && !relayoutQueued_) {
+        relayoutQueued_ = true;
+        QTimer::singleShot(0, this, [this] {
+            relayoutQueued_ = false;
+            const int gh = group_->hasHeightForWidth() ? group_->heightForWidth(group_->width())
+                                                         : group_->sizeHint().height();
+            if (gh != group_->height()) {
+                relayout();
+            }
+        });
+    }
     if (obj == edit_) {
         if (e->type() == QEvent::FocusIn || e->type() == QEvent::FocusOut) {
             searchFrame_->setProperty("focused", e->type() == QEvent::FocusIn);
@@ -569,13 +920,72 @@ bool NewTabPage::eventFilter(QObject* obj, QEvent* e)
 void NewTabPage::resizeEvent(QResizeEvent* e)
 {
     QWidget::resizeEvent(e);
-    // Qidiruv maydoni 560–720 px; tor oynada chetlardan 24 px qoladi.
-    const int w = std::clamp(static_cast<int>(width() * 0.62), std::min(560, width() - 48), 720);
-    searchFrame_->setFixedWidth(std::max(280, w));
-    hint_->setVisible(w >= 460);
-    if (privateInfo_) {
-        privateInfo_->setFixedWidth(std::max(280, std::min(620, width() - 64)));
+    relayout();
+}
+
+void NewTabPage::relayout()
+{
+    const NtpLook n = look();
+    const int availW = std::max(320, width() - reservedRight_);
+    // Eclipse: keng oynada guruh chapda (o'ngdagi quyosh tutilishi ochiq qoladi);
+    // tor oynada yoki yon panel ochiq bo'lsa — bo'sh joyning markazida.
+    chapda_ = n.chapga && !maxfiy_ && reservedRight_ == 0 && availW >= 1100;
+    links_->setLeftAligned(chapda_);
+    const Qt::Alignment al = chapda_ ? Qt::AlignLeft : Qt::AlignHCenter;
+    for (QWidget* w : {brand_, static_cast<QWidget*>(searchFrame_), static_cast<QWidget*>(live_),
+                       static_cast<QWidget*>(privateInfo_)}) {
+        if (w) {
+            groupLayout_->setAlignment(w, al);
+        }
     }
+
+    int searchW = 0;
+    int groupW = 0;
+    int x = 0;
+    if (chapda_) {
+        x = static_cast<int>(availW * 0.095);
+        searchW = std::clamp(static_cast<int>(availW * 0.47), 520, 820);
+        groupW = std::min(availW - x - 48, std::max(searchW, static_cast<int>(availW * 0.5)));
+    } else {
+        // Qidiruv maydoni 560–720 px; tor oynada chetlardan 24 px qoladi.
+        searchW = std::clamp(static_cast<int>(availW * 0.62), std::min(560, availW - 48), 720);
+        groupW = availW - 48;
+        x = 24;
+    }
+    searchW = std::max(280, std::min(searchW, groupW));
+    searchFrame_->setFixedWidth(searchW);
+    hint_->setVisible(searchW >= 460);
+    if (privateInfo_) {
+        const int pw = std::max(280, std::min(620, groupW - 16));
+        privateInfo_->setFixedWidth(pw);
+        privateInfo_->ensurePolished();
+        privateInfo_->setFixedHeight(privateInfo_->heightForWidth(pw));   // matn kesilmasin
+    }
+
+    // Pastdagi «Davom etish» qatori ustiga chiqmaslik uchun joy.
+    const int bottomReserve = resume_->isHidden() ? 0 : resume_->sizeHint().height() + 20;
+    const int areaTop = 24;
+    const int areaH = std::max(0, height() - 48 - bottomReserve);
+    auto measure = [&] {
+        groupLayout_->invalidate();
+        return group_->hasHeightForWidth() ? group_->heightForWidth(groupW) : group_->sizeHint().height();
+    };
+    // Past oynada (masalan, 1024×640) logotip va oraliqlar kichrayadi.
+    const bool ixcham = height() < 720;
+    if (ixcham != ixcham_) {
+        ixcham_ = ixcham;
+        gapBrand_->changeSize(0, ixcham ? 22 : 36, QSizePolicy::Minimum, QSizePolicy::Fixed);
+        gapSearch_->changeSize(0, ixcham ? 26 : 44, QSizePolicy::Minimum, QSizePolicy::Fixed);
+        if (gapLive_) {
+            gapLive_->changeSize(0, ixcham ? 18 : 28, QSizePolicy::Minimum, QSizePolicy::Fixed);
+        }
+        restyle();   // logotip o'lchami; restyle o'zi relayout() ni chaqiradi
+        return;
+    }
+    const int gh = measure();
+    const int free = std::max(0, areaH - gh);
+    const int y = areaTop + free * n.yuqoriVazn / std::max(1, n.yuqoriVazn + n.pastkiVazn);
+    group_->setGeometry(x, y, groupW, gh);
     layoutOverlays();
 }
 
@@ -585,9 +995,10 @@ void NewTabPage::layoutOverlays()
     customize_->raise();
     if (!resume_->isHidden()) {
         resume_->adjustSize();
-        const int rw = std::min(resume_->sizeHint().width(), width() - 140);
+        const int availW = std::max(320, width() - reservedRight_);
+        const int rw = std::min(resume_->sizeHint().width(), availW - 140);
         resume_->resize(rw, resume_->sizeHint().height());
-        resume_->move((width() - rw) / 2, height() - resume_->height() - 28);
+        resume_->move((availW - rw) / 2, height() - resume_->height() - 28);
         resume_->raise();
     }
 }
@@ -596,33 +1007,10 @@ void NewTabPage::paintEvent(QPaintEvent*)
 {
     QPainter p(this);
     const Palette& pal = Theme::instance().palette();
-    const bool useWallpaper = !maxfiy_ && pal.qorongi && Settings::instance().ntpBackground() != QLatin1String("gradient")
-                              && !wallpaperSource().isNull();
-    if (useWallpaper) {
-        // «Cover» kesish: rasm cho'zilmaydi va takrorlanmaydi, markaz saqlanadi.
-        // Rasm bir marta o'qiladi va kesilgan nusxasi hamma varaqlar uchun umumiy.
-        const qreal dpr = devicePixelRatioF();
-        const QSize target = size() * dpr;
-        if (const QPixmap* ready = scaledWallpaper(target)) {
-            p.drawPixmap(0, 0, *ready);
-            return;
-        }
-        drawWallpaperFast(p, rect());
-        if (!wallpaperTimer_) {
-            wallpaperTimer_ = new QTimer(this);
-            wallpaperTimer_->setSingleShot(true);
-            wallpaperTimer_->setInterval(180);
-            connect(wallpaperTimer_, &QTimer::timeout, this, [this] {
-                buildScaledWallpaper(size() * devicePixelRatioF(), devicePixelRatioF());
-                update();
-            });
-        }
-        wallpaperTimer_->start();
-        return;
-    }
-    p.setRenderHint(QPainter::Antialiasing);
+    const NtpLook n = look();
     const QRectF r = rect();
     if (maxfiy_) {
+        p.setRenderHint(QPainter::Antialiasing);
         QLinearGradient g(r.topLeft(), r.bottomRight());
         g.setColorAt(0, QColor("#0B0E16"));
         g.setColorAt(1, QColor("#1A1330"));
@@ -633,6 +1021,63 @@ void NewTabPage::paintEvent(QPaintEvent*)
         p.fillRect(r, rg);
         return;
     }
+    const bool original = Theme::instance().isOriginal();
+    const QString key = wallpaperKey();
+    const bool useWallpaper = key != QLatin1String("gradient-dark") && key != QLatin1String("gradient-light");
+    if (useWallpaper) {
+        const QPixmap& src = wallpaperSource(n.wallpaper);
+        if (src.isNull()) {
+            // Rasm topilmadi — dizaynning oddiy rangi.
+            p.fillRect(r, n.fonRang);
+        } else {
+            // Rasm bir marta o'qiladi va kesilgan nusxasi hamma varaqlar uchun umumiy.
+            const qreal dpr = devicePixelRatioF();
+            const QSize target = size() * dpr;
+            if (scaledCache().key == cacheKey(n.wallpaper, target, dpr)) {
+                p.drawPixmap(0, 0, scaledCache().pixmap);
+            } else {
+                drawWallpaperFast(p, rect(), src, n.fokus);
+                if (!wallpaperTimer_) {
+                    wallpaperTimer_ = new QTimer(this);
+                    wallpaperTimer_->setSingleShot(true);
+                    wallpaperTimer_->setInterval(180);
+                    connect(wallpaperTimer_, &QTimer::timeout, this, [this] {
+                        // Kutish paytida dizayn almashgan bo'lishi mumkin: hozirgisini quramiz.
+                        const NtpLook cur = look();
+                        if (!cur.wallpaper.isEmpty()) {
+                            buildScaledWallpaper(cur.wallpaper, cur.fokus, size() * devicePixelRatioF(),
+                                                 devicePixelRatioF());
+                        }
+                        update();
+                    });
+                }
+                wallpaperTimer_->start();
+            }
+        }
+        p.setRenderHint(QPainter::Antialiasing);
+        if (!original) {
+            // Eclipse markazga o'tganda (tor oyna yoki yon panel) matn ostida mahalliy qoramtir qatlam.
+            if (n.qoplama && !chapda_) {
+                const QRectF g = QRectF(group_->geometry()).adjusted(-48, -36, 48, 36);
+                p.setPen(Qt::NoPen);
+                for (int i = 0; i < 4; ++i) {
+                    p.setBrush(QColor(6, 6, 8, 38));
+                    p.drawRoundedRect(g.adjusted(i * 10, i * 8, -i * 10, -i * 8), 40, 40);
+                }
+            }
+            // Pearl: qidiruv ostida yengil soya.
+            if (n.soya) {
+                const QRectF sr(searchFrame_->mapTo(this, QPoint(0, 0)), searchFrame_->size());
+                p.setPen(Qt::NoPen);
+                for (int i = 1; i <= 4; ++i) {
+                    p.setBrush(QColor(20, 34, 58, 8));
+                    p.drawRoundedRect(sr.adjusted(-i, -i + 3, i, i + 3), n.qidiruvRadius + i, n.qidiruvRadius + i);
+                }
+            }
+        }
+        return;
+    }
+    p.setRenderHint(QPainter::Antialiasing);
     if (pal.qorongi) {
         QLinearGradient g(r.topLeft(), r.bottomLeft());
         g.setColorAt(0, QColor("#0B0E16"));

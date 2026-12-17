@@ -158,7 +158,7 @@ void TabList::paintEvent(QPaintEvent*)
             p.drawRoundedRect(QRectF(r), 11, 11);
         }
         if (hasFocus() && i == focusRow_) {
-            p.setPen(QPen(active ? QColor(Qt::white) : pal.urgu, 2));
+            p.setPen(QPen(active ? pal.faolVaraqMatn : pal.urgu, 2));
             p.setBrush(Qt::NoBrush);
             p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), 10, 10);
         }

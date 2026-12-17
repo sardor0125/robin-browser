@@ -2,6 +2,10 @@
     <qresource prefix="/robin">
         <file alias="assets/Robin.png">../assets/Robin.png</file>
         <file alias="assets/Robin_Wallpaper.png">../assets/Robin_Wallpaper.png</file>
+        <file alias="themes/aurora.png">../assets/themes/aurora.png</file>
+        <file alias="themes/pearl.png">../assets/themes/pearl.png</file>
+        <file alias="themes/eclipse.png">../assets/themes/eclipse.png</file>
+        <file alias="themes/samarqand.png">../assets/themes/samarqand.png</file>
         <file alias="assets/Robin.ico">../assets/Robin.ico</file>
         <file alias="focus/rules.json">focus/rules.json</file>
         <file alias="focus/focus.js">focus/focus.js</file>

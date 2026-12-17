@@ -37,6 +37,10 @@ public:
 
     QString theme() const;          // system / light / dark
     void setTheme(const QString& v);
+    // Dizayn: "original" (standart), "aurora", "pearl", "eclipse", "samarqand".
+    // Rang rejimidan (theme) alohida saqlanadi; noma'lum qiymat "original" deb o'qiladi.
+    QString design() const;
+    void setDesign(const QString& v);
     bool reduceMotion() const;
     void setReduceMotion(bool on);
 
