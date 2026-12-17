@@ -10,6 +10,7 @@ set(CMAKE_AUTORCC ON)
 # Brauzer mantiqi va interfeys — bitta statik kutubxona (sinovlar ham shuni ishlatadi)
 add_library(robin_browser STATIC
     browser/BrowserTab.h            browser/BrowserTab.cpp
+    browser/CaptureScript.h         browser/CaptureScript.cpp
     browser/DictScript.h            browser/DictScript.cpp
     browser/DictionaryStore.h       browser/DictionaryStore.cpp
     browser/DownloadManager.h       browser/DownloadManager.cpp
@@ -22,6 +23,7 @@ add_library(robin_browser STATIC
     browser/LivePicker.h            browser/LivePicker.cpp
     browser/LiveChecker.h           browser/LiveChecker.cpp
     browser/NavigationController.h  browser/NavigationController.cpp
+    browser/OcrEngine.h             browser/OcrEngine.cpp
     browser/ProcessStats.h          browser/ProcessStats.cpp
     browser/ProfileManager.h        browser/ProfileManager.cpp
     browser/SessionStore.h          browser/SessionStore.cpp
@@ -35,6 +37,9 @@ add_library(robin_browser STATIC
     browser/WebPage.h               browser/WebPage.cpp
     browser/WebView.h               browser/WebView.cpp
     ui/BrowserWindow.h              ui/BrowserWindow.cpp
+    ui/CaptureController.h          ui/CaptureController.cpp
+    ui/CaptureDialog.h              ui/CaptureDialog.cpp
+    ui/CaptureOverlay.h             ui/CaptureOverlay.cpp
     ui/CommandPalette.h             ui/CommandPalette.cpp
     ui/DictDialog.h                 ui/DictDialog.cpp
     ui/DictionaryPanel.h            ui/DictionaryPanel.cpp
@@ -70,7 +75,9 @@ target_link_libraries(robin_browser PUBLIC
     Qt6::WebEngineCore Qt6::WebEngineWidgets
 )
 if(WIN32)
-    target_link_libraries(robin_browser PUBLIC dwmapi psapi)
+    # Rasmdan matn tanish: Windows'ning o'z OCR xizmati (C++/WinRT, Windows SDK bilan keladi).
+    target_sources(robin_browser PRIVATE browser/OcrWindows.h browser/OcrWindows.cpp)
+    target_link_libraries(robin_browser PUBLIC dwmapi psapi windowsapp)
 endif()
 
 # Dastur

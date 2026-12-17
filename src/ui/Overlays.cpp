@@ -37,6 +37,9 @@ void LoadingBar::setProgress(int percent, bool loading)
 {
     // Har kadrli animatsiya yo'q: chiziq faqat ko'rinadigan eni o'zgarganda qayta chiziladi.
     // Veb sahifa ustidagi har bir qayta chizish butun oynani qayta yig'ishga olib keladi.
+    if (!loading && !loading_) {
+        return;   // allaqachon tugagan — chiziq so'nmoqda yoki yashirin
+    }
     loading_ = loading;
     // Boshlanishda kichik qadam: foydalanuvchi bosilganini darhol ko'radi.
     const qreal target = loading ? std::max(0.08, percent / 100.0) : 1.0;

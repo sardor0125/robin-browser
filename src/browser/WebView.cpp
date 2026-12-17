@@ -114,6 +114,20 @@ void WebView::contextMenuEvent(QContextMenuEvent* e)
             });
         }
     }
+    // Ko'rinadigan hududdan matn, kod, formula, jadval va rang olish (internet yoki fayl sahifasi).
+    if (scheme == QLatin1String("http") || scheme == QLatin1String("https") || scheme == QLatin1String("file")) {
+        if (scheme == QLatin1String("file")) {
+            menu->addSeparator();
+        }
+        QAction* cap = menu->addAction(tr("Hududdan olish (matn, rang, jadval)…  Alt+C"));
+        cap->setObjectName(QStringLiteral("CaptureAction"));
+        QPointer<WebView> me(this);
+        connect(cap, &QAction::triggered, this, [me] {
+            if (me) {
+                emit me->captureRequested();
+            }
+        });
+    }
     menu->setAttribute(Qt::WA_DeleteOnClose, true);
     menu->popup(e->globalPos());
 }

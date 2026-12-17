@@ -2,6 +2,10 @@
 // Ishlatish: tools/make_screenshots.sh <build> <papka> robin_shots_b
 
 #include "AppInit.h"
+#include "CaptureController.h"
+#include "CaptureDialog.h"
+#include "CaptureOverlay.h"
+#include "WebPage.h"
 #include <QWebEnginePage>
 #include <QWebEngineScript>
 #include "WebView.h"
@@ -25,6 +29,9 @@
 #include <QDateTime>
 #include <QDir>
 #include <QLabel>
+#include <QMouseEvent>
+#include <QPointer>
+#include <QTabWidget>
 #include <QLayout>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -414,7 +421,113 @@ int main(int argc, char* argv[])
     }};
     steps << Step{600, [&] { scrollSettingsTo(win, QStringLiteral("TILDAN MUSTAQIL O'QISH")); }};
     steps << Step{500, [&] { shot(win, QStringLiteral("B5_sozlamalar")); }};
+    // 6) Alt+C — hududdan matn, kod, formula, jadval va rang olish
+    const int b6Start = steps.size();
+    static QRect g_rect;
+    auto rectOf = [win](const QString& sel) {
+        BrowserTab* t = win->currentTab();
+        if (!t || !t->view()) {
+            return;
+        }
+        QPointer<BrowserWindow> w(win);
+        t->view()->page()->runJavaScript(
+            QStringLiteral("(function(){var r=document.querySelector('%1').getBoundingClientRect();"
+                           "return [r.left,r.top,r.width,r.height].join(',');})()").arg(sel),
+            [w, t](const QVariant& v) {
+                const QStringList p = v.toString().split(QLatin1Char(','));
+                if (!w || p.size() != 4 || !w->captureController()->overlay()) {
+                    return;
+                }
+                const QPoint o = t->view()->mapTo(w->captureController()->overlay()->parentWidget(), QPoint(0, 0));
+                g_rect = QRectF(o.x() + p[0].toDouble(), o.y() + p[1].toDouble(), p[2].toDouble(), p[3].toDouble()).toAlignedRect();
+            });
+    };
+    auto mouse = [win](QEvent::Type type, const QPoint& pos, Qt::MouseButtons b) {
+        if (CaptureOverlay* ov = win->captureController()->overlay()) {
+            QMouseEvent e(type, QPointF(pos), ov->mapToGlobal(QPointF(pos)), Qt::LeftButton, b, Qt::NoModifier);
+            QApplication::sendEvent(ov, &e);
+        }
+    };
+    auto drag = [mouse](const QRect& r) {
+        mouse(QEvent::MouseButtonPress, r.topLeft(), Qt::LeftButton);
+        mouse(QEvent::MouseMove, r.center(), Qt::LeftButton);
+        mouse(QEvent::MouseMove, r.bottomRight(), Qt::LeftButton);
+        mouse(QEvent::MouseButtonRelease, r.bottomRight(), Qt::NoButton);
+    };
+    auto showTab = [](const QString& prefix) {
+        for (QWidget* w : QApplication::topLevelWidgets()) {
+            if (auto* d = qobject_cast<CaptureDialog*>(w); d && d->isVisible()) {
+                if (auto* tw = d->findChild<QTabWidget*>(QStringLiteral("CaptureTabs"))) {
+                    for (int i = 0; i < tw->count(); ++i) {
+                        if (tw->tabText(i).startsWith(prefix)) {
+                            tw->setCurrentIndex(i);
+                        }
+                    }
+                }
+            }
+        }
+    };
+    steps << Step{0, [&] {
+        closeDialogs(QStringLiteral("DictImportDialog"));
+        win->sidePanel()->hide();
+        win->addTab(page(QStringLiteral("hudud.html")));
+    }};
+    steps << Step{2500, [&] { win->startCapture(); rectOf(QStringLiteral("#ichi")); }};
+    steps << Step{400, [&] {
+        // Belgilash jarayoni: tugma hali qo'yib yuborilmagan.
+        const QRect r = g_rect;
+        mouse(QEvent::MouseButtonPress, QPoint(r.left() - 6, r.top() + 2), Qt::LeftButton);
+        mouse(QEvent::MouseMove, QPoint(r.left() + 420, r.top() + 150), Qt::LeftButton);
+        mouse(QEvent::MouseMove, QPoint(r.left() + 600, r.top() + 196), Qt::LeftButton);
+    }};
+    steps << Step{400, [&] { shot(win, QStringLiteral("B6_hudud_belgilash")); }};
+    steps << Step{0, [&] { mouse(QEvent::MouseButtonRelease, QPoint(g_rect.left() + 600, g_rect.top() + 196), Qt::NoButton); }};
+    steps << Step{900, [&] { centerDialog(QStringLiteral("CaptureDialog")); }};
+    steps << Step{400, [&] { shot(win, QStringLiteral("B6_matn_va_kod")); }};
+    steps << Step{0, [&] {
+        closeDialogs(QStringLiteral("CaptureDialog"));
+        win->startCapture();
+        rectOf(QStringLiteral("#jadval"));
+    }};
+    steps << Step{400, [&] { drag(g_rect.adjusted(-4, -4, 4, 4)); }};
+    steps << Step{900, [&] {
+        centerDialog(QStringLiteral("CaptureDialog"));
+        showTab(QStringLiteral("Jadval"));
+    }};
+    steps << Step{400, [&] { shot(win, QStringLiteral("B6_jadval")); }};
+    steps << Step{0, [&] {
+        closeDialogs(QStringLiteral("CaptureDialog"));
+        win->startCapture();
+        rectOf(QStringLiteral("#formula"));
+    }};
+    steps << Step{400, [&] { drag(g_rect.adjusted(-4, -4, 4, 4)); }};
+    steps << Step{900, [&] {
+        centerDialog(QStringLiteral("CaptureDialog"));
+        showTab(QStringLiteral("Formula"));
+    }};
+    steps << Step{400, [&] { shot(win, QStringLiteral("B6_formula")); }};
+    steps << Step{0, [&] {
+        closeDialogs(QStringLiteral("CaptureDialog"));
+        win->startCapture();
+        rectOf(QStringLiteral("#rang"));
+    }};
+    steps << Step{400, [&] {
+        // Ikkala rangli kvadratni o'z ichiga olgan hudud — asosiy ranglar ro'yxati.
+        drag(QRect(g_rect.topLeft() - QPoint(6, 6), g_rect.bottomRight() + QPoint(6, 150)));
+    }};
+    steps << Step{900, [&] {
+        centerDialog(QStringLiteral("CaptureDialog"));
+        showTab(QStringLiteral("Ranglar"));
+    }};
+    steps << Step{400, [&] { shot(win, QStringLiteral("B6_ranglar")); }};
+    steps << Step{0, [&] {
+        closeDialogs(QStringLiteral("CaptureDialog"));
+        win->addTab(page(QStringLiteral("kirish.html")));
+    }};
+    steps << Step{2500, [&] { win->startCapture(); }};
+    steps << Step{900, [&] { shot(win, QStringLiteral("B6_rad_etish")); }};
     steps << Step{300, [&] { app.quit(); }};
+    const int startAt = qEnvironmentVariable("ROBIN_SHOTS_ONLY") == QLatin1String("B6") ? b6Start : 0;
 
     auto runner = std::make_shared<std::function<void(int)>>();
     *runner = [&steps, runner](int i) {
@@ -426,7 +539,7 @@ int main(int argc, char* argv[])
             (*runner)(i + 1);
         });
     };
-    (*runner)(0);
+    (*runner)(startAt);
     const int rc = app.exec();
     shutdownApplication();
     return rc;

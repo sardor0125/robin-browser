@@ -19,6 +19,7 @@ signals:
     void liveAddRequested();   // «Bosh sahifaga qo'shish» — qiymatni kuzatish
     void siteEditRequested();  // «Saytni moslash» rejimi
     void dictAddRequested(const QString& selected);   // «Lug'atga qo'shish»
+    void captureRequested();   // «Hududdan olish» (Alt+C)
 
 protected:
     void contextMenuEvent(QContextMenuEvent* e) override;

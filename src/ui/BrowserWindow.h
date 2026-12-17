@@ -36,6 +36,7 @@ class DownloadManager;
 class LivePicker;
 class SiteEditor;
 class SiteEditBar;
+class CaptureController;
 struct Suggestion;
 struct PaletteItem;
 
@@ -92,6 +93,9 @@ public:
     void startSiteEdit();
     // Belgilangan so'zni lug'atga qo'shish (hint — kontekst menyusidagi belgilash).
     void addToDictionary(const QString& hint = {});
+    // Alt+C: sahifadan hudud belgilab matn, kod, formula, jadval va rang olish (yana bosilsa — bekor).
+    void startCapture();
+    CaptureController* captureController() const { return capture_; }
     // Lug'at paneli ochiq bo'lsa — joriy sahifadagi lug'at so'zlarini qayta hisoblash.
     void refreshDictMatches();
     void finishSiteEdit();          // saqlanmagan o'zgarish bo'lsa — so'raydi
@@ -143,6 +147,7 @@ private:
     QPointer<LivePicker> livePicker_;
     QPointer<SiteEditor> siteEditor_;
     SiteEditBar* editBar_ = nullptr;
+    CaptureController* capture_ = nullptr;
     bool refreshPending_ = false;
     bool refreshChromePending_ = false;
     QUrl bookmarkCheckedUrl_;

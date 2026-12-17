@@ -137,6 +137,7 @@ signals:
     void liveAddRequested();
     void siteEditRequested();
     void dictAddRequested(const QString& selected);
+    void captureRequested();
 
 private:
     void createView();

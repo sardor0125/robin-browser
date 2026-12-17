@@ -1,5 +1,7 @@
 #include "BrowserWindow.h"
 
+#include "CaptureController.h"
+#include "CaptureOverlay.h"
 #include "CommandPalette.h"
 #include "DownloadManager.h"
 #include "FocusController.h"
@@ -217,6 +219,8 @@ void BrowserWindow::buildUi()
     panel_ = new SidePanel(maxfiy_, downloads_, content_);
     palette_ = new CommandPalette(content_);
     toast_ = new Toast(content_);
+    capture_ = new CaptureController(content_, this);
+    connect(capture_, &CaptureController::message, this, [this](const QString& m) { toast_->show(m); });
     permission_ = new PermissionBar(content_);
     status_ = new StatusBubble(content_);
 
@@ -425,7 +429,9 @@ void BrowserWindow::buildActions()
         }
     });
     add({QKeySequence(Qt::Key_Escape)}, [this] {
-        if (palette_->isVisible()) {
+        if (capture_ && capture_->isActive()) {
+            capture_->cancel();
+        } else if (palette_->isVisible()) {
             palette_->close();
         } else if (findBar_->isVisible()) {
             findBar_->hide();
@@ -452,6 +458,7 @@ void BrowserWindow::buildActions()
     add({QKeySequence(QStringLiteral("Ctrl+J"))}, [this] { openPanel(QStringLiteral("downloads")); });
     add({QKeySequence(QStringLiteral("Ctrl+Shift+U"))}, [this] { openPanel(QStringLiteral("dictionary")); });
     add({QKeySequence(QStringLiteral("Ctrl+Shift+Y"))}, [this] { addToDictionary(); });
+    add({QKeySequence(QStringLiteral("Alt+C"))}, [this] { startCapture(); });
     add({QKeySequence(QStringLiteral("Ctrl+Shift+O"))}, [this] { openPanel(QStringLiteral("bookmarks")); });
     add({QKeySequence(QStringLiteral("Ctrl+F")), QKeySequence(QStringLiteral("F3"))}, [this] {
         if (auto* t = currentTab(); t && t->page() && !t->isNewTab()) {
@@ -513,7 +520,13 @@ void BrowserWindow::connectTab(BrowserTab* tab)
 {
     // Sahifa yuklanayotganda «changed» bir necha o'n marta keladi (sarlavha, ikonka, manzil...).
     // Har biriga darhol butun panelni qayta chizmaymiz: bitta navbatdagi yangilashga yig'amiz.
-    connect(tab, &BrowserTab::changed, this, [this, tab] { scheduleRefresh(tab == currentTab()); });
+    connect(tab, &BrowserTab::changed, this, [this, tab] {
+        scheduleRefresh(tab == currentTab());
+        // Yuklash tugagach chiziq so'nadi (oxirgi foiz xabari «hali yuklanmoqda» bilan keladi).
+        if (tab == currentTab() && !tab->isLoading()) {
+            loading_->setProgress(100, false);
+        }
+    });
     connect(tab, &BrowserTab::loadProgress, this, [this, tab](int p) {
         if (tab == currentTab()) {
             loading_->setProgress(p, tab->isLoading());
@@ -533,6 +546,11 @@ void BrowserWindow::connectTab(BrowserTab* tab)
     connect(tab, &BrowserTab::siteEditRequested, this, [this, tab] {
         if (tab == currentTab()) {
             startSiteEdit();
+        }
+    });
+    connect(tab, &BrowserTab::captureRequested, this, [this, tab] {
+        if (tab == currentTab() && !capture_->isActive()) {
+            startCapture();
         }
     });
     connect(tab, &BrowserTab::dictAddRequested, this, [this, tab](const QString& sel) {
@@ -694,6 +712,9 @@ void BrowserWindow::setCurrent(int index)
     if (BrowserTab* prev = tabs_.value(current_); prev && prev != tabs_[index]) {
         prev->markActive(now);
         saveMemoryPlace(prev);
+    }
+    if (capture_ && capture_->isActive()) {
+        capture_->cancel();
     }
     current_ = index;
     BrowserTab* t = tabs_[index];
@@ -1312,6 +1333,7 @@ QList<PaletteItem> BrowserWindow::paletteItems()
         action(Ic::Dictionary, tr("Belgilangan so'zni lug'atga qo'shish"), QStringLiteral("Ctrl+Shift+Y"),
                [this] { addToDictionary(); });
     }
+    action(Ic::Search, tr("Hududdan matn, rang va jadval olish"), QStringLiteral("Alt+C"), [this] { startCapture(); });
     action(Ic::Bookmark, tr("Xatcho'plar"), QStringLiteral("Ctrl+Shift+O"), [this] { openPanel(QStringLiteral("bookmarks")); });
     action(Ic::Download, tr("Yuklamalar"), QStringLiteral("Ctrl+J"), [this] { openPanel(QStringLiteral("downloads")); });
     action(Ic::Settings, tr("Sozlamalar"), QString(), [this] { openPanel(QStringLiteral("settings")); });
@@ -1362,6 +1384,27 @@ void BrowserWindow::toggleFocusMode()
                      (new FocusPopup(focus_, u, this))->popupUnder(toolbar_->focusInMenu() ? toolbar_->moreButton()
                                                                                            : toolbar_->focusButton());
                  });
+}
+
+void BrowserWindow::startCapture()
+{
+    if (capture_->isActive()) {
+        capture_->cancel();
+        return;
+    }
+    // Ochiq panel/palitra hududni yopib qo'ymasin.
+    if (palette_->isVisible()) {
+        palette_->close();
+    }
+    if (findBar_->isVisible()) {
+        findBar_->hide();
+    }
+    const QString why = capture_->start(currentTab());
+    if (!why.isEmpty()) {
+        toast_->show(why);
+        return;
+    }
+    layoutOverlays();
 }
 
 void BrowserWindow::addToDictionary(const QString& hint)
@@ -1720,6 +1763,12 @@ void BrowserWindow::layoutOverlays()
     if (palette_->isVisible()) {
         palette_->reposition();
         palette_->raise();
+    }
+    if (capture_) {
+        capture_->layout();
+        if (CaptureOverlay* ov = capture_->overlay()) {
+            ov->raise();
+        }
     }
     if (toast_->isVisible()) {
         toast_->reposition();

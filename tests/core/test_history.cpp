@@ -9,6 +9,7 @@
 #include "LiveRules.h"
 #include "SiteRules.h"
 #include "DictRules.h"
+#include "CaptureRules.h"
 #include "HistorySync.h"
 #include "MiniJson.h"
 
@@ -614,6 +615,93 @@ void jonli_chegara_va_oraliq()
 }
 
 
+void hudud_qoidalari()
+{
+    using namespace robin::capture;
+    // Matn: chekinish saqlanadi, oxiridagi bo'shliq va ortiqcha bo'sh qatorlar olinadi.
+    TENG(cleanTextBlock("\n\nint main() {   \r\n    return 0;\r\n}\n\n\n\nkeyin\n"),
+         std::string("int main() {\n    return 0;\n}\n\nkeyin"));
+    TENG(cleanTextBlock("a\xC2\xA0" "b\x01" "c"), std::string("a bc"));
+    TENG(cleanTextBlock("\t\tx\t"), std::string("\t\tx"));
+    TENG(cleanTextBlock("abcdef", 3), std::string("abc"));
+    TENG(cleanTextBlock("\xD0\xBA\xD0\xB8\xD1\x82", 2), std::string("\xD0\xBA\xD0\xB8"));   // UTF-8 buzilmaydi
+    // Rang
+    TENG(hexColor(43, 108, 176), std::string("#2B6CB0"));
+    TENG(rgbColor(43, 108, 176), std::string("rgb(43, 108, 176)"));
+    TENG(hexColor(-5, 300, 0), std::string("#00FF00"));
+    // Sonlar
+    TEKSHIR(looksNumeric("12"));
+    TEKSHIR(looksNumeric("-3.25"));
+    TEKSHIR(looksNumeric("0.5"));
+    TEKSHIR(looksNumeric("0"));
+    TEKSHIR(!looksNumeric("007"));
+    TEKSHIR(!looksNumeric("1e5"));
+    TEKSHIR(!looksNumeric("12,5"));
+    TEKSHIR(!looksNumeric("3."));
+    TEKSHIR(!looksNumeric("=1+1"));
+    TEKSHIR(!looksNumeric("12345678901234567"));
+    // Jadvalni tartiblash
+    const Table t = normalizeTable({{"Shahar", "", "Aholi"}, {" Toshkent\n", "", "3 000 000"}, {"", "", ""}, {"Samarqand"}});
+    TENG(t.size(), std::size_t(3));
+    TENG(t[0].size(), std::size_t(2));
+    TENG(t[1][0], std::string("Toshkent"));
+    TENG(t[2][1], std::string());
+    // CSV va TSV
+    const Table f = {{"=SUM(A1)", "a,b"}, {"1", "x\ty"}};
+    const std::string csv = tableCsv(f);
+    TEKSHIR(csv.rfind("\xEF\xBB\xBF", 0) == 0);
+    TEKSHIR(csv.find("'=SUM(A1)") != std::string::npos);
+    TEKSHIR(csv.find("\"a,b\"") != std::string::npos);
+    TENG(tableTsv(f), std::string("=SUM(A1)\ta,b\r\n1\tx y\r\n"));
+    // Yordamchilar
+    TENG(crc32("123456789"), std::uint32_t(0xCBF43926u));
+    TENG(columnName(0), std::string("A"));
+    TENG(columnName(25), std::string("Z"));
+    TENG(columnName(26), std::string("AA"));
+    TENG(columnName(701), std::string("ZZ"));
+    TENG(xmlEscape("a<b & \"c\"\x02"), std::string("a&lt;b &amp; &quot;c&quot;"));
+    // XLSX: ZIP tuzilmasi, fayl nomlari, son va matn kataklari, formula yo'q.
+    const std::string x = tableXlsx({{"Nom", "Narx"}, {"Olma <qizil>", "12.5"}, {"=HYPERLINK(1)", "007"}});
+    TEKSHIR(x.rfind("PK\x03\x04", 0) == 0);
+    TEKSHIR(x.find("PK\x05\x06") != std::string::npos);
+    for (const char* n : {"[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/worksheets/sheet1.xml"}) {
+        TEKSHIR(x.find(n) != std::string::npos);
+    }
+    TEKSHIR(x.find("<c r=\"B2\"><v>12.5</v></c>") != std::string::npos);
+    TEKSHIR(x.find("Olma &lt;qizil&gt;") != std::string::npos);
+    TEKSHIR(x.find("<c r=\"B3\" t=\"inlineStr\"><is><t xml:space=\"preserve\">007</t>") != std::string::npos);
+    TEKSHIR(x.find("<f>") == std::string::npos);
+    // Asosiy ranglar: 70% ko'k, 25% to'q sariq (biroz farqli tuslar bitta bo'ladi), 4% yashil, 1% dan kam qizil, shaffof hisobga olinmaydi.
+    {
+        std::vector<std::uint32_t> px;
+        for (int i = 0; i < 700; ++i) px.push_back(0xFF2B6CB0u);
+        for (int i = 0; i < 200; ++i) px.push_back(0xFFDD6B20u);
+        for (int i = 0; i < 50; ++i) px.push_back(0xFFE06E22u);
+        for (int i = 0; i < 45; ++i) px.push_back(0xFF38A169u);
+        for (int i = 0; i < 5; ++i) px.push_back(0xFFFF0000u);
+        for (int i = 0; i < 3000; ++i) px.push_back(0x00FFFFFFu);
+        const std::vector<Swatch> d = dominantColors(px, 5);
+        TENG(d.size(), std::size_t(3));
+        TENG(hexColor(d[0].r, d[0].g, d[0].b), std::string("#2B6CB0"));
+        TENG(d[0].count, std::size_t(700));
+        TENG(d[1].count, std::size_t(250));
+        TEKSHIR(d[1].r >= 0xDD && d[1].r <= 0xE0);
+        TENG(d[2].count, std::size_t(45));
+        TENG(dominantColors({}, 5).size(), std::size_t(0));
+        TENG(dominantColors(px, 1).size(), std::size_t(1));
+    }
+    // Birinchi yozuvning CRC'si haqiqiy ma'lumotga mos.
+    {
+        auto rd32 = [&x](std::size_t p) {
+            return std::uint32_t(static_cast<unsigned char>(x[p])) | std::uint32_t(static_cast<unsigned char>(x[p + 1])) << 8 |
+                   std::uint32_t(static_cast<unsigned char>(x[p + 2])) << 16 | std::uint32_t(static_cast<unsigned char>(x[p + 3])) << 24;
+        };
+        const std::uint32_t crc = rd32(14), size = rd32(18);
+        const std::size_t nameLen = std::size_t(static_cast<unsigned char>(x[26])) | std::size_t(static_cast<unsigned char>(x[27])) << 8;
+        TENG(crc32(x.substr(30 + nameLen, size)), crc);
+    }
+}
+
 void lugat_qoidalari()
 {
     using namespace robin::dict;
@@ -753,6 +841,7 @@ const std::map<std::string, std::function<void()>>& sinovlar()
         {"jonli_chegara_va_oraliq", jonli_chegara_va_oraliq},
         {"sayt_qoidalari", sayt_qoidalari},
         {"lugat_qoidalari", lugat_qoidalari},
+        {"hudud_qoidalari", hudud_qoidalari},
     };
     return s;
 }

@@ -33,8 +33,15 @@
 #include "SiteEditor.h"
 #include "SiteStyleStore.h"
 #include "Overlays.h"
+#include "CaptureController.h"
+#include "CaptureDialog.h"
+#include "CaptureOverlay.h"
+#include "OcrEngine.h"
+#include "WebPage.h"
 
 #include <QAbstractButton>
+#include <QMouseEvent>
+#include <QClipboard>
 #include <QApplication>
 #include <QTimer>
 #include <QDir>
@@ -314,6 +321,55 @@ SiteEditor* openEditor(BrowserWindow& w, BrowserTab* t)
         return nullptr;
     }
     return ed;
+}
+
+
+// ---------------------------------------------------------------- B/6 yordamchilari
+// Sahifa elementining qatlamdagi to'rtburchagi (CSS → qatlam koordinatasi).
+static QRect elRect(BrowserWindow& w, BrowserTab* t, const QString& sel)
+{
+    const QVariant v = js(t, QStringLiteral("(function(){var r=document.querySelector('%1').getBoundingClientRect();"
+                                            "return [r.left,r.top,r.width,r.height].join(',');})()").arg(sel));
+    const QStringList p = v.toString().split(QLatin1Char(','));
+    if (p.size() != 4) {
+        return {};
+    }
+    const qreal z = t->page()->zoomFactor();
+    const QPoint o = t->view()->mapTo(w.captureController()->overlay()->parentWidget(), QPoint(0, 0));
+    return QRectF(o.x() + p[0].toDouble() * z, o.y() + p[1].toDouble() * z, p[2].toDouble() * z, p[3].toDouble() * z)
+        .toAlignedRect();
+}
+static void sendMouse(QWidget* wdg, QEvent::Type type, const QPoint& pos, Qt::MouseButtons buttons)
+{
+    QMouseEvent e(type, QPointF(pos), wdg->mapToGlobal(QPointF(pos)), Qt::LeftButton, buttons, Qt::NoModifier);
+    QApplication::sendEvent(wdg, &e);
+}
+static void dragOverlay(QWidget* ov, const QPoint& a, const QPoint& b)
+{
+    sendMouse(ov, QEvent::MouseButtonPress, a, Qt::LeftButton);
+    sendMouse(ov, QEvent::MouseMove, (a + b) / 2, Qt::LeftButton);
+    sendMouse(ov, QEvent::MouseMove, b, Qt::LeftButton);
+    sendMouse(ov, QEvent::MouseButtonRelease, b, Qt::NoButton);
+}
+// Hudud sahifasini ochadi va Alt+C rejimini boshlaydi.
+static BrowserTab* openCapture(BrowserWindow& w)
+{
+    w.resize(1100, 760);
+    w.show();
+    BrowserTab* t = w.addTab(page(QStringLiteral("hudud.html")));
+    if (!loaded(t, QStringLiteral("Hudud sinovi"))) {
+        return nullptr;
+    }
+    QTest::qWait(400);
+    w.startCapture();
+    return w.captureController()->isActive() ? t : nullptr;
+}
+static CaptureDialog* captureRegion(BrowserWindow& w, const QRect& r)
+{
+    dragOverlay(w.captureController()->overlay(), r.topLeft(), r.bottomRight());
+    CaptureDialog* d = nullptr;
+    test::waitFor([&] { return (d = w.findChild<CaptureDialog*>()) != nullptr; }, 8000);
+    return d;
 }
 
 
@@ -1564,6 +1620,227 @@ private slots:
     }
 
     // Maxfiy oyna, kirish sahifasi, ichki sahifa va kiritish maydoni — so'z olinmaydi.
+    // ---------------------------------------------------------------- B/6 Alt+C hududdan olish
+    void yuklashChizigiSonadi()
+    {
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("hudud.html")));
+        QVERIFY(loaded(t, QStringLiteral("Hudud sinovi")));
+        LoadingBar* bar = w.findChild<LoadingBar*>();
+        QVERIFY(bar);
+        // Sahifa yuklangach yuqoridagi yuklash chizig'i bir lahzada yo'qoladi, doim turib qolmaydi.
+        QVERIFY(test::waitFor([&] { return !t->isLoading() && !bar->isShowing(); }, 3000));
+    }
+
+    void hududdanMatnVaKod()
+    {
+        BrowserWindow w(false);
+        BrowserTab* t = openCapture(w);
+        QVERIFY(t);
+        CaptureOverlay* ov = w.captureController()->overlay();
+        QVERIFY(ov && ov->isVisible());
+        const QRect from = elRect(w, t, QStringLiteral("#matn"));
+        const QRect to = elRect(w, t, QStringLiteral(".xira"));
+        QVERIFY(from.isValid() && to.isValid());
+        const QRect r(QPoint(from.left() - 6, from.top() - 4), QPoint(from.left() + 600, to.bottom() + 4));
+        CaptureDialog* d = captureRegion(w, r);
+        QVERIFY(d);
+        QVERIFY(!w.captureController()->isActive());
+        const QString txt = d->text();
+        QVERIFY2(txt.contains(QStringLiteral("Robin brauzeri sahifadagi matnni o'qiydi.")), qPrintable(txt));
+        QVERIFY2(txt.contains(QStringLiteral("Ikkinchi gap shu yerda.")), qPrintable(txt));
+        QVERIFY2(txt.contains(QStringLiteral("int main() {\n    return 0;\n}")), qPrintable(txt));
+        for (const char* yoq : {"MAXFIY_QIYMAT", "YASHIRIN_SOZ", "BEZAK_SOZ", "PULLI_MAQOLA", "XIRA_MATN"}) {
+            QVERIFY2(!txt.contains(QLatin1String(yoq)), yoq);
+        }
+        QLabel* note = d->findChild<QLabel*>(QStringLiteral("CaptureSkipped"));
+        QVERIFY(note && !note->text().isEmpty());
+        // Matnni tahrirlab nusxalash: nusxa tahrir qilingan matndan olinadi.
+        auto* edit = d->findChild<QPlainTextEdit*>(QStringLiteral("CaptureText"));
+        QVERIFY(edit && !edit->isReadOnly());
+        edit->setPlainText(txt + QStringLiteral("\nQo'shimcha"));
+        d->copyCurrent();
+        QVERIFY(QGuiApplication::clipboard()->text().endsWith(QStringLiteral("Qo'shimcha")));
+        QCOMPARE(d->findChild<QPushButton*>(QStringLiteral("CaptureCancel"))->text(), QStringLiteral("Yopish"));
+        d->close();
+    }
+
+    void hududdanJadval()
+    {
+        BrowserWindow w(false);
+        BrowserTab* t = openCapture(w);
+        QVERIFY(t);
+        const QRect r = elRect(w, t, QStringLiteral("#jadval")).adjusted(-4, -4, 4, 4);
+        CaptureDialog* d = captureRegion(w, r);
+        QVERIFY(d);
+        QCOMPARE(d->tableCount(), 1);
+        const capture::Table tab = d->table();
+        QCOMPARE(int(tab.size()), 3);
+        QCOMPARE(QString::fromStdString(tab[1][0]), QStringLiteral("Toshkent"));
+        QCOMPARE(QString::fromStdString(tab[2][1]), QStringLiteral("550000"));
+        QTemporaryDir dir;
+        QString err;
+        QVERIFY(d->saveCsv(dir.filePath(QStringLiteral("j.csv")), &err));
+        QFile csv(dir.filePath(QStringLiteral("j.csv")));
+        QVERIFY(csv.open(QIODevice::ReadOnly));
+        const QByteArray cb = csv.readAll();
+        QVERIFY(cb.startsWith("\xEF\xBB\xBF"));
+        QVERIFY2(cb.contains("Toshkent,3000000\r\n"), cb.constData());
+        QVERIFY(d->saveXlsx(dir.filePath(QStringLiteral("j.xlsx")), &err));
+        QFile x(dir.filePath(QStringLiteral("j.xlsx")));
+        QVERIFY(x.open(QIODevice::ReadOnly));
+        const QByteArray xb = x.readAll();
+        QVERIFY(xb.startsWith("PK\x03\x04"));
+        QVERIFY(xb.contains("xl/worksheets/sheet1.xml"));
+        QVERIFY(xb.contains("<v>3000000</v>"));
+        // Saqlab bo'lmaydigan joy — tushunarli xato, ilova yiqilmaydi.
+        QVERIFY(!d->saveCsv(dir.filePath(QStringLiteral("yoq/papka/j.csv")), &err));
+        QVERIFY(!err.isEmpty());
+        d->close();
+    }
+
+    void hududdanFormula()
+    {
+        BrowserWindow w(false);
+        BrowserTab* t = openCapture(w);
+        QVERIFY(t);
+        const QRect r = elRect(w, t, QStringLiteral("#formula")).adjusted(-4, -4, 4, 4);
+        CaptureDialog* d = captureRegion(w, r);
+        QVERIFY(d);
+        const QString l = d->latex();
+        QVERIFY2(l.contains(QStringLiteral("E=mc^{2}")), qPrintable(l));
+        QVERIFY2(l.contains(QStringLiteral("\\frac{a}{b}+\\sqrt{x}")), qPrintable(l));
+        d->close();
+        QTest::qWait(100);
+        // Enter — butun ko'rinadigan sahifa.
+        w.startCapture();
+        QVERIFY(w.captureController()->isActive());
+        QTest::keyClick(w.captureController()->overlay(), Qt::Key_Return);
+        CaptureDialog* all = nullptr;
+        QVERIFY(test::waitFor([&] { return (all = w.findChild<CaptureDialog*>()) != nullptr; }));
+        QVERIFY(all->text().contains(QStringLiteral("Robin brauzeri")));
+        QCOMPARE(all->tableCount(), 1);
+        QVERIFY(!all->text().contains(QStringLiteral("MAXFIY_QIYMAT")));
+        all->close();
+    }
+
+    void hududdanRang()
+    {
+        BrowserWindow w(false);
+        BrowserTab* t = openCapture(w);
+        QVERIFY(t);
+        // Bir marta bosish — shu nuqtaning rangi.
+        const QPoint c = elRect(w, t, QStringLiteral("#rang")).center();
+        CaptureOverlay* ov = w.captureController()->overlay();
+        QCOMPARE(ov->colorAt(c).name(), QStringLiteral("#2b6cb0"));
+        sendMouse(ov, QEvent::MouseButtonPress, c, Qt::LeftButton);
+        sendMouse(ov, QEvent::MouseButtonRelease, c, Qt::NoButton);
+        CaptureDialog* d = nullptr;
+        QVERIFY(test::waitFor([&] { return (d = w.findChild<CaptureDialog*>()) != nullptr; }));
+        QLabel* hex = d->findChild<QLabel*>(QStringLiteral("CaptureHex"));
+        QVERIFY(hex);
+        QCOMPARE(hex->text(), QStringLiteral("#2B6CB0"));
+        d->copyCurrent();
+        QVERIFY(QGuiApplication::clipboard()->text().contains(QStringLiteral("#2B6CB0")));
+        d->close();
+        QTest::qWait(100);
+        // Hudud — asosiy ranglar ro'yxati (to'q sariq kvadrat).
+        w.startCapture();
+        QVERIFY(w.captureController()->isActive());
+        CaptureDialog* d2 = captureRegion(w, elRect(w, t, QStringLiteral("#rang2")).adjusted(-3, -3, 3, 3));
+        QVERIFY(d2);
+        QStringList hexes;
+        for (QLabel* l : d2->findChildren<QLabel*>(QStringLiteral("CaptureHex"))) {
+            hexes << l->text();
+        }
+        QVERIFY2(hexes.contains(QStringLiteral("#DD6B20")), qPrintable(hexes.join(u' ')));
+        d2->close();
+    }
+
+    void hududRadVaBekor()
+    {
+        BrowserWindow w(false);
+        BrowserTab* t = openCapture(w);
+        QVERIFY(t);
+        // Esc — bekor.
+        QTest::keyClick(w.captureController()->overlay(), Qt::Key_Escape);
+        QVERIFY(test::waitFor([&] { return !w.captureController()->isActive(); }));
+        // Alt+C ikki marta — yoqiladi va o'chadi.
+        w.startCapture();
+        QVERIFY(w.captureController()->isActive());
+        w.startCapture();
+        QVERIFY(!w.captureController()->isActive());
+        // Varaq almashsa — bekor bo'ladi.
+        w.startCapture();
+        QVERIFY(w.captureController()->isActive());
+        w.addTab(QUrl(), true);
+        QVERIFY(!w.captureController()->isActive());
+        // Yangi varaqda — rad.
+        w.startCapture();
+        QVERIFY(!w.captureController()->isActive());
+        QVERIFY(test::waitFor([&] { return w.findChild<Toast*>()->text().contains(QStringLiteral("avval sahifani")); }));
+        // Kirish sahifasi — rad.
+        BrowserTab* k = w.addTab(page(QStringLiteral("kirish.html")));
+        QVERIFY(loaded(k, QStringLiteral("Kirish")));
+        w.startCapture();
+        QVERIFY(test::waitFor([&] { return !w.captureController()->isActive(); }));
+        QVERIFY(test::waitFor([&] { return w.findChild<Toast*>()->text().contains(QStringLiteral("Kirish, parol")); }));
+        QVERIFY(!w.findChild<CaptureDialog*>());
+        // Manzili kirish sahifasi — darhol rad (sahifa ochilmasa ham qoida bir xil).
+        QCOMPARE(CaptureController::refusal(QUrl(QStringLiteral("https://accounts.example.com/")), false),
+                 QStringLiteral("Kirish, parol yoki to'lov sahifasidan hech narsa olinmaydi."));
+        QCOMPARE(CaptureController::refusal(QUrl(QStringLiteral("robin://settings")), false),
+                 QStringLiteral("Bu sahifadan hudud olinmaydi."));
+        QVERIFY(CaptureController::refusal(QUrl(QStringLiteral("https://example.com/maqola")), false).isEmpty());
+        // Parol maydoni sahifaga keyin qo'shilsa ham — belgilangan hududdan hech narsa olinmaydi.
+        BrowserTab* h = w.addTab(page(QStringLiteral("hudud.html")));
+        QVERIFY(loaded(h, QStringLiteral("Hudud sinovi")));
+        QTest::qWait(300);
+        w.startCapture();
+        QVERIFY(w.captureController()->isActive());
+        QTest::qWait(300);
+        QVERIFY(w.captureController()->isActive());
+        js(h, QStringLiteral("var p=document.createElement('input');p.type='password';document.body.appendChild(p);"));
+        w.showToast(QStringLiteral("-"));
+        dragOverlay(w.captureController()->overlay(), elRect(w, h, QStringLiteral("#matn")).topLeft(),
+                    elRect(w, h, QStringLiteral("#matn")).bottomRight());
+        QVERIFY(test::waitFor([&] { return w.findChild<Toast*>()->text().contains(QStringLiteral("Kirish, parol")); }));
+        QTest::qWait(300);
+        QVERIFY(!w.findChild<CaptureDialog*>());
+    }
+
+    void hududOcr()
+    {
+        if (!ocr::available()) {
+            QSKIP("Rasmdan matn tanish faqat Windows'da");
+        }
+        QImage img(520, 90, QImage::Format_ARGB32);
+        img.fill(Qt::white);
+        {
+            QPainter p(&img);
+            QFont f(QStringLiteral("Arial"));
+            f.setPixelSize(40);
+            p.setFont(f);
+            p.setPen(Qt::black);
+            p.drawText(img.rect().adjusted(12, 0, 0, 0), Qt::AlignVCenter, QStringLiteral("Robin 2026 test"));
+        }
+        QString got, err;
+        bool done = false;
+        QObject recv;
+        ocr::recognize(img, &recv, [&](const QString& text, const QString& e) {
+            got = text;
+            err = e;
+            done = true;
+        });
+        QVERIFY(test::waitFor([&] { return done; }, 20000));
+        if (got.isEmpty() && !err.isEmpty()) {
+            QSKIP(qPrintable(QStringLiteral("OCR mavjud emas: ") + err));
+        }
+        QVERIFY2(got.contains(QStringLiteral("Robin")), qPrintable(got));
+        QVERIFY2(got.contains(QStringLiteral("2026")), qPrintable(got));
+    }
+
     void lugatRadEtiladi()
     {
         DictionaryStore& ds = DictionaryStore::instance();

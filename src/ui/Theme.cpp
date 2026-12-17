@@ -311,6 +311,26 @@ QListWidget::item:selected, QTreeWidget::item:selected { background: %urguYumsho
 QComboBox { background: %sirt%; border: 1px solid %chegara%; border-radius: 10px; padding: 6px 10px; color: %matn%; }
 QComboBox:focus { border: 2px solid %urgu%; }
 QComboBox QAbstractItemView { background: %sirt2%; border: 1px solid %chegara%; selection-background-color: %urguYumshoq%; color: %matn%; }
+/* Hududdan olish (Alt+C) */
+QTabWidget#CaptureTabs::pane { border: 1px solid %chegara%; border-radius: 10px; background: %sirt%; top: -1px; }
+QTabWidget#CaptureTabs QTabBar::tab { background: transparent; border: 1px solid transparent; border-radius: 8px;
+    padding: 6px 14px; margin: 0 4px 6px 0; color: %yordamchi%; }
+QTabWidget#CaptureTabs QTabBar::tab:hover { background: %sirt3%; color: %matn%; }
+QTabWidget#CaptureTabs QTabBar::tab:selected { background: %urguYumshoq%; border: 1px solid %urguChegara%; color: %matn%; font-weight: 600; }
+QTabWidget#CaptureTabs QTabBar:focus { outline: none; }
+QPlainTextEdit#CaptureText, QPlainTextEdit#CaptureLatex { background: %sirt%; border: none; color: %matn%;
+    selection-background-color: %faol%; selection-color: %faolMatn%; padding: 6px; }
+QTableWidget#CaptureTable { background: %sirt%; border: none; color: %matn%; gridline-color: %chegara%;
+    selection-background-color: %urguYumshoq%; selection-color: %matn%; }
+QTableWidget#CaptureTable QHeaderView::section { background: %sirt2%; color: %yordamchi%; border: none;
+    border-right: 1px solid %chegara%; border-bottom: 1px solid %chegara%; padding: 4px 6px; }
+QTableWidget#CaptureTable QTableCornerButton::section { background: %sirt2%; border: none; }
+QDialog#CaptureDialog QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
+QDialog#CaptureDialog QScrollBar::handle:horizontal { background: %chegara%; border-radius: 4px; min-width: 24px; }
+QDialog#CaptureDialog QScrollBar::handle:horizontal:hover { background: %ochiq%; }
+QFrame#CaptureColorRow { background: transparent; border: 1px solid %chegara%; border-radius: 10px; }
+QLabel#CaptureHex { font-weight: 600; }
+QLabel#CaptureSkipped, QLabel#CaptureSource { color: %yordamchi%; }
 QCheckBox { spacing: 8px; }
 QCheckBox:disabled { color: %ochiq%; }
 QSpinBox { background: %sirt%; border: 1px solid %chegara%; border-radius: 10px; padding: 5px 8px; color: %matn%; }

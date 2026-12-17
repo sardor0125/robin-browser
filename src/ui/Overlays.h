@@ -27,6 +27,7 @@ class LoadingBar : public QWidget {
 public:
     explicit LoadingBar(QWidget* parent = nullptr);
     void setProgress(int percent, bool loading);
+    bool isShowing() const { return opacity_ > 0; }
 
 protected:
     void paintEvent(QPaintEvent* e) override;
