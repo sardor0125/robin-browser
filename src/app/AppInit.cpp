@@ -2,6 +2,7 @@
 
 #include "BrowserWindow.h"
 #include "Graphics.h"
+#include "KidsWindow.h"
 #include "LiveChecker.h"
 #include "LiveStore.h"
 #include "ProfileManager.h"
@@ -82,7 +83,8 @@ void showLiveAlert(qint64 id, const QString& title, const QString& text)
         target->showLiveAlert(id, title, text);
     }
     const bool appActive = QApplication::activeWindow() != nullptr;
-    if (!appActive && Settings::instance().liveSystemNotify() && QSystemTrayIcon::isSystemTrayAvailable()) {
+    // Bolalar bo'limi ochiq bo'lsa, kattalarning jonli xabarlari tizimga chiqarilmaydi.
+    if (!appActive && !KidsWindow::current() && Settings::instance().liveSystemNotify() && QSystemTrayIcon::isSystemTrayAvailable()) {
         static QPointer<QSystemTrayIcon> tray;
         if (!tray) {
             tray = new QSystemTrayIcon(QIcon(QStringLiteral(":/robin/assets/Robin.ico")), qApp);
@@ -119,6 +121,7 @@ void shutdownApplication()
 {
     graphics::noteCleanExit();
     LiveChecker::instance().shutdown();
+    delete KidsWindow::current();   // bolalar oynasi ham profildan oldin yopiladi
     const QList<BrowserWindow*> ws = BrowserWindow::windows();
     for (BrowserWindow* w : ws) {
         delete w;

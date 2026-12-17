@@ -3,6 +3,8 @@
 
 #include "AppInit.h"
 #include "BrowserWindow.h"
+#include "KidsMode.h"
+#include "KidsWindow.h"
 #include "NewTabPage.h"
 #include "ProcessStats.h"
 #include "SessionStore.h"
@@ -54,7 +56,12 @@ int main(int argc, char* argv[])
             first->closeTab(0);
         }
     }
-    first->show();
+    if (KidsMode::instance().active()) {
+        // Oxirgi marta bolalar bo'limidan chiqilmagan: yana shu bo'limdan boshlanadi.
+        KidsWindow::enter();
+    } else {
+        first->show();
+    }
     startBackgroundServices();
 
     const int rc = app.exec();

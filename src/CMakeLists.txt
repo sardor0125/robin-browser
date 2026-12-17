@@ -16,6 +16,7 @@ add_library(robin_browser STATIC
     browser/DownloadManager.h       browser/DownloadManager.cpp
     browser/FocusController.h       browser/FocusController.cpp
     browser/Graphics.h              browser/Graphics.cpp
+    browser/KidsMode.h              browser/KidsMode.cpp
     browser/MemoryCapture.h         browser/MemoryCapture.cpp
     browser/MemoryStore.h           browser/MemoryStore.cpp
     browser/MemoryText.h            browser/MemoryText.cpp
@@ -48,6 +49,10 @@ add_library(robin_browser STATIC
     ui/FlowLayout.h
     ui/FocusPopup.h                 ui/FocusPopup.cpp
     ui/Icons.h                      ui/Icons.cpp
+    ui/KidsHome.h                   ui/KidsHome.cpp
+    ui/KidsSettings.h               ui/KidsSettings.cpp
+    ui/KidsTheme.h                  ui/KidsTheme.cpp
+    ui/KidsWindow.h                 ui/KidsWindow.cpp
     ui/MemoryPanel.h                ui/MemoryPanel.cpp
     ui/LiveCards.h                  ui/LiveCards.cpp
     ui/LiveDialog.h                 ui/LiveDialog.cpp

@@ -3,6 +3,7 @@
 #include "Graphics.h"
 
 #include "BrowserWindow.h"
+#include "KidsSettings.h"
 #include "ProcessStats.h"
 
 #include "DownloadManager.h"
@@ -1142,6 +1143,14 @@ SettingsPage::SettingsPage(bool maxfiy, QWidget* parent)
              "so'z olinmaydi."));
     muted(tr("Tarjima va ikki tilli subtitr hozircha o'chiq: ular tarjima xizmati yoki modelni talab qiladi. "
              "Hech bir matn tashqariga yuborilmaydi."));
+
+    // Bolalar bo'limi (alohida vidjet: ui/KidsSettings)
+    if (!maxfiy_) {
+        section(tr("BOLALAR BO'LIMI"));
+        auto* kids = new KidsSettings(holder);
+        connect(kids, &KidsSettings::message, this, &SettingsPage::message);
+        l->addWidget(kids);
+    }
 
     // Ruxsatlar va maxfiylik
     section(tr("RUXSATLAR VA MAXFIYLIK"));

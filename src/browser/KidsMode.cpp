@@ -1,0 +1,337 @@
+#include "KidsMode.h"
+
+#include "Settings.h"
+
+#include <QCoreApplication>
+#include <QDate>
+#include <QDir>
+#include <QReadLocker>
+#include <QWebEngineDownloadRequest>
+#include <QWebEngineProfile>
+#include <QWebEngineSettings>
+#include <QWebEngineUrlRequestInfo>
+#include <QWebEngineUrlRequestInterceptor>
+#include <QWriteLocker>
+
+namespace robin {
+
+namespace {
+
+const QString kActive = QStringLiteral("kids/active");
+const QString kSites = QStringLiteral("kids/sites");
+const QString kLimit = QStringLiteral("kids/limitMinutes");
+const QString kDay = QStringLiteral("kids/day");
+const QString kUsed = QStringLiteral("kids/usedSeconds");
+const QString kHistory = QStringLiteral("kids/history");
+constexpr int kHistoryMax = 100;
+
+QSettings& ini()
+{
+    return Settings::instance().raw();
+}
+
+std::string toStd(const QString& s)
+{
+    return s.toStdString();
+}
+
+} // namespace
+
+// So'rovlar filtri. Chromium'ning IO oqimida ishlaydi, shuning uchun ro'yxat qulf ostida o'qiladi.
+class KidsInterceptor : public QWebEngineUrlRequestInterceptor {
+public:
+    explicit KidsInterceptor(KidsMode* mode)
+        : QWebEngineUrlRequestInterceptor(mode)
+        , mode_(mode)
+    {
+    }
+
+    void interceptRequest(QWebEngineUrlRequestInfo& info) override
+    {
+        const QUrl url = info.requestUrl();
+        const QString scheme = url.scheme();
+        if (scheme != QLatin1String("http") && scheme != QLatin1String("https")) {
+            return;   // data:, blob: va ichki manzillar — sahifaning o'zi ichida
+        }
+        const std::string host = toStd(url.host().toLower());
+        const auto type = info.resourceType();
+
+        bool allowed = false;
+        {
+            QReadLocker lock(&mode_->lock_);
+            allowed = kids::hostAllowed(host, mode_->allowedStd_);
+        }
+
+        if (type == QWebEngineUrlRequestInfo::ResourceTypeMainFrame && !allowed) {
+            info.block(true);
+            return;
+        }
+        if (type == QWebEngineUrlRequestInfo::ResourceTypeSubFrame && !allowed
+            && !kids::helperFrameAllowed(host)) {
+            info.block(true);
+            return;
+        }
+
+        if (type == QWebEngineUrlRequestInfo::ResourceTypeMainFrame
+            || type == QWebEngineUrlRequestInfo::ResourceTypeSubFrame
+            || type == QWebEngineUrlRequestInfo::ResourceTypeXhr) {
+            const kids::SafeSearch ss = kids::enforceSafeSearch(host, toStd(url.path()),
+                                                                toStd(url.query(QUrl::FullyEncoded)));
+            if (ss.changed) {
+                QUrl safe(url);
+                safe.setQuery(QString::fromStdString(ss.query), QUrl::StrictMode);
+                info.redirect(safe);
+                return;
+            }
+        }
+
+        if (kids::needsYoutubeRestrict(host)) {
+            info.setHttpHeader(QByteArrayLiteral("YouTube-Restrict"), QByteArrayLiteral("Strict"));
+        }
+    }
+
+private:
+    KidsMode* mode_;
+};
+
+KidsMode& KidsMode::instance()
+{
+    static KidsMode* m = new KidsMode();   // ilova bilan birga yashaydi
+    return *m;
+}
+
+KidsMode::KidsMode()
+    : QObject(QCoreApplication::instance())
+{
+    syncFilter();
+}
+
+QWebEngineProfile* KidsMode::profile()
+{
+    if (profile_) {
+        return profile_;
+    }
+    profile_ = new QWebEngineProfile(QStringLiteral("RobinKids"), this);
+    const QString dir = QDir(Settings::profileDir()).filePath(QStringLiteral("kids"));
+    profile_->setPersistentStoragePath(dir);
+    profile_->setCachePath(QDir(dir).filePath(QStringLiteral("cache")));
+    profile_->setPersistentCookiesPolicy(QWebEngineProfile::AllowPersistentCookies);
+    profile_->setHttpCacheType(QWebEngineProfile::DiskHttpCache);
+    profile_->setHttpAcceptLanguage(QStringLiteral("uz-UZ,uz;q=0.9,en;q=0.8,ru;q=0.7"));
+    profile_->setSpellCheckEnabled(false);
+
+    QWebEngineSettings* s = profile_->settings();
+    s->setAttribute(QWebEngineSettings::FullScreenSupportEnabled, true);   // video to'liq ekranda
+    s->setAttribute(QWebEngineSettings::PluginsEnabled, false);
+    s->setAttribute(QWebEngineSettings::PdfViewerEnabled, false);
+    s->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, false);  // qalqib chiquvchi oynalar yo'q
+    s->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, false);
+    s->setAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls, false);
+    s->setAttribute(QWebEngineSettings::ScrollAnimatorEnabled, Settings::instance().smoothScroll());
+    s->setAttribute(QWebEngineSettings::FocusOnNavigationEnabled, true);
+    s->setAttribute(QWebEngineSettings::ErrorPageEnabled, false);
+
+    interceptor_ = new KidsInterceptor(this);
+    profile_->setUrlRequestInterceptor(interceptor_);
+
+    // Yuklab olish bolalar bo'limida yo'q: har bir so'rov darhol bekor qilinadi.
+    connect(profile_, &QWebEngineProfile::downloadRequested, this, [this](QWebEngineDownloadRequest* d) {
+        const QString name = d->downloadFileName();
+        d->cancel();
+        emit downloadBlocked(name);
+    });
+    return profile_;
+}
+
+bool KidsMode::active() const
+{
+    return ini().value(kActive, false).toBool();
+}
+
+void KidsMode::setActive(bool on)
+{
+    ini().setValue(kActive, on);
+    ini().sync();
+}
+
+// ---------------------------------------------------------------- Saytlar
+
+QStringList KidsMode::allowedSites() const
+{
+    if (!ini().contains(kSites)) {
+        QStringList out;
+        for (const std::string& d : kids::starterDomains()) {
+            out << QString::fromStdString(d);
+        }
+        return out;
+    }
+    return ini().value(kSites).toStringList();
+}
+
+void KidsMode::storeSites(const QStringList& sites)
+{
+    ini().setValue(kSites, sites);
+    ini().sync();
+    syncFilter();
+    emit changed();
+}
+
+QString KidsMode::addSite(const QString& input)
+{
+    const QString d = QString::fromStdString(kids::normalizeDomain(toStd(input.trimmed())));
+    if (d.isEmpty()) {
+        return {};
+    }
+    QStringList sites = allowedSites();
+    if (!sites.contains(d)) {
+        sites << d;
+        storeSites(sites);
+    }
+    return d;
+}
+
+void KidsMode::removeSite(const QString& domain)
+{
+    QStringList sites = allowedSites();
+    if (sites.removeAll(domain) > 0) {
+        storeSites(sites);
+    }
+}
+
+void KidsMode::resetSites()
+{
+    ini().remove(kSites);
+    ini().sync();
+    syncFilter();
+    emit changed();
+}
+
+bool KidsMode::isAllowed(const QUrl& url) const
+{
+    if (url.scheme() != QLatin1String("http") && url.scheme() != QLatin1String("https")) {
+        return false;
+    }
+    QReadLocker lock(&lock_);
+    return kids::hostAllowed(toStd(url.host().toLower()), allowedStd_);
+}
+
+void KidsMode::syncFilter()
+{
+    std::vector<std::string> v;
+    for (const QString& s : allowedSites()) {
+        v.push_back(toStd(s));
+    }
+    QWriteLocker lock(&lock_);
+    allowedStd_ = std::move(v);
+}
+
+// ---------------------------------------------------------------- Kunlik vaqt
+
+QString KidsMode::today()
+{
+    const KidsMode& m = instance();
+    if (!m.todayOverride_.isEmpty()) {
+        return m.todayOverride_;
+    }
+    return QDate::currentDate().toString(Qt::ISODate);
+}
+
+kids::DayClock KidsMode::clock() const
+{
+    kids::DayClock c;
+    c.limitMinutes = ini().value(kLimit, 0).toInt();
+    c.day = toStd(ini().value(kDay).toString());
+    c.usedSeconds = ini().value(kUsed, 0).toInt();
+    return c;
+}
+
+int KidsMode::limitMinutes() const
+{
+    return clock().limitMinutes;
+}
+
+void KidsMode::setLimitMinutes(int m)
+{
+    ini().setValue(kLimit, qMax(0, m));
+    ini().sync();
+    emit changed();
+}
+
+void KidsMode::addUsage(int seconds)
+{
+    kids::DayClock c = clock();
+    kids::addUsage(c, toStd(today()), seconds);
+    ini().setValue(kDay, QString::fromStdString(c.day));
+    ini().setValue(kUsed, c.usedSeconds);
+}
+
+int KidsMode::remainingSeconds() const
+{
+    return kids::remainingSeconds(clock(), toStd(today()));
+}
+
+int KidsMode::usedSecondsToday() const
+{
+    const kids::DayClock c = clock();
+    return c.day == toStd(today()) ? c.usedSeconds : 0;
+}
+
+void KidsMode::resetToday()
+{
+    ini().setValue(kDay, today());
+    ini().setValue(kUsed, 0);
+    ini().sync();
+    emit changed();
+}
+
+// ---------------------------------------------------------------- Tarix
+
+QList<KidsVisit> KidsMode::history() const
+{
+    QList<KidsVisit> out;
+    const QVariantList list = ini().value(kHistory).toList();
+    for (const QVariant& v : list) {
+        const QVariantMap m = v.toMap();
+        out.append({QDateTime::fromString(m.value(QStringLiteral("t")).toString(), Qt::ISODate),
+                    QUrl(m.value(QStringLiteral("u")).toString()),
+                    m.value(QStringLiteral("n")).toString()});
+    }
+    return out;
+}
+
+void KidsMode::recordVisit(const QUrl& url, const QString& title)
+{
+    if (url.scheme() != QLatin1String("http") && url.scheme() != QLatin1String("https")) {
+        return;
+    }
+    QVariantList list = ini().value(kHistory).toList();
+    const QString u = url.toString(QUrl::RemoveUserInfo);
+    // Bir sahifa ketma-ket ikki marta yozilmaydi (sarlavha keyinroq kelsa, yangilanadi).
+    if (!list.isEmpty() && list.first().toMap().value(QStringLiteral("u")).toString() == u) {
+        QVariantMap m = list.first().toMap();
+        if (!title.isEmpty()) {
+            m.insert(QStringLiteral("n"), title);
+        }
+        list[0] = m;
+    } else {
+        QVariantMap m;
+        m.insert(QStringLiteral("t"), QDateTime::currentDateTime().toString(Qt::ISODate));
+        m.insert(QStringLiteral("u"), u);
+        m.insert(QStringLiteral("n"), title);
+        list.prepend(m);
+        while (list.size() > kHistoryMax) {
+            list.removeLast();
+        }
+    }
+    ini().setValue(kHistory, list);
+    emit historyChanged();
+}
+
+void KidsMode::clearHistory()
+{
+    ini().remove(kHistory);
+    ini().sync();
+    emit historyChanged();
+}
+
+} // namespace robin
