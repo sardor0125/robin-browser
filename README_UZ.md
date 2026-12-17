@@ -178,6 +178,10 @@ Hozircha **yo‘q**. Release yig‘ish, `windeployqt` bilan paket (`Robin-Window
 
 - Maxfiy oyna (**Ctrl+Shift+N**) diskka hech narsa yozmaydi. Lekin yuklab olingan fayllar diskda qoladi va maxfiy oyna IP manzilni yashirmaydi.
 
+### Bolalar bo‘limi
+
+«…» menyusi → «Bolalar bo‘limi». Alohida oyna ochiladi: faqat ruxsat etilgan bolalar saytlari, xavfsiz qidiruv, kunlik vaqt. Chiqish — yuqoridagi «Bolalar bo‘limidan chiqish» tugmasi. Saytlar ro‘yxati va vaqt: Sozlamalar → «BOLALAR BO‘LIMI». Batafsil: `STATUS.md`, 1d.
+
 ---
 
 ## 5. Tezkor tugmalar

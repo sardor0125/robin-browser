@@ -89,6 +89,25 @@ Barcha sinovlar vaqtinchalik profilda ishlaydi va internetga chiqmaydi: sinov ic
 
 ---
 
+## 1d. Bolalar bo‘limi (qo‘shimcha funksiya, 2026-12-17)
+
+Oddiy brauzer o‘zgarmaydi: bo‘lim faqat «…» menyusidagi «Bolalar bo‘limi» bandi (yoki Ctrl+K → «Bolalar bo‘limini ochish», Sozlamalar → «BOLALAR BO‘LIMI» → «Bolalar bo‘limini ochish») orqali ochiladi. Kirish ham, chiqish ham bitta tugma, PIN yoki parol yo‘q (sizning so‘rovingiz).
+
+| Nima | Qanday ishlaydi |
+|---|---|
+| Alohida oyna | O‘z ko‘rinishi bor (yorug‘, katta plitkalar), oddiy oynalar yashirinadi. «Bolalar bo‘limidan chiqish» bosilsa oddiy oynalar qaytadi. X bilan yopilsa, keyingi safar Robin yana bolalar bo‘limidan ochiladi |
+| Ruxsatli saytlar | Faqat ro‘yxatdagi saytlar (va ularning subdomenlari) ochiladi: YouTube Kids, Scratch, Khan Academy, Code.org, PBS Kids, NatGeo Kids, NASA Space Place, Starfall, Kiddle. Boshqa sayt — havola, skript, orqaga tugmasi yoki ichki ramka orqali ham — ochilmaydi, «Bu sahifa bolalar ro‘yxatida yo‘q» chiqadi. Yangi oyna ochadigan havolalar shu oynaning o‘zida ochiladi |
+| Xavfsiz qidiruv | Bosh sahifadagi qidiruv Kiddle orqali. Google/Bing/DuckDuckGo ro‘yxatga qo‘shilsa ham xavfsiz qidiruv majburan yoqiladi, YouTube cheklangan rejimda ochiladi |
+| Cheklovlar | Fayl yuklab olinmaydi, kamera/mikrofon/joylashuv/bildirishnoma ruxsatlari berilmaydi, qalqib chiquvchi oynalar yo‘q. Bolalar bo‘limining cookie va keshi oddiy brauzerdan alohida |
+| Kunlik vaqt | Cheklanmagan / 30 / 60 / 90 / 120 daqiqa. Yuqorida «Qoldi: …» ko‘rinadi, 5 daqiqa qolganda ogohlantiradi, tugaganda sahifa yopilib «Bugungi vaqt tugadi» chiqadi. Ertasi kuni noldan boshlanadi |
+| Kattalar sozlamasi | Sozlamalar → «BOLALAR BO‘LIMI»: saytlar qo‘shish/olib tashlash, boshlang‘ich ro‘yxat, kunlik vaqt, bugungini nollash, oxirgi ochilgan sahifalar (100 tagacha, shu kompyuterda) va ularni tozalash |
+
+Kod: qoidalar `src/core/KidsRules.*` (sinov: `bolalar_*`), filtr va sozlamalar `src/browser/KidsMode.*`, oyna `src/ui/KidsWindow.*`, `KidsHome.*`, `KidsSettings.*`, ranglar va shakllar alohida `src/ui/KidsTheme.*`. GUI sinov: `test_kids` (9 holat). Skrinshotlar: `tests/gui/shots_kids.cpp`.
+
+Cheklov: PIN yo‘qligi sababli bola «Chiqish» tugmasini o‘zi bosishi mumkin. Haqiqiy saytlar (internet yo‘q joyda sinalgan) va sizning kompyuteringiz hali tekshirilmagan.
+
+---
+
 ## 3. A bosqichi talablari
 
 ### 3.1. Texnologiya va tuzilish (topshiriq 3-bo‘lim)
