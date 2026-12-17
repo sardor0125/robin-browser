@@ -65,7 +65,7 @@ public:
     bool smoothScroll() const;      // silliq (animatsiyali) aylantirish; standart o'chiq — sekin kompyuterlarda qotiradi
     void setSmoothScroll(bool on);
 
-    // Video karta: "auto" (tavsiya), "opengl" (muqobil usul) yoki "off" (faqat protsessor).
+    // Video karta: "auto" (Chromium tanlaydi, tavsiya), "force" (ro'yxatga qaramay), "opengl" (muqobil usul) yoki "off".
     // O'zgarishi Robin qayta ochilganda kuchga kiradi.
     QString graphicsMode() const;
     void setGraphicsMode(const QString& v);   // yangi rejim tanlansa, zaxira holati ham tozalanadi

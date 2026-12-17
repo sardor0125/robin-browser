@@ -38,6 +38,9 @@ Mode modeFromKey(const QString& key)
     if (key == QLatin1String("off")) {
         return Mode::Ochiq;
     }
+    if (key == QLatin1String("force")) {
+        return Mode::Majburiy;
+    }
     return Mode::Avtomatik;
 }
 
@@ -48,6 +51,8 @@ QString keyOf(Mode m)
         return QStringLiteral("opengl");
     case Mode::Ochiq:
         return QStringLiteral("off");
+    case Mode::Majburiy:
+        return QStringLiteral("force");
     case Mode::Avtomatik:
         break;
     }
@@ -61,10 +66,13 @@ Plan plan(Mode mode, bool fallback)
     case Mode::Ochiq:
         p.chromiumFlags = {QStringLiteral("--disable-gpu"), QStringLiteral("--disable-gpu-compositing")};
         return p;
+    case Mode::Avtomatik:
+        // Chromium'ning moslik qarori saqlanadi: hech narsa majburlanmaydi, sinov ham kerak emas.
+        return p;
     case Mode::OpenGL:
         p.openGL = true;
         break;
-    case Mode::Avtomatik:
+    case Mode::Majburiy:
         break;
     }
     if (fallback) {
@@ -81,7 +89,7 @@ void applyBeforeApp()
     Settings& s = Settings::instance();
     const Mode mode = modeFromKey(s.graphicsMode());
     bool fallback = s.graphicsFallback();
-    if (!fallback && mode != Mode::Ochiq && s.graphicsProbePending()) {
+    if (!fallback && (mode == Mode::Majburiy || mode == Mode::OpenGL) && s.graphicsProbePending()) {
         // Oldingi safar video kartani majburlab yoqdik, lekin birorta sahifa ko'rinmay Robin yopildi
         // (ehtimol drayver tufayli qulagan). Endi xavfsiz yo'l.
         fallback = true;
@@ -109,11 +117,16 @@ void applyBeforeApp()
     case Mode::OpenGL:
         g_active = fallback ? QStringLiteral("opengl-fallback") : QStringLiteral("opengl");
         break;
+    case Mode::Majburiy:
+        g_active = fallback ? QStringLiteral("force-fallback") : QStringLiteral("force");
+        break;
     case Mode::Avtomatik:
-        g_active = fallback ? QStringLiteral("auto-fallback") : QStringLiteral("auto");
+        g_active = QStringLiteral("auto");
         break;
     }
 }
+
+QString activeKey() { return g_active; }
 
 void noteWebPageShown()
 {
@@ -138,18 +151,25 @@ void noteCleanExit()
 
 QString activeDescription()
 {
+    const QString check = QObject::tr(" Amalda video karta ishlayaptimi — «Holatini ko'rish» tugmasi ko'rsatadi.");
     if (g_active == QLatin1String("off")) {
         return QObject::tr("Hozir: video kartasiz, sahifani protsessor chizmoqda.");
     }
     if (g_active.endsWith(QLatin1String("-fallback"))) {
-        return QObject::tr("Hozir: video kartani majburlab yoqish oldingi safar ishlamadi, shuning uchun "
-                           "Chromium o'zi tanlamoqda. Rejimni qayta tanlasangiz, yana urinib ko'radi.");
+        return QObject::tr("Tanlangan rejim video kartani majburlaydi, lekin bu oldingi safar ishlamadi, shuning "
+                           "uchun hozir Chromium o'zi tanlamoqda. Rejimni qayta tanlasangiz, yana urinib ko'radi.")
+            + check;
     }
     if (g_active == QLatin1String("opengl")) {
-        return QObject::tr("Hozir: video karta yoqilgan, muqobil (OpenGL) usulda.");
+        return QObject::tr("Hozir: muqobil (OpenGL) usul, video karta majburlab yoqilgan.") + check;
+    }
+    if (g_active == QLatin1String("force")) {
+        return QObject::tr("Hozir: video karta Chromium ro'yxatiga qaramay majburlab yoqilgan.") + check;
     }
     if (g_active == QLatin1String("auto")) {
-        return QObject::tr("Hozir: video karta yoqilgan.");
+        return QObject::tr("Hozir: Chromium video kartani o'zi tanlamoqda. Sahifalar sekin aylansa, "
+                           "«Video kartani majburlash»ni sinab ko'ring.")
+            + check;
     }
     return QString();
 }

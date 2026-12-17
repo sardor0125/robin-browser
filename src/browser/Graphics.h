@@ -1,9 +1,11 @@
 // Graphics — Robin sahifalarni video kartada (GPU) chizishi uchun ishga tushish sozlamalari.
 //
-// Chromium ba'zi video karta drayverlarini «ishonchsiz ro'yxat»ga kiritib, sahifani protsessorda
-// chizadi: shunda aylantirish sekinlashadi. «Avtomatik» rejimda Robin video kartani shu ro'yxatga
-// qaramay yoqadi. Agar shu bilan Robin ochilmay qolsa (drayver haqiqatan buzuq bo'lsa), keyingi
-// safar o'zi Chromium'ning odatiy tanloviga qaytadi — foydalanuvchi hech narsa qilmasa ham.
+// «Avtomatik» rejimda Chromium o'zi qaror qiladi: qaysi video karta drayveri ishonchli ekanini
+// u biladi, Robin hech narsani majburlamaydi.
+// Chromium ba'zi drayverlarni «ishonchsiz ro'yxat»ga kiritib, sahifani protsessorda chizadi: shunda
+// aylantirish sekinlashishi mumkin. Buning uchun alohida «Video kartani majburlash» rejimi bor:
+// u kartani shu ro'yxatga qaramay yoqadi. Agar shu bilan Robin ochilmay qolsa (drayver haqiqatan
+// buzuq bo'lsa), keyingi safar o'zi Chromium'ning odatiy tanloviga qaytadi.
 #pragma once
 
 #include <QString>
@@ -12,9 +14,10 @@
 namespace robin::graphics {
 
 enum class Mode {
-    Avtomatik,   // video karta, ro'yxatga qaramay (tavsiya)
+    Avtomatik,   // Chromium o'zi tanlaydi (tavsiya)
     OpenGL,      // muqobil chizish usuli: Qt va Chromium OpenGL orqali
-    Ochiq        // video kartasiz, faqat protsessor
+    Ochiq,       // video kartasiz, faqat protsessor
+    Majburiy     // video karta, Chromium ro'yxatiga qaramay (zaxira yo'li bilan)
 };
 
 Mode modeFromKey(const QString& key);
@@ -28,6 +31,7 @@ struct Plan {
 
 // Sof funksiya (sinovlar uchun): rejim va avvalgi ishga tushish natijasidan reja tuzadi.
 // fallback = avvalgi safar video kartani majburlab yoqish bilan Robin to'liq ochilmagan.
+// Faqat Majburiy va OpenGL rejimlari video kartani majburlaydi va «sinov» sifatida belgilanadi.
 Plan plan(Mode mode, bool fallback);
 
 // QApplication yaratilishidan OLDIN chaqiriladi: sozlamani o'qiydi, avvalgi ishga tushish
@@ -40,7 +44,10 @@ void noteWebPageShown();
 // Robin odatdagidek yopilmoqda: sahifa chizilgan bo'lsa, video karta yo'li ishladi deb belgilaydi.
 void noteCleanExit();
 
-// Hozirgi ishga tushishda qo'llangan rejim (Sozlamalar sahifasida ko'rsatish uchun).
+// Hozirgi ishga tushishda qo'llangan yo'l (Sozlamalar sahifasida ko'rsatish uchun). Tanlangan rejim
+// bilan amalda qo'llangan yo'l farq qilsa (masalan, zaxira yo'l), shuni aytadi.
 QString activeDescription();
+// Matn kaliti: "auto", "force", "force-fallback", "opengl", "opengl-fallback", "off" yoki bo'sh.
+QString activeKey();
 
 } // namespace robin::graphics

@@ -573,31 +573,39 @@ private slots:
         QVERIFY(!c->page()->url().toString().contains(QLatin1String("google")));
     }
 
-    // Video karta rejimlari: avtomatik rejim Chromium ro'yxatiga qaramay GPU'ni yoqadi,
-    // oldingi urinish muvaffaqiyatsiz bo'lsa — majburlamaydi; «o'chiq» faqat protsessor.
+    // Video karta rejimlari (D05): «Avtomatik» Chromium qarorini saqlaydi (hech narsa majburlanmaydi),
+    // «Majburlash» ro'yxatga qaramay GPU'ni yoqadi, oldingi urinish muvaffaqiyatsiz bo'lsa — majburlamaydi;
+    // «o'chiq» faqat protsessor.
     void videoKartaRejasi()
     {
         using namespace robin::graphics;
         const Plan a = plan(Mode::Avtomatik, false);
-        QVERIFY(a.chromiumFlags.contains(QStringLiteral("--ignore-gpu-blocklist")));
-        QVERIFY(a.chromiumFlags.contains(QStringLiteral("--enable-gpu-rasterization")));
-        QVERIFY(a.needsProbe);
+        QVERIFY(a.chromiumFlags.isEmpty());
+        QVERIFY(!a.needsProbe);
         QVERIFY(!a.openGL);
-        const Plan af = plan(Mode::Avtomatik, true);
-        QVERIFY(af.chromiumFlags.isEmpty());
-        QVERIFY(!af.needsProbe);
+        const Plan m = plan(Mode::Majburiy, false);
+        QVERIFY(m.chromiumFlags.contains(QStringLiteral("--ignore-gpu-blocklist")));
+        QVERIFY(m.chromiumFlags.contains(QStringLiteral("--enable-gpu-rasterization")));
+        QVERIFY(m.needsProbe);
+        QVERIFY(!m.openGL);
+        const Plan mf = plan(Mode::Majburiy, true);
+        QVERIFY(mf.chromiumFlags.isEmpty());
+        QVERIFY(!mf.needsProbe);
         const Plan g = plan(Mode::OpenGL, false);
         QVERIFY(g.openGL);
         QVERIFY(g.chromiumFlags.contains(QStringLiteral("--ignore-gpu-blocklist")));
         const Plan o = plan(Mode::Ochiq, false);
         QVERIFY(o.chromiumFlags.contains(QStringLiteral("--disable-gpu")));
         QVERIFY(!o.needsProbe);
-        for (Mode m : {Mode::Avtomatik, Mode::OpenGL, Mode::Ochiq}) {
-            QCOMPARE(modeFromKey(keyOf(m)), m);
+        for (Mode md : {Mode::Avtomatik, Mode::OpenGL, Mode::Ochiq, Mode::Majburiy}) {
+            QCOMPARE(modeFromKey(keyOf(md)), md);
         }
         QCOMPARE(modeFromKey(QStringLiteral("bilmayman")), Mode::Avtomatik);
-        // Sinov dasturi ham Robin kabi ishga tushdi: bayroqlar Chromium'ga yetgan.
-        QVERIFY(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS").contains("--ignore-gpu-blocklist"));
+        // Sinov dasturi ham Robin kabi ishga tushdi: avtomatik rejimda Chromium'ga majburlash bayrog'i
+        // berilmagan, Sozlamalardagi matn esa amaldagi yo'lni aytadi.
+        QVERIFY(!qgetenv("QTWEBENGINE_CHROMIUM_FLAGS").contains("--ignore-gpu-blocklist"));
+        QCOMPARE(activeKey(), QStringLiteral("auto"));
+        QVERIFY(activeDescription().contains(QStringLiteral("Chromium")));
     }
 
     // Rejim tanlansa, «zaxira yo'l» holati tozalanadi va Sozlamalarda tanlov ko'rinadi.
@@ -615,8 +623,9 @@ private slots:
         w.openPanel(QStringLiteral("settings"));
         auto* combo = w.findChild<QComboBox*>(QStringLiteral("GraphicsMode"));
         QVERIFY(combo);
-        QCOMPARE(combo->count(), 3);
+        QCOMPARE(combo->count(), 4);
         QCOMPARE(combo->currentData().toString(), QStringLiteral("auto"));
+        QVERIFY(combo->findData(QStringLiteral("force")) >= 0);
         QVERIFY(w.findChild<QPushButton*>(QStringLiteral("GraphicsStatusButton")));
         auto* low = w.findChild<QCheckBox*>(QStringLiteral("LowMemorySleep"));
         QVERIFY(low);

@@ -533,13 +533,14 @@ void SettingsPage::buildSpeed()
 
     auto* gpu = makeCombo(card, "GraphicsMode", 200);
     gpu->addItem(tr("Avtomatik (tavsiya)"), QStringLiteral("auto"));
+    gpu->addItem(tr("Video kartani majburlash"), QStringLiteral("force"));
     gpu->addItem(tr("Muqobil usul (OpenGL)"), QStringLiteral("opengl"));
     gpu->addItem(tr("O'chiq, faqat protsessor"), QStringLiteral("off"));
     gpu->setCurrentIndex(std::max(0, gpu->findData(s.graphicsMode())));
     const QString active = graphics::activeDescription();
     SettingRow* gpuRow = card->addRow(
         tr("Video karta"),
-        active.isEmpty() ? tr("Sahifalar sekin aylansa: avval «Avtomatik», yordam bermasa «Muqobil usul».") : active, gpu);
+        active.isEmpty() ? tr("Sahifalar sekin aylansa: avval «Video kartani majburlash», yordam bermasa «Muqobil usul».") : active, gpu);
     gpuRow->addKeywords(tr("gpu tezlashtirish sekin aylantirish"));
     connect(gpu, &QComboBox::currentIndexChanged, this, [gpu, gpuRow] {
         Settings::instance().setGraphicsMode(gpu->currentData().toString());
