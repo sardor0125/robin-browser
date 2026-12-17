@@ -17,6 +17,7 @@ signals:
     void backRequested();
     void forwardRequested();
     void liveAddRequested();   // «Bosh sahifaga qo'shish» — qiymatni kuzatish
+    void siteEditRequested();  // «Saytni moslash» rejimi
 
 protected:
     void contextMenuEvent(QContextMenuEvent* e) override;

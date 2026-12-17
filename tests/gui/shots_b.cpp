@@ -13,6 +13,10 @@
 #include "MemoryStore.h"
 #include "Panels.h"
 #include "Settings.h"
+#include "SiteDialogs.h"
+#include "SiteEditBar.h"
+#include "SiteEditor.h"
+#include "SiteStyleStore.h"
 #include "Storage.h"
 
 #include <QApplication>
@@ -21,6 +25,7 @@
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -240,6 +245,90 @@ int main(int argc, char* argv[])
     }};
     steps << Step{600, [&] { scrollSettingsTo(win, QStringLiteral("JONLI BOSH SAHIFA")); }};
     steps << Step{500, [&] { shot(win, QStringLiteral("B3_jonli_sozlamalari")); }};
+    // 5) Saytni moslash
+    auto clickIn = [win](const QString& sel) {
+        if (BrowserTab* t = win->currentTab(); t && t->view()) {
+            t->view()->page()->runJavaScript(QStringLiteral("document.querySelector(\"%1\").click()").arg(sel));
+        }
+    };
+    auto centerDialog = [win](const QString& cls) {
+        for (QWidget* w : QApplication::topLevelWidgets()) {
+            if (QString::fromLatin1(w->metaObject()->className()).endsWith(cls) && w->isVisible()) {
+                w->move(win->geometry().center() - QPoint(w->width() / 2, w->height() / 2));
+            }
+        }
+    };
+    auto closeDialogs = [](const QString& cls) {
+        for (QWidget* w : QApplication::topLevelWidgets()) {
+            if (QString::fromLatin1(w->metaObject()->className()).endsWith(cls)) {
+                w->close();
+                w->deleteLater();
+            }
+        }
+    };
+    steps << Step{0, [&] {
+        win->sidePanel()->hide();
+        win->addTab(page(QStringLiteral("article.html")));
+    }};
+    steps << Step{2500, [&] { win->startSiteEdit(); }};
+    steps << Step{900, [&] { clickIn(QStringLiteral("aside")); }};
+    steps << Step{500, [&] { if (auto* e = win->siteEditor()) e->hideSelected(); }};
+    steps << Step{500, [&] { clickIn(QStringLiteral("main > div > p:nth-of-type(3)")); }};
+    steps << Step{500, [&] { if (auto* e = win->siteEditor()) e->highlightSelected(); }};
+    steps << Step{500, [&] { clickIn(QStringLiteral("main > div > p:nth-of-type(1)")); }};
+    steps << Step{500, [&] {
+        if (auto* e = win->siteEditor()) {
+            e->addBlock(QStringLiteral("note"), QStringLiteral("Imtihon uchun: lotincha nomini yodlab olish kerak."), false);
+        }
+    }};
+    steps << Step{500, [&] { clickIn(QStringLiteral("#tarqalishi")); }};
+    steps << Step{500, [&] { if (auto* e = win->siteEditor()) e->colorSelected(QStringLiteral("#ffffff"), QStringLiteral("#2b6cb0")); }};
+    steps << Step{900, [&] { shot(win, QStringLiteral("B4_moslash_paneli")); }};
+    steps << Step{0, [&] {
+        auto* d = new BlockDialog(win->siteEditor() ? win->siteEditor()->selectionLabel() : QString(), win);
+        if (auto* te = d->findChild<QPlainTextEdit*>()) {
+            te->setPlainText(QStringLiteral("Shu bo'limni ertaga qayta o'qish"));
+        }
+        d->open();
+    }};
+    steps << Step{700, [&] { centerDialog(QStringLiteral("BlockDialog")); }};
+    steps << Step{500, [&] { shot(win, QStringLiteral("B4_blok_qoshish")); }};
+    steps << Step{0, [&] {
+        closeDialogs(QStringLiteral("BlockDialog"));
+        if (auto* e = win->siteEditor()) {
+            e->save();
+        }
+        win->finishSiteEdit();
+    }};
+    steps << Step{1200, [&] { shot(win, QStringLiteral("B4_natija")); }};
+    steps << Step{0, [&] { win->addTab(page(QStringLiteral("site.html"))); }};
+    steps << Step{2500, [&] { win->startSiteEdit(); }};
+    steps << Step{900, [&] { clickIn(QStringLiteral("#rozilik")); }};
+    steps << Step{900, [&] { shot(win, QStringLiteral("B4_xavfli_joy")); }};
+    steps << Step{0, [&] {
+        if (auto* e = win->siteEditor()) {
+            e->close();
+        }
+        const QByteArray pkg =
+            "{\"format\":\"robin-site-style\",\"version\":1,\"sites\":["
+            "{\"domain\":\"yangiliklar.uz\",\"rules\":["
+            "{\"action\":\"hide\",\"selector\":\"#banner\",\"label\":\"yon blok «Reklama»\"},"
+            "{\"action\":\"color\",\"selector\":\"main > p:nth-of-type(1)\",\"color\":\"#1f2328\",\"background\":\"#fff6d6\",\"label\":\"matn «Kirish so'zi»\"},"
+            "{\"action\":\"note\",\"selector\":\"#maqola\",\"text\":\"Keyin o'qiyman\",\"label\":\"maqola\"},"
+            "{\"action\":\"script\",\"selector\":\"#x\"}]},"
+            "{\"domain\":\"javascript:alert(1)\",\"rules\":[{\"action\":\"hide\",\"selector\":\"#a\"}]}],"
+            "\"templates\":[{\"kind\":\"note\",\"text\":\"Muhim!\"}]}";
+        auto* d = new SiteImportDialog(SiteStyleStore::parsePackage(pkg), QStringLiteral("robin-moslamalar.json"), win);
+        d->open();
+    }};
+    steps << Step{700, [&] { centerDialog(QStringLiteral("SiteImportDialog")); }};
+    steps << Step{500, [&] { shot(win, QStringLiteral("B4_import_korish")); }};
+    steps << Step{0, [&] {
+        closeDialogs(QStringLiteral("SiteImportDialog"));
+        win->openPanel(QStringLiteral("settings"));
+    }};
+    steps << Step{600, [&] { scrollSettingsTo(win, QStringLiteral("SAYTNI MOSLASH")); }};
+    steps << Step{500, [&] { shot(win, QStringLiteral("B4_sozlamalar")); }};
     steps << Step{300, [&] { app.quit(); }};
 
     auto runner = std::make_shared<std::function<void(int)>>();

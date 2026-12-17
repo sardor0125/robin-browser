@@ -2,6 +2,7 @@
 
 #include "DownloadManager.h"
 #include "FocusController.h"
+#include "SiteStyleController.h"
 #include "Settings.h"
 
 #include <QCoreApplication>
@@ -78,6 +79,15 @@ DownloadManager* ProfileManager::downloads(bool maxfiy)
         d = new DownloadManager(profile(maxfiy), maxfiy, this);
     }
     return d;
+}
+
+SiteStyleController* ProfileManager::siteStyle(bool maxfiy)
+{
+    SiteStyleController*& c = maxfiy ? siteMaxfiy_ : siteDoimiy_;
+    if (!c) {
+        c = new SiteStyleController(profile(maxfiy), this);
+    }
+    return c;
 }
 
 void ProfileManager::clearCache()

@@ -7,6 +7,7 @@
 #include "HistoryModel.h"
 #include "SleepPolicy.h"
 #include "LiveRules.h"
+#include "SiteRules.h"
 #include "HistorySync.h"
 #include "MiniJson.h"
 
@@ -611,6 +612,48 @@ void jonli_chegara_va_oraliq()
     TENG(changedCells(a, b), 3);
 }
 
+
+void sayt_qoidalari()
+{
+    using namespace robin::site;
+    TEKSHIR(validSelector("#main > div:nth-of-type(2) > aside:nth-of-type(1)"));
+    TEKSHIR(validSelector("main:nth-of-type(1) > section:nth-of-type(3)"));
+    TEKSHIR(validSelector("#tavsiyalar"));
+    TEKSHIR(validSelector("my-widget:nth-of-type(12)"));
+    TEKSHIR(!validSelector(""));
+    TEKSHIR(!validSelector("body:nth-of-type(1)"));
+    TEKSHIR(!validSelector("html"));
+    TEKSHIR(!validSelector("div{color:red}"));
+    TEKSHIR(!validSelector("div:nth-of-type(1) > #b"));
+    TEKSHIR(!validSelector("div:nth-of-type(0)"));
+    TEKSHIR(!validSelector("div, script"));
+    TEKSHIR(!validSelector("[onclick]"));
+    TEKSHIR(!validSelector("div:nth-of-type(1)>p:nth-of-type(1)"));
+    TEKSHIR(!validSelector("div:has(input)"));
+    TEKSHIR(!validSelector(".reklama"));
+    TEKSHIR(validColor("#1A2b3c"));
+    TEKSHIR(!validColor("red"));
+    TEKSHIR(!validColor("#12345"));
+    TEKSHIR(!validColor("#12345g"));
+    TEKSHIR(!validColor("url(x)"));
+    TEKSHIR(validDomain("kun.uz"));
+    TEKSHIR(validDomain("m.youtube.com"));
+    TEKSHIR(!validDomain("www.kun.uz"));
+    TEKSHIR(!validDomain("Kun.uz"));
+    TEKSHIR(!validDomain("kun..uz"));
+    TEKSHIR(!validDomain("kun.uz/yangilik"));
+    TEKSHIR(domainKey("WWW.Kun.UZ") == "kun.uz");
+    TEKSHIR(parseAction("hide") == Action::Hide);
+    TEKSHIR(!parseAction("script").has_value());
+    TEKSHIR(std::string(actionName(Action::Divider)) == "divider");
+    TEKSHIR(isBlock(Action::Note) && !isBlock(Action::Hide));
+    TEKSHIR(cleanText("  Salom\n\tdunyo  ") == "Salom dunyo");
+    TEKSHIR(cleanText("abc\x01" "def") == "abc def");
+    TEKSHIR(cleanText("o\xCA\xBBzbek tili", 6) == "o\xCA\xBBzbek");   // 6 ta kod nuqtasi
+    TEKSHIR(cleanText(std::string(500, 'a')).size() == kMaxTextChars);
+    TEKSHIR(cleanText("<script>alert(1)</script>") == "<script>alert(1)</script>");   // matn sifatida qoladi
+}
+
 const std::map<std::string, std::function<void()>>& sinovlar()
 {
     static const std::map<std::string, std::function<void()>> s = {
@@ -636,6 +679,7 @@ const std::map<std::string, std::function<void()>>& sinovlar()
         {"uxlatish_qoidasi", uxlatish_qoidasi},
         {"jonli_son_ajratish", jonli_son_ajratish},
         {"jonli_chegara_va_oraliq", jonli_chegara_va_oraliq},
+        {"sayt_qoidalari", sayt_qoidalari},
     };
     return s;
 }

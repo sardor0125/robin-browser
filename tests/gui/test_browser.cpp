@@ -24,6 +24,10 @@
 #include "LiveDialog.h"
 #include "LivePicker.h"
 #include "LiveStore.h"
+#include "SiteDialogs.h"
+#include "SiteEditBar.h"
+#include "SiteEditor.h"
+#include "SiteStyleStore.h"
 #include "Overlays.h"
 
 #include <QAbstractButton>
@@ -49,6 +53,8 @@
 #include <QCheckBox>
 #include <QDoubleSpinBox>
 #include <QLabel>
+#include <QListWidget>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QRadioButton>
 
@@ -261,6 +267,26 @@ QByteArray makePdf()
 }
 
 } // namespace
+
+QString style(BrowserTab* t, const QString& id, const QString& prop)
+{
+    return js(t, QStringLiteral("(function(){var e=document.getElementById('%1');"
+                                "return e?getComputedStyle(e)['%2']:'yo\\'q';})()").arg(id, prop)).toString();
+}
+
+SiteEditor* openEditor(BrowserWindow& w, BrowserTab* t)
+{
+    w.startSiteEdit();
+    SiteEditor* ed = w.siteEditor();
+    if (!ed) {
+        return nullptr;
+    }
+    if (!test::waitFor([&] { return js(t, QStringLiteral("!!document.querySelector('[data-robin-ss-ui]')")).toBool(); })) {
+        return nullptr;
+    }
+    return ed;
+}
+
 
 class BrowserTest : public QObject {
     Q_OBJECT
@@ -1098,6 +1124,383 @@ private slots:
         QCOMPARE(x.failCount, 2);
         g_server->removeFile(QStringLiteral("/live429.html"));
         LiveStore::instance().clear();
+    }
+
+    // ---- Saytni moslash ----
+
+    // Element tanlash → yashirish, rang, ajratish, eslatma (matn sifatida) → ortga → saqlash;
+    // qayta yuklanganda saqlangan ko'rinish o'zi qo'llanadi.
+    void saytniMoslashAmallarVaSaqlash()
+    {
+        SiteStyleStore::instance().clearAll();
+        BrowserWindow w(false);
+        w.resize(1100, 760);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("site.html")));
+        QVERIFY(loaded(t, QStringLiteral("Moslash sinovi")));
+        SiteEditor* ed = openEditor(w, t);
+        QVERIFY(ed);
+        QVERIFY(w.siteEditBar()->isVisible());
+        // Tanlanmasdan amal — tushunarli xato.
+        ed->hideSelected();
+        QVERIFY(w.siteEditBar()->statusText().contains(QStringLiteral("Avval")));
+
+        js(t, QStringLiteral("document.getElementById('reklama').click()"));
+        QVERIFY(test::waitFor([&] { return ed->hasSelection(); }));
+        QVERIFY(ed->selectionLabel().contains(QStringLiteral("Reklama")));
+        auto barButton = [&](const QString& text) -> QPushButton* {
+            for (QPushButton* b : w.siteEditBar()->findChildren<QPushButton*>()) {
+                if (b->text() == text) {
+                    return b;
+                }
+            }
+            return nullptr;
+        };
+        QVERIFY(test::waitFor([&] { return barButton(QStringLiteral("Yashirish"))->isEnabled(); }));
+        QVERIFY(w.siteEditBar()->findChild<QLabel*>(QStringLiteral("EditSelection"))->text().contains(QStringLiteral("yon blok")));
+        barButton(QStringLiteral("Yashirish"))->click();
+        QVERIFY(test::waitFor([&] { return style(t, QStringLiteral("reklama"), QStringLiteral("display")) == QStringLiteral("none"); }));
+        QVERIFY(ed->dirty());
+
+        js(t, QStringLiteral("document.getElementById('matn').click()"));
+        QVERIFY(test::waitFor([&] { return ed->selectionLabel().contains(QStringLiteral("Asosiy")); }));
+        ed->colorSelected(QStringLiteral("#ffffff"), QStringLiteral("#203040"));
+        QVERIFY(test::waitFor([&] { return style(t, QStringLiteral("matn"), QStringLiteral("color")) == QStringLiteral("rgb(255, 255, 255)"); }));
+        QCOMPARE(style(t, QStringLiteral("matn"), QStringLiteral("backgroundColor")), QStringLiteral("rgb(32, 48, 64)"));
+        // Qayta rang — eski rang qoidasi almashtiriladi, yangisi qo'shilmaydi.
+        ed->colorSelected(QStringLiteral("#c0392b"), QString());
+        QVERIFY(test::waitFor([&] { return style(t, QStringLiteral("matn"), QStringLiteral("color")) == QStringLiteral("rgb(192, 57, 43)"); }));
+        QCOMPARE(ed->draft().size(), 2);
+
+        js(t, QStringLiteral("document.getElementById('xatboshi').click()"));
+        QVERIFY(test::waitFor([&] { return ed->selectionLabel().contains(QStringLiteral("birinchi")); }));
+        ed->highlightSelected();
+        QVERIFY(test::waitFor([&] {
+            return js(t, QStringLiteral("document.getElementById('xatboshi').getAttribute('data-robin-ss')||''")).toString().contains(QLatin1Char('x'));
+        }));
+        // Eslatma faqat matn: skript ishlamaydi, element yaratilmaydi.
+        ed->addBlock(QStringLiteral("note"), QStringLiteral("<script>window.__xss=1</script><b>Eslatma</b>"), false);
+        QVERIFY(test::waitFor([&] { return js(t, QStringLiteral("!!document.querySelector('[data-robin-ss-block=note]')")).toBool(); }));
+        QCOMPARE(js(t, QStringLiteral("document.querySelector('[data-robin-ss-block=note]').textContent")).toString(),
+                 QStringLiteral("<script>window.__xss=1</script><b>Eslatma</b>"));
+        QCOMPARE(js(t, QStringLiteral("document.querySelector('[data-robin-ss-block=note]').children.length")).toInt(), 0);
+        QCOMPARE(js(t, QStringLiteral("typeof window.__xss")).toString(), QStringLiteral("undefined"));
+        QCOMPARE(js(t, QStringLiteral("document.getElementById('xatboshi').nextElementSibling.getAttribute('data-robin-ss-block')")).toString(),
+                 QStringLiteral("note"));
+        // Bo'sh eslatma qabul qilinmaydi.
+        ed->addBlock(QStringLiteral("note"), QStringLiteral("   "), false);
+        QVERIFY(w.siteEditBar()->statusText().contains(QStringLiteral("matn")));
+        QCOMPARE(ed->draft().size(), 4);
+        // Ortga: oxirgi amal qaytadi.
+        barButton(QStringLiteral("Ortga"))->click();
+        QVERIFY(test::waitFor([&] { return !js(t, QStringLiteral("!!document.querySelector('[data-robin-ss-block=note]')")).toBool(); }));
+        QCOMPARE(ed->draft().size(), 3);
+        // Kattaroq blok: ota element tanlanadi.
+        const QString oldingi = ed->selectionLabel();
+        ed->selectParent();
+        QVERIFY(test::waitFor([&] { return ed->selectionLabel() != oldingi; }));
+        QVERIFY2(ed->selectionLabel().startsWith(QStringLiteral("maqola")), qPrintable(ed->selectionLabel()));
+        ed->addBlock(QStringLiteral("heading"), QStringLiteral("Mening sarlavham"), true);
+        QVERIFY(test::waitFor([&] {
+            return js(t, QStringLiteral("(function(){var m=document.getElementById('maqola').previousElementSibling;"
+                                        "return m?m.getAttribute('data-robin-ss-block')+'|'+m.textContent:'';})()")).toString()
+                == QStringLiteral("heading|Mening sarlavham");
+        }));
+
+        QCOMPARE(barButton(QStringLiteral("Qoidalar (4) ▾")) != nullptr, true);
+        // Panel oyna ichiga sig'adi.
+        QVERIFY(w.siteEditBar()->geometry().right() <= w.siteEditBar()->parentWidget()->width());
+        barButton(QStringLiteral("Saqlash"))->click();
+        QVERIFY(!ed->dirty());
+        QVERIFY(barButton(QStringLiteral("Saqlangan")) && !barButton(QStringLiteral("Saqlangan"))->isEnabled());
+        QCOMPARE(SiteStyleStore::instance().rules(QStringLiteral("ensiklopediya.test")).size(), 4);
+        w.finishSiteEdit();
+        QVERIFY(test::waitFor([&] { return !w.siteEditor(); }));
+        QVERIFY(!w.siteEditBar()->isVisible());
+        QVERIFY(test::waitFor([&] { return !js(t, QStringLiteral("!!document.querySelector('[data-robin-ss-ui]')")).toBool(); }));
+        // Saqlangan ko'rinish qoladi.
+        QCOMPARE(style(t, QStringLiteral("reklama"), QStringLiteral("display")), QStringLiteral("none"));
+
+        // Yangi varaqda (va qayta yuklashda) ham o'zi qo'llanadi.
+        BrowserTab* t2 = w.addTab(page(QStringLiteral("site.html")));
+        QVERIFY(loaded(t2, QStringLiteral("Moslash sinovi")));
+        QVERIFY(test::waitFor([&] { return style(t2, QStringLiteral("reklama"), QStringLiteral("display")) == QStringLiteral("none"); }));
+        QCOMPARE(style(t2, QStringLiteral("matn"), QStringLiteral("color")), QStringLiteral("rgb(192, 57, 43)"));
+        QVERIFY(test::waitFor([&] { return js(t2, QStringLiteral("!!document.querySelector('[data-robin-ss-block=heading]')")).toBool(); }));
+        // Boshqa saytga tegmaydi.
+        BrowserTab* t3 = w.addTab(page(QStringLiteral("site.html"), QStringLiteral("boshqa.test")));
+        QVERIFY(loaded(t3, QStringLiteral("Moslash sinovi")));
+        QVERIFY(test::waitFor([&] { return js(t3, QStringLiteral("!!window.document.body")).toBool(); }));
+        QCOMPARE(style(t3, QStringLiteral("reklama"), QStringLiteral("display")), QStringLiteral("block"));
+        SiteStyleStore::instance().clearAll();
+    }
+
+    // Saqlanmay yopilsa — sahifa saqlangan holiga qaytadi; yopishda so'raladi; Asliga qaytarish.
+    void saytniMoslashSaqlamasdanYopish()
+    {
+        SiteStyleStore::instance().clearAll();
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("site.html")));
+        QVERIFY(loaded(t, QStringLiteral("Moslash sinovi")));
+        SiteEditor* ed = openEditor(w, t);
+        QVERIFY(ed);
+        js(t, QStringLiteral("document.getElementById('reklama').click()"));
+        QVERIFY(test::waitFor([&] { return ed->hasSelection(); }));
+        ed->hideSelected();
+        QVERIFY(test::waitFor([&] { return style(t, QStringLiteral("reklama"), QStringLiteral("display")) == QStringLiteral("none"); }));
+        // Yopishda so'raladi: «Tahrirga qaytish» — hech narsa o'zgarmaydi.
+        QTimer::singleShot(300, [] {
+            for (QWidget* top : QApplication::topLevelWidgets()) {
+                if (auto* mb = qobject_cast<QMessageBox*>(top); mb && mb->isVisible()) {
+                    for (QAbstractButton* b : mb->buttons()) {
+                        if (b->text() == QStringLiteral("Tahrirga qaytish")) {
+                            b->click();
+                        }
+                    }
+                }
+            }
+        });
+        w.finishSiteEdit();
+        QVERIFY(w.siteEditor());
+        QVERIFY(ed->dirty());
+        // Sahifa qayta yuklansa — tahrir davom etadi, saqlanmagan ko'rinish qaytadi.
+        t->view()->reload();
+        QVERIFY(test::waitFor([&] { return !t->isLoading(); }));
+        QVERIFY(test::waitFor([&] { return js(t, QStringLiteral("!!document.querySelector('[data-robin-ss-ui]')")).toBool(); }));
+        QVERIFY(w.siteEditor());
+        QVERIFY(test::waitFor([&] { return style(t, QStringLiteral("reklama"), QStringLiteral("display")) == QStringLiteral("none"); }));
+        // «Saqlamasdan yopish».
+        QTimer::singleShot(300, [] {
+            for (QWidget* top : QApplication::topLevelWidgets()) {
+                if (auto* mb = qobject_cast<QMessageBox*>(top); mb && mb->isVisible()) {
+                    for (QAbstractButton* b : mb->buttons()) {
+                        if (b->text() == QStringLiteral("Saqlamasdan yopish")) {
+                            b->click();
+                        }
+                    }
+                }
+            }
+        });
+        w.finishSiteEdit();
+        QVERIFY(test::waitFor([&] { return !w.siteEditor(); }));
+        QVERIFY(test::waitFor([&] { return style(t, QStringLiteral("reklama"), QStringLiteral("display")) == QStringLiteral("block"); }));
+        QVERIFY(SiteStyleStore::instance().rules(QStringLiteral("ensiklopediya.test")).isEmpty());
+
+        // Saqlangan qoidalarni «Asliga qaytarish» bilan olib tashlash.
+        SiteRule r;
+        r.action = QStringLiteral("hide");
+        r.selector = QStringLiteral("#reklama");
+        SiteStyleStore::instance().setRules(QStringLiteral("ensiklopediya.test"), {r});
+        t->view()->reload();
+        QVERIFY(loaded(t, QStringLiteral("Moslash sinovi")));
+        QVERIFY(test::waitFor([&] { return style(t, QStringLiteral("reklama"), QStringLiteral("display")) == QStringLiteral("none"); }));
+        ed = openEditor(w, t);
+        QVERIFY(ed);
+        QCOMPARE(ed->draft().size(), 1);
+        ed->resetSite();
+        QVERIFY(test::waitFor([&] { return style(t, QStringLiteral("reklama"), QStringLiteral("display")) == QStringLiteral("block"); }));
+        ed->save();
+        QVERIFY(SiteStyleStore::instance().rules(QStringLiteral("ensiklopediya.test")).isEmpty());
+        // Boshqa sahifaga o'tilsa — rejim yopiladi.
+        t->load(page(QStringLiteral("page2.html")));
+        QVERIFY(test::waitFor([&] { return !w.siteEditor(); }));
+        QVERIFY(!w.siteEditBar()->isVisible());
+    }
+
+    // Xavfsizlik: maxfiy oyna, ichki va kirish sahifalari, parol formasi, rozilik, sayt oynasi,
+    // sahifani to'sib turgan qatlam — o'zgartirilmaydi (import qilingan qoida bilan ham).
+    void saytniMoslashXavfliJoylarRadEtiladi()
+    {
+        SiteStyleStore::instance().clearAll();
+        BrowserWindow m(true);
+        m.show();
+        BrowserTab* pt = m.addTab(page(QStringLiteral("site.html")));
+        QVERIFY(loaded(pt, QStringLiteral("Moslash sinovi")));
+        m.startSiteEdit();
+        QVERIFY(!m.siteEditor());
+        QVERIFY(m.findChild<Toast*>()->text().contains(QStringLiteral("Maxfiy")));
+        QVERIFY(SiteEditor::refusal(QUrl(QStringLiteral("file:///C:/a.html")), false).contains(QStringLiteral("internet")));
+        QVERIFY(!SiteEditor::refusal(QUrl(QStringLiteral("https://bank.test/login")), false).isEmpty());
+        QVERIFY(!SiteEditor::refusal(QUrl(QStringLiteral("https://shop.test/checkout/pay")), false).isEmpty());
+        QVERIFY(SiteEditor::refusal(QUrl(QStringLiteral("https://shop.test/maqolalar")), false).isEmpty());
+
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("site.html")));
+        QVERIFY(loaded(t, QStringLiteral("Moslash sinovi")));
+        SiteEditor* ed = openEditor(w, t);
+        QVERIFY(ed);
+        const QList<QPair<QString, QString>> xavfli = {
+            {QStringLiteral("login"), QStringLiteral("forma")},
+            {QStringLiteral("parol"), QStringLiteral("Parol")},
+            {QStringLiteral("rozilik"), QStringLiteral("rozilik")},
+            {QStringLiteral("oynaMatn"), QStringLiteral("oynalari")},
+            {QStringLiteral("pardaMatn"), QStringLiteral("to'sib")},
+        };
+        for (const auto& [id, soz] : xavfli) {
+            js(t, QStringLiteral("document.getElementById('%1').click()").arg(id));
+            QVERIFY2(test::waitFor([&] { return ed->selectionReason().contains(soz); }), qPrintable(id + QStringLiteral(": ") + ed->selectionReason()));
+            QVERIFY(!ed->hasSelection());
+            ed->hideSelected();
+            ed->addBlock(QStringLiteral("note"), QStringLiteral("x"), false);
+            QVERIFY(ed->draft().isEmpty());
+            QVERIFY(w.siteEditBar()->statusText().contains(soz));
+        }
+        // Sahifadagi tugma bosilmadi (tanlash rejimi bosishni to'xtatadi).
+        js(t, QStringLiteral("window.__bosildi=0;document.querySelector('#rozilik button').addEventListener('click',function(){window.__bosildi=1})"));
+        js(t, QStringLiteral("document.querySelector('#rozilik button').click()"));
+        QVERIFY(test::waitFor([&] { return ed->selectionReason().contains(QStringLiteral("rozilik")); }));
+        QCOMPARE(js(t, QStringLiteral("window.__bosildi")).toInt(), 0);
+        ed->close();
+        QVERIFY(test::waitFor([&] { return !w.siteEditor(); }));
+        // Sahifadagi bosish yana ishlaydi.
+        js(t, QStringLiteral("document.querySelector('#rozilik button').click()"));
+        QCOMPARE(js(t, QStringLiteral("window.__bosildi")).toInt(), 1);
+
+        // Bazaga to'g'ridan-to'g'ri yozilgan xavfli qoidalar ham qo'llanmaydi.
+        QList<SiteRule> rules;
+        for (const QString& sel : {QStringLiteral("#rozilik"), QStringLiteral("#oyna"), QStringLiteral("#kirishForma"),
+                                   QStringLiteral("#parda"), QStringLiteral("body"), QStringLiteral("#reklama")}) {
+            SiteRule r;
+            r.action = QStringLiteral("hide");
+            r.selector = sel;
+            rules << r;
+        }
+        SiteStyleStore::instance().setRules(QStringLiteral("ensiklopediya.test"), rules);
+        t->view()->reload();
+        QVERIFY(loaded(t, QStringLiteral("Moslash sinovi")));
+        QVERIFY(test::waitFor([&] { return style(t, QStringLiteral("reklama"), QStringLiteral("display")) == QStringLiteral("none"); }));
+        for (const QString& id : {QStringLiteral("rozilik"), QStringLiteral("oyna"), QStringLiteral("kirishForma"), QStringLiteral("parda")}) {
+            QVERIFY2(style(t, id, QStringLiteral("display")) != QStringLiteral("none"), qPrintable(id));
+        }
+        QVERIFY(style(t, QStringLiteral("bosh"), QStringLiteral("display")) != QStringLiteral("none"));
+        SiteStyleStore::instance().clearAll();
+    }
+
+    // Keyin paydo bo'lgan element ham moslanadi (sahifa o'zi qo'shganda).
+    void saytniMoslashKechKelganElement()
+    {
+        SiteStyleStore::instance().clearAll();
+        SiteRule r;
+        r.action = QStringLiteral("hide");
+        r.selector = QStringLiteral("#kech");
+        SiteRule n;
+        n.action = QStringLiteral("note");
+        n.selector = QStringLiteral("#kech2");
+        n.text = QStringLiteral("Keyin qo'shilgan eslatma");
+        SiteStyleStore::instance().setRules(QStringLiteral("ensiklopediya.test"), {r, n});
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("site.html")));
+        QVERIFY(loaded(t, QStringLiteral("Moslash sinovi")));
+        QVERIFY(test::waitFor([&] { return js(t, QStringLiteral("!!document.getElementById('robin-site-style')")).toBool(); }));
+        js(t, QStringLiteral("var p=document.createElement('p');p.id='kech';p.textContent='Kech keldi';"
+                             "document.getElementById('dinamik').appendChild(p);"
+                             "var q=document.createElement('p');q.id='kech2';q.textContent='Ikkinchi';"
+                             "document.getElementById('dinamik').appendChild(q);"));
+        QVERIFY(test::waitFor([&] { return style(t, QStringLiteral("kech"), QStringLiteral("display")) == QStringLiteral("none"); }));
+        QVERIFY(test::waitFor([&] {
+            return js(t, QStringLiteral("(document.getElementById('kech2').nextElementSibling||{}).textContent||''")).toString()
+                == QStringLiteral("Keyin qo'shilgan eslatma");
+        }));
+        SiteStyleStore::instance().clearAll();
+    }
+
+    // Eksport → import: faqat qoidalar; noto'g'ri, katta yoki boshqa formatdagi fayl rad etiladi;
+    // oldindan ko'rish oynasi; takrorlar qo'shilmaydi.
+    void saytniMoslashEksportImport()
+    {
+        SiteStyleStore& st = SiteStyleStore::instance();
+        st.clearAll();
+        SiteRule h;
+        h.action = QStringLiteral("hide");
+        h.selector = QStringLiteral("#reklama");
+        h.label = QStringLiteral("yon blok «Reklama»");
+        SiteRule c;
+        c.action = QStringLiteral("color");
+        c.selector = QStringLiteral("main > p:nth-of-type(2)");
+        c.color = QStringLiteral("#112233");
+        st.setRules(QStringLiteral("misol.test"), {h, c});
+        st.addTemplate(QStringLiteral("note"), QStringLiteral("Keyin o'qiyman"));
+        const QByteArray pkg = st.exportPackage();
+        QVERIFY(!pkg.contains("<script"));
+        SiteImport imp = SiteStyleStore::parsePackage(pkg);
+        QVERIFY(imp.fatal.isEmpty());
+        QCOMPARE(imp.ruleCount(), 2);
+        QCOMPARE(imp.templates.size(), 1);
+        QVERIFY(imp.usable());
+        // Oldindan ko'rish oynasi: tugma faqat yaroqli faylda yoqiladi.
+        {
+            SiteImportDialog dlg(imp, QStringLiteral("robin-moslamalar.json"));
+            QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("Primary"))->isEnabled());
+        }
+        st.clearAll();
+        QCOMPARE(st.applyImport(imp), 2);
+        QCOMPARE(st.rules(QStringLiteral("misol.test")).size(), 2);
+        QCOMPARE(st.templates().size(), 1);
+        // Takror import — yangi qoida yo'q.
+        QCOMPARE(st.applyImport(imp), 0);
+        QCOMPARE(st.rules(QStringLiteral("misol.test")).size(), 2);
+
+        // Boshqa format, versiya, katta fayl, buzuq JSON — butunlay rad etiladi.
+        QVERIFY(!SiteStyleStore::parsePackage("salom").fatal.isEmpty());
+        QVERIFY(!SiteStyleStore::parsePackage(R"({"format":"boshqa","version":1})").fatal.isEmpty());
+        QVERIFY(!SiteStyleStore::parsePackage(R"({"format":"robin-site-style","version":99,"sites":{}})").fatal.isEmpty());
+        QVERIFY(!SiteStyleStore::parsePackage(QByteArray(1024 * 1024 + 10, ' ')).fatal.isEmpty());
+        QVERIFY(!SiteStyleStore::parsePackage("{\"format\":\"robin-site-style\",\"version\":1,\"sites\":{}}").fatal.isEmpty());
+        {
+            SiteImport bad = SiteStyleStore::parsePackage("salom");
+            SiteImportDialog dlg(bad, QStringLiteral("x.json"));
+            QVERIFY(!dlg.findChild<QPushButton*>(QStringLiteral("Primary"))->isEnabled());
+        }
+        // Noto'g'ri qoidalar alohida rad etiladi, yaroqlilari qoladi.
+        const QByteArray aralash =
+            "{\"format\":\"robin-site-style\",\"version\":1,\"sites\":["
+            "{\"domain\":\"yaxshi.test\",\"rules\":["
+            "{\"action\":\"hide\",\"selector\":\"#a\"},"
+            "{\"action\":\"script\",\"selector\":\"#b\"},"
+            "{\"action\":\"hide\",\"selector\":\"#a\\\" onload=\\\"x\"},"
+            "{\"action\":\"color\",\"selector\":\"#c\",\"color\":\"red;background:url(http://x)\"},"
+            "{\"action\":\"note\",\"selector\":\"#d\",\"text\":\"oddiy matn\"},"
+            "{\"action\":\"hide\",\"selector\":\"#e\",\"onclick\":\"alert(1)\"}]},"
+            "{\"domain\":\"javascript:alert(1)\",\"rules\":[{\"action\":\"hide\",\"selector\":\"#a\"}]},"
+            "{\"domain\":\"http://yomon.test/yol\",\"rules\":[{\"action\":\"hide\",\"selector\":\"#a\"}]}]}";
+        SiteImport mix = SiteStyleStore::parsePackage(aralash);
+        QVERIFY(mix.fatal.isEmpty());
+        QVERIFY2(mix.ruleCount() == 2, qPrintable(mix.errors.join(QStringLiteral(" | "))));
+        QVERIFY(mix.errors.size() >= 5);
+        QCOMPARE(mix.sites.value(0).first, QStringLiteral("yaxshi.test"));
+        QCOMPARE(mix.sites.size(), 1);
+        st.clearAll();
+    }
+
+    // Sozlamalar: moslangan saytlar ro'yxati va soni.
+    void saytniMoslashSozlamalarda()
+    {
+        SiteStyleStore& st = SiteStyleStore::instance();
+        st.clearAll();
+        BrowserWindow w(false);
+        w.resize(1100, 760);
+        w.show();
+        w.addTab(page(QStringLiteral("site.html")));
+        w.openPanel(QStringLiteral("settings"));
+        auto* list = w.findChild<QListWidget*>(QStringLiteral("SiteStyleList"));
+        auto* count = w.findChild<QLabel*>(QStringLiteral("SiteStyleCount"));
+        QVERIFY(list && count);
+        QVERIFY(count->text().contains(QStringLiteral("Hali")));
+        QVERIFY(!list->isVisible());
+        SiteRule h;
+        h.action = QStringLiteral("hide");
+        h.selector = QStringLiteral("#reklama");
+        st.setRules(QStringLiteral("misol.test"), {h});
+        QVERIFY(test::waitFor([&] { return list->count() == 1; }));
+        QVERIFY(list->isVisible());
+        QVERIFY(list->item(0)->text().contains(QStringLiteral("misol.test")));
+        QVERIFY(count->text().contains(QStringLiteral("1 ta sayt")));
+        QVERIFY(w.findChild<QPushButton*>(QStringLiteral("SiteStyleExport"))->isEnabled());
+        st.clearAll();
+        QVERIFY(test::waitFor([&] { return list->count() == 0; }));
     }
 };
 

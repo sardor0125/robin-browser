@@ -11,6 +11,8 @@
 #include "ProfileManager.h"
 #include "FocusController.h"
 #include "Settings.h"
+#include "SiteDialogs.h"
+#include "SiteStyleStore.h"
 #include "Storage.h"
 #include "Theme.h"
 #include "UrlInput.h"
@@ -22,7 +24,10 @@
 #include <QComboBox>
 #include <QDir>
 #include <QDialogButtonBox>
+#include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QListWidget>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -895,6 +900,119 @@ SettingsPage::SettingsPage(bool maxfiy, QWidget* parent)
              "qiymatni siz tanlagan oraliqda (eng tez — 15 daqiqada bir marta) tekshiradi, sayt «keyinroq» desa "
              "kutadi. Windows bildirishnomasi faqat Robin oynasi faol bo'lmaganda chiqadi. Tekshirib bo'lmasa, karta eski qiymatni vaqti bilan ko'rsatadi. Maxfiy oyna, kirish va "
              "to'lov sahifalari kuzatilmaydi."));
+
+    // Saytni moslash
+    section(tr("SAYTNI MOSLASH"));
+    auto* siteCountLabel = new QLabel(holder);
+    siteCountLabel->setObjectName(QStringLiteral("SiteStyleCount"));
+    siteCountLabel->setWordWrap(true);
+    l->addWidget(siteCountLabel);
+    auto* siteList = new QListWidget(holder);
+    siteList->setObjectName(QStringLiteral("SiteStyleList"));
+    siteList->setAccessibleName(tr("Moslangan saytlar"));
+    siteList->setMaximumHeight(110);
+    siteList->setMinimumWidth(0);
+    l->addWidget(siteList);
+    auto* siteRemove = new QPushButton(tr("Tanlangan saytni asliga qaytarish"), holder);
+    siteRemove->setObjectName(QStringLiteral("SiteStyleRemove"));
+    l->addWidget(siteRemove);
+    auto* siteRow = new QHBoxLayout();
+    auto* siteExport = new QPushButton(tr("Eksport…"), holder);
+    siteExport->setObjectName(QStringLiteral("SiteStyleExport"));
+    siteExport->setToolTip(tr("Moslamalarni faylga saqlash (boshqa kompyuterga ko'chirish uchun)"));
+    auto* siteImport = new QPushButton(tr("Import…"), holder);
+    siteImport->setObjectName(QStringLiteral("SiteStyleImport"));
+    siteImport->setToolTip(tr("Fayldan moslamalarni olish — avval nima qo'shilishi ko'rsatiladi"));
+    siteRow->addWidget(siteExport, 1);
+    siteRow->addWidget(siteImport, 1);
+    l->addLayout(siteRow);
+    auto* siteClear = new QPushButton(tr("Hamma moslamalarni o'chirish"), holder);
+    siteClear->setObjectName(QStringLiteral("Danger"));
+    l->addWidget(siteClear);
+    auto refreshSites = [siteCountLabel, siteList, siteRemove, siteExport, siteClear] {
+        SiteStyleStore& st = SiteStyleStore::instance();
+        const auto sum = st.summary();
+        const int tpl = st.templates().size();
+        siteCountLabel->setText(sum.isEmpty() && tpl == 0
+                                    ? QObject::tr("Hali hech bir sayt moslanmagan.")
+                                    : QObject::tr("%1 ta sayt moslangan, %2 ta blok shabloni saqlangan.").arg(sum.size()).arg(tpl));
+        const QString keep = siteList->currentItem() ? siteList->currentItem()->data(Qt::UserRole).toString() : QString();
+        siteList->clear();
+        for (const auto& [domain, n] : sum) {
+            auto* it = new QListWidgetItem(QObject::tr("%1 — %2 ta qoida").arg(domain).arg(n), siteList);
+            it->setData(Qt::UserRole, domain);
+            if (domain == keep) {
+                siteList->setCurrentItem(it);
+            }
+        }
+        siteList->setVisible(!sum.isEmpty());
+        siteRemove->setVisible(!sum.isEmpty());
+        siteRemove->setEnabled(siteList->currentItem() != nullptr);
+        siteExport->setEnabled(!sum.isEmpty() || tpl > 0);
+        siteClear->setEnabled(!sum.isEmpty() || tpl > 0);
+    };
+    refreshSites();
+    connect(&SiteStyleStore::instance(), &SiteStyleStore::changed, siteList, refreshSites);
+    connect(siteList, &QListWidget::currentItemChanged, siteRemove,
+            [siteRemove](QListWidgetItem* cur) { siteRemove->setEnabled(cur != nullptr); });
+    connect(siteRemove, &QPushButton::clicked, this, [this, siteList] {
+        QListWidgetItem* it = siteList->currentItem();
+        if (!it) {
+            return;
+        }
+        const QString domain = it->data(Qt::UserRole).toString();
+        if (confirm(this, tr("Saytni asliga qaytarish"),
+                    tr("%1 uchun barcha moslamalar o'chiriladi va sayt asl ko'rinishiga qaytadi.").arg(domain),
+                    tr("Qaytarish"))) {
+            SiteStyleStore::instance().clearDomain(domain);
+            emit message(tr("%1 asl ko'rinishiga qaytdi").arg(domain));
+        }
+    });
+    connect(siteExport, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getSaveFileName(
+            this, tr("Moslamalarni saqlash"), QDir::home().filePath(QStringLiteral("robin-moslamalar.json")),
+            tr("Robin moslamalari (*.json)"));
+        if (path.isEmpty()) {
+            return;
+        }
+        QFile f(path);
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(SiteStyleStore::instance().exportPackage()) < 0) {
+            QMessageBox::warning(this, tr("Eksport"), tr("Faylni yozib bo'lmadi: %1").arg(f.errorString()));
+            return;
+        }
+        emit message(tr("Moslamalar saqlandi: %1").arg(QFileInfo(path).fileName()));
+    });
+    connect(siteImport, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(this, tr("Moslamalarni ochish"), QDir::homePath(),
+                                                          tr("Robin moslamalari (*.json)"));
+        if (path.isEmpty()) {
+            return;
+        }
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) {
+            QMessageBox::warning(this, tr("Import"), tr("Faylni ochib bo'lmadi: %1").arg(f.errorString()));
+            return;
+        }
+        // Cheklovdan bir oz ko'p o'qiymiz — katta fayl tekshiruvda rad etiladi.
+        const SiteImport imp = SiteStyleStore::parsePackage(f.read(2 * 1024 * 1024));
+        SiteImportDialog dlg(imp, QFileInfo(path).fileName(), this);
+        if (dlg.exec() == QDialog::Accepted && imp.usable()) {
+            const int added = SiteStyleStore::instance().applyImport(imp);
+            emit message(tr("Import qilindi: %1 ta yangi qoida").arg(added));
+        }
+    });
+    connect(siteClear, &QPushButton::clicked, this, [this] {
+        if (confirm(this, tr("Moslamalarni o'chirish"),
+                    tr("Barcha saytlar asl ko'rinishiga qaytadi, blok shablonlari ham o'chiriladi."),
+                    tr("O'chirish"))) {
+            SiteStyleStore::instance().clearAll();
+            emit message(tr("Sayt moslamalari o'chirildi"));
+        }
+    });
+    muted(tr("Saytni moslash: sahifada o'ng tugmani bosib «Saytni moslash» ni tanlang, keyin elementni bosing. "
+             "Yashirish, rang, ajratish va o'zingizning eslatmangiz faqat sizning kompyuteringizdagi ko'rinishni "
+             "o'zgartiradi. Kirish, to'lov, parol, rozilik va ruxsat oynalariga tegib bo'lmaydi. Import faylida "
+             "faqat qoidalar bo'ladi — skript hech qachon ishga tushirilmaydi."));
 
     // Ruxsatlar va maxfiylik
     section(tr("RUXSATLAR VA MAXFIYLIK"));

@@ -34,6 +34,8 @@ class StatusBubble;
 class FocusController;
 class DownloadManager;
 class LivePicker;
+class SiteEditor;
+class SiteEditBar;
 struct Suggestion;
 struct PaletteItem;
 
@@ -87,6 +89,10 @@ public:
 
     // Jonli bosh sahifa: joriy sahifada qiymat tanlash rejimini boshlaydi (keyin qo'shish oynasi).
     void startLivePick();
+    void startSiteEdit();
+    void finishSiteEdit();          // saqlanmagan o'zgarish bo'lsa — so'raydi
+    SiteEditor* siteEditor() const;
+    SiteEditBar* siteEditBar() const { return editBar_; }
     void showLiveAlert(qint64 id, const QString& title, const QString& text);
     LivePicker* livePicker() const;
 
@@ -130,6 +136,8 @@ private:
 
     bool maxfiy_;
     QPointer<LivePicker> livePicker_;
+    QPointer<SiteEditor> siteEditor_;
+    SiteEditBar* editBar_ = nullptr;
     bool refreshPending_ = false;
     bool refreshChromePending_ = false;
     QUrl bookmarkCheckedUrl_;

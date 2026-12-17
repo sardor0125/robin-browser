@@ -23,6 +23,10 @@ add_library(robin_browser STATIC
     browser/ProcessStats.h          browser/ProcessStats.cpp
     browser/ProfileManager.h        browser/ProfileManager.cpp
     browser/SessionStore.h          browser/SessionStore.cpp
+    browser/SiteEditor.h            browser/SiteEditor.cpp
+    browser/SiteScript.h            browser/SiteScript.cpp
+    browser/SiteStyleController.h   browser/SiteStyleController.cpp
+    browser/SiteStyleStore.h        browser/SiteStyleStore.cpp
     browser/Settings.h              browser/Settings.cpp
     browser/Storage.h               browser/Storage.cpp
     browser/UrlInput.h              browser/UrlInput.cpp
@@ -39,6 +43,8 @@ add_library(robin_browser STATIC
     ui/NewTabPage.h                 ui/NewTabPage.cpp
     ui/Overlays.h                   ui/Overlays.cpp
     ui/Panels.h                     ui/Panels.cpp
+    ui/SiteDialogs.h                ui/SiteDialogs.cpp
+    ui/SiteEditBar.h                ui/SiteEditBar.cpp
     ui/Sidebar.h                    ui/Sidebar.cpp
     ui/Suggestions.h                ui/Suggestions.cpp
     ui/Theme.h                      ui/Theme.cpp

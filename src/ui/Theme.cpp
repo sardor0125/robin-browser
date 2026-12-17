@@ -269,6 +269,11 @@ QFrame#MemoryCard:focus { border: 2px solid %urgu%; }
 QFrame#MemorySite { background: %sirt%; border: 1px solid %chegara%; border-radius: 12px; }
 QLabel#Muted, QLabel#SectionLabel { color: %yordamchi%; }
 QLabel#SectionLabel { font-size: 12px; font-weight: 600; letter-spacing: 0.4px; }
+QFrame#EditBar { background: %sirt2%; border: none; border-bottom: 1px solid %chegara%; border-top: 2px solid %urgu%; }
+QPushButton#MenuButton::menu-indicator { image: none; width: 0; }
+QLabel#EditTitle { font-size: 15px; font-weight: 600; }
+QLabel#EditStatus { color: %yordamchi%; }
+QLabel#EditStatus[error="true"] { color: %xato%; }
 QLabel#ErrorTitle { font-size: 22px; font-weight: 600; }
 QLabel#ErrorText { color: %yordamchi%; font-size: 15px; }
 
@@ -283,6 +288,8 @@ QPushButton:focus { border: 2px solid %urgu%; }
 QPushButton:disabled { color: %ochiq%; }
 QPushButton#Primary { background: %faol%; color: %faolMatn%; border: none; font-weight: 600; }
 QPushButton#Primary:hover { background: %faolHover%; }
+QPushButton#Primary:focus { border: 2px solid %matn%; }
+QPushButton#Primary:disabled { background: %sirt3%; color: %ochiq%; }
 QPushButton#Danger { color: %xato%; }
 
 QListWidget, QListView, QTreeWidget { background: transparent; border: none; color: %matn%; }

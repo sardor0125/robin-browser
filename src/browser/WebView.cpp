@@ -89,6 +89,13 @@ void WebView::contextMenuEvent(QContextMenuEvent* e)
                 emit self->liveAddRequested();
             }
         });
+        QAction* edit = menu->addAction(tr("Saytni moslash (yashirish, rang, eslatma)…"));
+        edit->setObjectName(QStringLiteral("SiteEditAction"));
+        connect(edit, &QAction::triggered, this, [self] {
+            if (self) {
+                emit self->siteEditRequested();
+            }
+        });
     }
     menu->setAttribute(Qt::WA_DeleteOnClose, true);
     menu->popup(e->globalPos());

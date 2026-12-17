@@ -16,6 +16,7 @@ namespace robin {
 
 class FocusController;
 class DownloadManager;
+class SiteStyleController;
 
 class ProfileManager : public QObject {
     Q_OBJECT
@@ -25,6 +26,7 @@ public:
     QWebEngineProfile* profile(bool maxfiy);
     FocusController* focus(bool maxfiy);
     DownloadManager* downloads(bool maxfiy);
+    SiteStyleController* siteStyle(bool maxfiy);   // «Saytni moslash» qoidalari
 
     // Ilova yopilishidan oldin: maxfiy ma'lumotlarni darhol tashlab yuborish.
     void shutdown();
@@ -43,6 +45,8 @@ private:
     FocusController* focusMaxfiy_ = nullptr;
     DownloadManager* dlDoimiy_ = nullptr;
     DownloadManager* dlMaxfiy_ = nullptr;
+    SiteStyleController* siteDoimiy_ = nullptr;
+    SiteStyleController* siteMaxfiy_ = nullptr;
 };
 
 } // namespace robin

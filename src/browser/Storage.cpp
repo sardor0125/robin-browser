@@ -12,7 +12,7 @@ namespace robin {
 
 namespace {
 
-constexpr int kSchemaVersion = 2;
+constexpr int kSchemaVersion = 3;
 
 QSqlDatabase db(const QString& name)
 {
@@ -127,7 +127,26 @@ bool Storage::migrate()
         d.commit();
         v = 2;
     }
-    // Keyingi versiyalar shu yerga qo'shiladi: if (v < 3) { ... PRAGMA user_version = 3 }
+    if (v < 3) {
+        // 3: «Saytni moslash» — har sayt uchun qoidalar (JSON) va blok shablonlari (SiteStyleStore).
+        d.transaction();
+        const bool ok =
+            exec(QStringLiteral("CREATE TABLE IF NOT EXISTS site_styles ("
+                                " domain TEXT PRIMARY KEY, rules TEXT NOT NULL,"
+                                " updated_at INTEGER NOT NULL DEFAULT 0)"))
+            && exec(QStringLiteral("CREATE TABLE IF NOT EXISTS site_templates ("
+                                   " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                                   " kind TEXT NOT NULL, text TEXT NOT NULL,"
+                                   " created_at INTEGER NOT NULL DEFAULT 0)"))
+            && exec(QStringLiteral("PRAGMA user_version = 3"));
+        if (!ok) {
+            d.rollback();
+            return false;
+        }
+        d.commit();
+        v = 3;
+    }
+    // Keyingi versiyalar shu yerga qo'shiladi: if (v < 4) { ... PRAGMA user_version = 4 }
     return v == kSchemaVersion;
 }
 

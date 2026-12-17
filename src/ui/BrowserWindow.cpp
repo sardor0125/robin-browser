@@ -7,6 +7,9 @@
 #include "Icons.h"
 #include "LiveDialog.h"
 #include "LivePicker.h"
+#include "SiteEditBar.h"
+#include "SiteEditor.h"
+#include "SiteStyleController.h"
 #include "LiveStore.h"
 #include "MemoryPanel.h"
 #include "MemoryStore.h"
@@ -39,6 +42,7 @@
 #include <QPointer>
 #include <QDateTime>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QMouseEvent>
 #include <QScreen>
 #include <QStackedLayout>
@@ -85,6 +89,7 @@ BrowserWindow::BrowserWindow(bool maxfiy, QWidget* parent)
     setMinimumSize(800, 560);
     focus_ = ProfileManager::instance().focus(maxfiy_);
     downloads_ = ProfileManager::instance().downloads(maxfiy_);
+    ProfileManager::instance().siteStyle(maxfiy_);   // saqlangan sayt moslamalari sahifalarga qo'llanadi
     // Tejamkorlik: har daqiqada bir marta — juda yengil tekshiruv.
     sleepTimer_ = new QTimer(this);
     sleepTimer_->setInterval(60 * 1000);
@@ -186,6 +191,10 @@ void BrowserWindow::buildUi()
     v->setSpacing(0);
     toolbar_ = new Toolbar(maxfiy_, right);
     v->addWidget(toolbar_);
+    // «Saytni moslash» paneli sahifa ustida suzmaydi — sahifani pastga suradi, hech narsani yopmaydi.
+    editBar_ = new SiteEditBar(right);
+    v->addWidget(editBar_);
+    connect(editBar_, &SiteEditBar::closeClicked, this, &BrowserWindow::finishSiteEdit);
     content_ = new QWidget(right);
     content_->setObjectName(QStringLiteral("ContentArea"));
     content_->setAttribute(Qt::WA_StyledBackground);
@@ -490,6 +499,11 @@ void BrowserWindow::connectTab(BrowserTab* tab)
             startLivePick();
         }
     });
+    connect(tab, &BrowserTab::siteEditRequested, this, [this, tab] {
+        if (tab == currentTab()) {
+            startSiteEdit();
+        }
+    });
     connect(tab, &BrowserTab::loadSucceeded, this, [this, tab](const QUrl& u) { onMemoryLoad(tab, u); });
     connect(tab, &QObject::destroyed, this, [this, tab] { pendingRestore_.remove(tab); });
     connect(tab, &BrowserTab::permissionChanged, this, [this, tab] {
@@ -651,6 +665,11 @@ void BrowserWindow::setCurrent(int index)
         findBar_->hide();
     }
     status_->hide();
+    if (siteEditor_) {
+        // Moslash paneli faqat o'z varag'ida ko'rinadi; qaytilganda tahrir davom etadi.
+        editBar_->setVisible(siteEditor_->tab() == t);
+        layoutOverlays();
+    }
     loading_->setProgress(t->progress(), t->isLoading());
     refreshTabs();
     refreshChrome();
@@ -1039,6 +1058,8 @@ void BrowserWindow::showMoreMenu()
         QAction* live = m.addAction(Icons::get(Ic::Plus, pal.matn), tr("Bosh sahifaga qo'shish…"), this, [this] { startLivePick(); });
         BrowserTab* ct = currentTab();
         live->setEnabled(ct && !ct->isNewTab());
+        QAction* edit = m.addAction(Icons::get(Ic::Edit, pal.matn), tr("Saytni moslash…"), this, [this] { startSiteEdit(); });
+        edit->setEnabled(ct && !ct->isNewTab());
     }
     m.addAction(Icons::get(Ic::Bookmark, pal.matn), tr("Xatcho'plar"), QKeySequence(QStringLiteral("Ctrl+Shift+O")), this,
                 [this] { openPanel(QStringLiteral("bookmarks")); });
@@ -1230,6 +1251,7 @@ QList<PaletteItem> BrowserWindow::paletteItems()
     if (!maxfiy_) {
         action(Ic::Memory, tr("Shu sahifani xotirada eslab qolish"), QString(), [this] { memoryAction(QStringLiteral("rememberPage")); });
         action(Ic::Plus, tr("Bosh sahifaga qo'shish (qiymatni kuzatish)"), QString(), [this] { startLivePick(); });
+        action(Ic::Edit, tr("Saytni moslash (yashirish, rang, eslatma)"), QString(), [this] { startSiteEdit(); });
     }
     action(Ic::Bookmark, tr("Xatcho'plar"), QStringLiteral("Ctrl+Shift+O"), [this] { openPanel(QStringLiteral("bookmarks")); });
     action(Ic::Download, tr("Yuklamalar"), QStringLiteral("Ctrl+J"), [this] { openPanel(QStringLiteral("downloads")); });
@@ -1339,6 +1361,90 @@ void BrowserWindow::startLivePick()
     });
     picker->start();
     toast_->show(hint, {}, {}, 8000);
+}
+
+SiteEditor* BrowserWindow::siteEditor() const
+{
+    return siteEditor_.data();
+}
+
+void BrowserWindow::startSiteEdit()
+{
+    BrowserTab* t = currentTab();
+    if (!t || t->isNewTab()) {
+        showToast(tr("Avval moslamoqchi bo'lgan saytni oching."));
+        return;
+    }
+    const QString why = SiteEditor::refusal(t->url(), maxfiy_);
+    if (!why.isEmpty()) {
+        showToast(why);
+        return;
+    }
+    if (siteEditor_) {
+        if (siteEditor_->tab() == t) {
+            editBar_->show();
+            layoutOverlays();
+            editBar_->setFocus();
+            return;   // allaqachon shu varaqda ochiq
+        }
+        finishSiteEdit();
+        if (siteEditor_) {
+            return;   // foydalanuvchi oldingi tahrirni yopishdan voz kechdi
+        }
+    }
+    if (livePicker_) {
+        livePicker_->cancel();
+    }
+    auto* ed = new SiteEditor(t, this);
+    siteEditor_ = ed;
+    connect(ed, &SiteEditor::closeRequested, this, &BrowserWindow::finishSiteEdit);
+    connect(ed, &SiteEditor::finished, this, [this, ed] {
+        if (siteEditor_ == ed) {
+            siteEditor_ = nullptr;
+            editBar_->attach(nullptr);
+        }
+        ed->deleteLater();
+    });
+    // Rad etilsa (start ichida) finished darhol keladi — xabarni toast orqali ko'rsatamiz.
+    connect(ed, &SiteEditor::message, this, [this, ed](const QString& text, bool) {
+        if (siteEditor_ != ed) {
+            showToast(text);
+        }
+    });
+    editBar_->attach(ed);
+    ed->start();
+    if (siteEditor_ == ed) {
+        layoutOverlays();
+        t->focusContent();
+    }
+}
+
+void BrowserWindow::finishSiteEdit()
+{
+    SiteEditor* ed = siteEditor_;
+    if (!ed) {
+        return;
+    }
+    if (ed->dirty()) {
+        QMessageBox mb(QMessageBox::Question, tr("Saytni moslash"),
+                       tr("%1 uchun saqlanmagan o'zgarishlar bor. Saqlaysizmi?").arg(ed->domain()),
+                       QMessageBox::NoButton, this);
+        QPushButton* save = mb.addButton(tr("Saqlash"), QMessageBox::AcceptRole);
+        save->setObjectName(QStringLiteral("Primary"));
+        QPushButton* drop = mb.addButton(tr("Saqlamasdan yopish"), QMessageBox::DestructiveRole);
+        QPushButton* back = mb.addButton(tr("Tahrirga qaytish"), QMessageBox::RejectRole);
+        mb.setDefaultButton(save);
+        mb.setEscapeButton(back);
+        mb.exec();
+        if (mb.clickedButton() == save) {
+            ed->save();
+        } else if (mb.clickedButton() != drop) {
+            return;
+        }
+    }
+    if (siteEditor_) {
+        siteEditor_->close();
+    }
 }
 
 void BrowserWindow::find(const QString& text, bool backward, bool caseSensitive)

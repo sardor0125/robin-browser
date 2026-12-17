@@ -135,6 +135,7 @@ signals:
     void closeRequested();
     void tabSwitchRequested(int index);
     void liveAddRequested();
+    void siteEditRequested();
 
 private:
     void createView();
