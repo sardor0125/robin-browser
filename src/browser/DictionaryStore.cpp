@@ -296,6 +296,24 @@ void DictionaryStore::clearAll()
     emit changed();
 }
 
+QList<DictEntry> DictionaryStore::reviewQueue(int limit) const
+{
+    QList<DictEntry> out;
+    if (!ready()) {
+        return out;
+    }
+    QSqlQuery q(conn());
+    q.prepare(QStringLiteral("SELECT %1 FROM dictionary WHERE level < 2 ORDER BY updated_at ASC, id ASC LIMIT ?")
+                  .arg(QLatin1String(kColumns)));
+    q.addBindValue(limit);
+    if (q.exec()) {
+        while (q.next()) {
+            out << fromQuery(q);
+        }
+    }
+    return out;
+}
+
 QList<DictEntry> DictionaryStore::list(const QString& filter, int level, int limit) const
 {
     QList<DictEntry> out;

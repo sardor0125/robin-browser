@@ -2,8 +2,9 @@
 //   • «Bu sahifada»: ochiq sahifada lug'atingizdagi qaysi so'zlar uchrashi (bosilsa — sahifada
 //     topib ko'rsatiladi). Sahifa matni faqat solishtirish uchun o'qiladi, hech qayerga
 //     yozilmaydi va yuborilmaydi; sahifaga hech narsa qo'shilmaydi.
-//   • Qidiruv va daraja bo'yicha saralash, so'z kartalari (izoh, uchragan gap, manba).
-//   • Tarjima va ikki tilli subtitr — hozircha yo'q: buni aniq aytuvchi blok.
+//   • Qidiruv va daraja tugmalari (har birida soni), so'z kartalari (izoh, uchragan gap, manba).
+//   • «Takrorlash»: so'zlarni kartochka bilan eslash (DictReview).
+//   • Tarjima va ikki tilli subtitr — hozircha yo'q: buni aytuvchi bitta qator.
 #pragma once
 
 #include "DictionaryStore.h"
@@ -11,7 +12,8 @@
 #include <QUrl>
 #include <QWidget>
 
-class QComboBox;
+class QButtonGroup;
+class QPushButton;
 class QFrame;
 class QLabel;
 class QLineEdit;
@@ -26,6 +28,7 @@ public:
 
     void reload();
     void focusSearch();
+    void openReview();   // «Takrorlash» oynasi
     // Ochiq sahifa natijasi. hasPage=false — sahifa yo'q yoki uni tekshirib bo'lmaydi (why).
     void setPageMatches(const QList<DictMatch>& matches, bool hasPage, const QString& why = {});
     int cardCount() const { return cards_; }   // sinovlar uchun
@@ -47,11 +50,12 @@ private:
     QLabel* pageText_ = nullptr;
     QWidget* chipsHolder_ = nullptr;
     QLineEdit* search_ = nullptr;
-    QComboBox* level_ = nullptr;
+    QButtonGroup* levels_ = nullptr;   // Hammasi / Yangi / O'rganyapman / Bilaman
+    QLabel* reviewInfo_ = nullptr;
+    QPushButton* review_ = nullptr;
     QWidget* listHolder_ = nullptr;
     QVBoxLayout* list_ = nullptr;
     QLabel* empty_ = nullptr;
-    QLabel* status_ = nullptr;
     int cards_ = 0;
     int chips_ = 0;
 };

@@ -46,6 +46,9 @@
 #include "WebPage.h"
 #include "FocusController.h"
 #include "FocusPopup.h"
+#include "DictHighlight.h"
+#include "DictReview.h"
+#include <QWebEngineScript>
 #include "SettingsKit.h"
 #include "SettingsPage.h"
 #include <QFile>
@@ -190,6 +193,19 @@ QVariant js(BrowserTab* t, const QString& code)
     QVariant out;
     bool done = false;
     t->view()->page()->runJavaScript(code, [&](const QVariant& v) {
+        out = v;
+        done = true;
+    });
+    test::waitFor([&] { return done; }, 5000);
+    return out;
+}
+
+// Robin'ning o'z dunyosida (ApplicationWorld) — sayt skriptlari ko'rmaydigan joyda.
+QVariant appJs(BrowserTab* t, const QString& code)
+{
+    QVariant out;
+    bool done = false;
+    t->view()->page()->runJavaScript(code, QWebEngineScript::ApplicationWorld, [&](const QVariant& v) {
         out = v;
         done = true;
     });
@@ -2071,10 +2087,21 @@ private slots:
         QVERIFY(test::waitFor([&] { return dp->cardCount() == 1; }));
         search->clear();
         QVERIFY(test::waitFor([&] { return dp->cardCount() == 6; }));
-        auto* lv = dp->findChild<QComboBox*>(QStringLiteral("DictLevelFilter"));
-        lv->setCurrentIndex(lv->findData(2));
+        QPushButton* hammasi = nullptr;
+        QPushButton* bilaman = nullptr;
+        for (QPushButton* b : dp->findChildren<QPushButton*>(QStringLiteral("DictFilter"))) {
+            if (b->property("level").toInt() == -1) {
+                hammasi = b;
+            } else if (b->property("level").toInt() == 2) {
+                bilaman = b;
+            }
+        }
+        QVERIFY(hammasi && bilaman);
+        QCOMPARE(hammasi->text(), QStringLiteral("Hammasi  6"));
+        QCOMPARE(bilaman->text(), QStringLiteral("Bilaman  2"));
+        bilaman->click();
         QVERIFY(test::waitFor([&] { return dp->cardCount() == 2; }));
-        lv->setCurrentIndex(0);
+        hammasi->click();
         QVERIFY(test::waitFor([&] { return dp->cardCount() == 6; }));
         // O'chirish → «Qaytarish».
         const DictEntry lib = *ds.find(QStringLiteral("library"));
@@ -2097,7 +2124,7 @@ private slots:
         t->load(page(QStringLiteral("page2.html")));
         QVERIFY(test::waitFor([&] { return dp->chipCount() == 0 && !t->isLoading(); }));
         // Tarjima: hozircha yo'q — aniq aytilgan.
-        QVERIFY(dp->findChild<QLabel*>(QStringLiteral("DictPlaceholderTitle"))->text().contains(QStringLiteral("o'chiq")));
+        QVERIFY(dp->findChild<QLabel*>(QStringLiteral("DictNoTranslate"))->text().contains(QStringLiteral("yuborilmaydi")));
         ds.clearAll();
     }
 
@@ -2325,6 +2352,102 @@ private slots:
             topildi = topildi || l->text() == QStringLiteral("Robin Focus");
         }
         QVERIFY(topildi);
+    }
+    // Sahifada lug'at so'zlarini belgilash: faqat «Yangi»/«O'rganyapman», maydon, yashirin va
+    // tahrirlanadigan matnda emas; sahifa skriptlari belgilarni ko'rmaydi; sozlama o'chirsa — yo'qoladi.
+    void lugatSahifadaBelgilash()
+    {
+        DictionaryStore& ds = DictionaryStore::instance();
+        ds.clearAll();
+        Settings::instance().setDictHighlight(true);
+        auto add = [&](const QString& word, int level) {
+            DictEntry e;
+            e.word = word;
+            e.level = level;
+            e.note = word + QStringLiteral(" izohi");
+            QVERIFY(ds.save(e) > 0);
+        };
+        add(QStringLiteral("serendipity"), 0);
+        add(QStringLiteral("take for granted"), 1);
+        add(QStringLiteral("library"), 2);       // bilaman — belgilanmaydi
+        add(QStringLiteral("ubiquitous"), 0);    // faqat maydon ichida
+        add(QStringLiteral("ephemeral"), 0);     // faqat yashirin blokda
+        add(QStringLiteral("meticulous"), 1);    // faqat tahrirlanadigan blokda
+        BrowserWindow w(false);
+        w.resize(1100, 760);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("lugat.html")));
+        QVERIFY(loaded(t, QStringLiteral("Lug'at sinovi")));
+        const QString soni = dicthl::countScript();
+        QVERIFY(test::waitFor([&] { return appJs(t, soni).toInt() == 5; }, 5000));
+        // Sayt skriptlari ro'yxatni ko'rmaydi; belgilar yopiq qatlamda.
+        QCOMPARE(js(t, QStringLiteral("typeof window.__robinLugat")).toString(), QStringLiteral("undefined"));
+        QCOMPARE(js(t, QStringLiteral("document.querySelector('robin-lugat').shadowRoot === null")).toBool(), true);
+        QCOMPARE(js(t, QStringLiteral("document.body.querySelectorAll('robin-lugat, mark').length")).toInt(), 0);
+        // Daraja «Bilaman» bo'lsa — belgisi yo'qoladi.
+        ds.setLevel(ds.find(QStringLiteral("serendipity"))->id, 2);
+        QVERIFY(test::waitFor([&] { return appJs(t, soni).toInt() == 2; }, 5000));
+        // Sozlama o'chirilsa — hammasi olib tashlanadi.
+        Settings::instance().setDictHighlight(false);
+        QVERIFY(test::waitFor([&] { return appJs(t, soni).toInt() == -1; }, 5000));
+        QCOMPARE(js(t, QStringLiteral("document.querySelectorAll('robin-lugat').length")).toInt(), 0);
+        Settings::instance().setDictHighlight(true);
+        QVERIFY(test::waitFor([&] { return appJs(t, soni).toInt() == 2; }, 5000));
+        // Sahifa qayta yuklanmagan.
+        QCOMPARE(t->nav()->entries().size(), 1);
+        ds.clearAll();
+        QVERIFY(test::waitFor([&] { return appJs(t, soni).toInt() == -1; }, 5000));
+    }
+    // «Takrorlash»: navbat (eng eskisi birinchi), izoh ochiladi, «Esladim» darajani oshiradi,
+    // «Hali eslay olmadim» o'zgartirmaydi; «Bilaman» so'zlar navbatga kirmaydi.
+    void lugatTakrorlash()
+    {
+        DictionaryStore& ds = DictionaryStore::instance();
+        ds.clearAll();
+        auto add = [&](const QString& word, int level) {
+            DictEntry e;
+            e.word = word;
+            e.level = level;
+            e.note = word + QStringLiteral(" izohi");
+            return ds.save(e);
+        };
+        const qint64 a = add(QStringLiteral("serendipity"), 0);
+        const qint64 b = add(QStringLiteral("ubiquitous"), 1);
+        add(QStringLiteral("library"), 2);
+        QCOMPARE(ds.reviewQueue().size(), 2);
+
+        DictReviewDialog d;
+        d.show();
+        QCOMPARE(d.total(), 2);
+        QCOMPARE(d.position(), 0);
+        auto* note = d.findChild<QLabel*>(QStringLiteral("ReviewNote"));
+        QVERIFY(note && !note->isVisible());
+        d.answer(true);                     // izoh ochilmaguncha javob qabul qilinmaydi
+        QCOMPARE(d.position(), 0);
+        QTest::keyClick(&d, Qt::Key_Space); // izohni ko'rsatish
+        QVERIFY(d.revealed());
+        QVERIFY(note->isVisible());
+        QVERIFY(note->text().endsWith(QStringLiteral("izohi")));
+        const QString first = d.findChild<QLabel*>(QStringLiteral("ReviewWord"))->text();
+        QTest::keyClick(&d, Qt::Key_2);     // esladim
+        QCOMPARE(d.position(), 1);
+        const QString second = d.findChild<QLabel*>(QStringLiteral("ReviewWord"))->text();
+        QVERIFY(first != second);
+        d.reveal();
+        d.answer(false);                    // hali eslay olmadim
+        auto* summary = d.findChild<QLabel*>(QStringLiteral("ReviewSummary"));
+        QVERIFY(summary && summary->isVisible());
+        QVERIFY(summary->text().contains(QStringLiteral("2 ta so'zdan 1 tasini")));
+        // Darajalar: eslangani bir pog'ona oshdi, eslanmagani o'zgarmadi.
+        const int la = ds.entry(a)->level;
+        const int lb = ds.entry(b)->level;
+        QVERIFY((la == 1 && lb == 1) || (la == 0 && lb == 2));
+        ds.clearAll();
+
+        // Bo'sh navbat — tushuntirish.
+        DictReviewDialog bosh;
+        QCOMPARE(bosh.total(), 0);
+        QVERIFY(bosh.findChild<QLabel*>(QStringLiteral("ReviewSummaryTitle"))->text().contains(QStringLiteral("yo'q")));
     }
 };
 

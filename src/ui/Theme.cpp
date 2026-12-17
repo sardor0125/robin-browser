@@ -268,8 +268,18 @@ QFrame#MemoryCard:hover { background: %sirt3%; }
 QFrame#MemoryCard:focus { border: 2px solid %urgu%; }
 QFrame#MemorySite { background: %sirt%; border: 1px solid %chegara%; border-radius: 12px; }
 QLabel#Muted, QLabel#SectionLabel { color: %yordamchi%; }
-QFrame#DictPlaceholder { background: transparent; border: 1px dashed %chegara%; border-radius: 12px; }
-QLabel#DictPlaceholderTitle { font-weight: 600; }
+QLabel#DictNoTranslate { color: %ochiq%; font-size: 12px; }
+QPushButton#DictFilter { background: transparent; border: 1px solid %chegara%; border-radius: 13px; padding: 4px 11px; color: %yordamchi%; }
+QPushButton#DictFilter:hover { color: %matn%; border-color: %yordamchi%; }
+QPushButton#DictFilter:checked { background: %faol%; border-color: %faol%; color: %faolMatn%; font-weight: 600; }
+QPushButton#DictFilter:focus { border: 2px solid %urgu%; }
+QLabel#DictReviewInfo { color: %yordamchi%; }
+QFrame#ReviewCard { background: %sirt%; border: 1px solid %chegara%; border-radius: 16px; }
+QFrame#ReviewAnswer { background: %sirt3%; border: none; border-radius: 12px; }
+QLabel#ReviewContext, QLabel#ReviewCounter, QLabel#ReviewSummary { color: %yordamchi%; }
+QLabel#ReviewContext { font-size: 14px; }
+QLabel#ReviewSummary { font-size: 14px; }
+QLabel#ReviewNote[empty="true"] { color: %yordamchi%; font-size: 14px; }
 QLabel#DictContextText { color: %yordamchi%; }
 QPushButton#DictChip { background: %urguYumshoq%; border: 1px solid %urguChegara%; border-radius: 13px; padding: 3px 10px; color: %matn%; }
 QPushButton#DictChip[level="1"] { background: %iliqYumshoq%; border: 1px solid %iliqChegara%; }

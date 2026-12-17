@@ -11,6 +11,7 @@ set(CMAKE_AUTORCC ON)
 add_library(robin_browser STATIC
     browser/BrowserTab.h            browser/BrowserTab.cpp
     browser/CaptureScript.h         browser/CaptureScript.cpp
+    browser/DictHighlight.h         browser/DictHighlight.cpp
     browser/DictScript.h            browser/DictScript.cpp
     browser/DictionaryStore.h       browser/DictionaryStore.cpp
     browser/DownloadManager.h       browser/DownloadManager.cpp
@@ -44,6 +45,7 @@ add_library(robin_browser STATIC
     ui/CaptureOverlay.h             ui/CaptureOverlay.cpp
     ui/CommandPalette.h             ui/CommandPalette.cpp
     ui/DictDialog.h                 ui/DictDialog.cpp
+    ui/DictReview.h                 ui/DictReview.cpp
     ui/DictionaryPanel.h            ui/DictionaryPanel.cpp
     ui/ErrorView.h                  ui/ErrorView.cpp
     ui/FlowLayout.h

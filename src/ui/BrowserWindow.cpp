@@ -7,6 +7,7 @@
 #include "FocusController.h"
 #include "FocusPopup.h"
 #include "DictDialog.h"
+#include "DictHighlight.h"
 #include "DictScript.h"
 #include "DictionaryPanel.h"
 #include "DictionaryStore.h"
@@ -338,6 +339,12 @@ void BrowserWindow::buildUi()
         if (panel_->current() == QLatin1String("dictionary") && panel_->isVisible()) {
             QTimer::singleShot(0, this, &BrowserWindow::refreshDictMatches);
         }
+        scheduleDictHighlight();
+    });
+    connect(&Settings::instance(), &Settings::changed, this, [this](const QString& key) {
+        if (key == QLatin1String("dict/highlight")) {
+            scheduleDictHighlight();
+        }
     });
     connect(panel_, &SidePanel::openMemory, this, [this](const MemoryTarget& tg, bool newTab) { openMemoryTarget(tg, newTab); });
     connect(panel_, &SidePanel::restoreGroup, this, &BrowserWindow::restoreMemoryGroup);
@@ -561,6 +568,12 @@ void BrowserWindow::connectTab(BrowserTab* tab)
     });
     connect(tab, &BrowserTab::loadSucceeded, this, [this, tab](const QUrl& u) {
         onMemoryLoad(tab, u);
+        // Lug'at so'zlarini belgilash: kech chiqadigan matn uchun biroz kutib.
+        QTimer::singleShot(350, tab, [tab] {
+            if (tab->page() && !tab->isNewTab()) {
+                dicthl::refresh(tab->page(), tab->url());
+            }
+        });
         if (tab == currentTab() && panel_->current() == QLatin1String("dictionary") && panel_->isVisible()) {
             refreshDictMatches();
         }
@@ -1501,6 +1514,22 @@ void BrowserWindow::addToDictionary(const QString& hint)
                          [this] { openPanel(QStringLiteral("dictionary")); });
         });
         dlg->open();
+    });
+}
+
+void BrowserWindow::scheduleDictHighlight()
+{
+    if (dictHlPending_) {
+        return;
+    }
+    dictHlPending_ = true;
+    QTimer::singleShot(150, this, [this] {
+        dictHlPending_ = false;
+        for (BrowserTab* t : std::as_const(tabs_)) {
+            if (t->page() && !t->isNewTab() && !t->isLoading()) {
+                dicthl::refresh(t->page(), t->url());
+            }
+        }
     });
 }
 

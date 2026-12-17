@@ -73,6 +73,8 @@ public:
     // filter — so'z, izoh yoki kontekst bo'yicha; level < 0 — hammasi. Eng yangisi birinchi.
     QList<DictEntry> list(const QString& filter = {}, int level = -1, int limit = 500) const;
     int count(int level = -1) const;
+    // Takrorlash navbati: «Yangi» va «O'rganyapman» so'zlar, eng uzoq ko'rilmagani birinchi.
+    QList<DictEntry> reviewQueue(int limit = 20) const;
 
     // Sahifa matnida lug'atdagi qaysi so'zlar uchraydi (ko'p uchraganlari birinchi).
     QList<DictMatch> matchText(const QString& text, int limit = 50) const;

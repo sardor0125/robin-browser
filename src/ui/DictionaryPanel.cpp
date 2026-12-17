@@ -1,11 +1,12 @@
 #include "DictionaryPanel.h"
 
 #include "DictDialog.h"
+#include "DictReview.h"
 #include "FlowLayout.h"
 #include "Icons.h"
 #include "Theme.h"
 
-#include <QComboBox>
+#include <QButtonGroup>
 #include <functional>
 #include <QContextMenuEvent>
 #include <QDate>
@@ -111,6 +112,9 @@ DictionaryPage::DictionaryPage(bool maxfiy, QWidget* parent) : QWidget(parent), 
     auto* pl = new QVBoxLayout(pageBox_);
     pl->setContentsMargins(12, 10, 12, 10);
     pl->setSpacing(8);
+    auto* pageCap = new QLabel(tr("BU SAHIFADA"), pageBox_);
+    pageCap->setObjectName(QStringLiteral("SectionLabel"));
+    pl->addWidget(pageCap);
     pageText_ = new QLabel(pageBox_);
     pageText_->setObjectName(QStringLiteral("DictPageText"));
     pageText_->setWordWrap(true);
@@ -121,24 +125,45 @@ DictionaryPage::DictionaryPage(bool maxfiy, QWidget* parent) : QWidget(parent), 
     pl->addWidget(chipsHolder_);
     l->addWidget(pageBox_);
 
+    // --- Takrorlash
+    auto* rr = new QHBoxLayout();
+    rr->setSpacing(8);
+    reviewInfo_ = new QLabel(this);
+    reviewInfo_->setObjectName(QStringLiteral("DictReviewInfo"));
+    reviewInfo_->setWordWrap(true);
+    review_ = new QPushButton(tr("Takrorlash"), this);
+    review_->setObjectName(QStringLiteral("Primary"));
+    review_->setProperty("role", QStringLiteral("DictReview"));
+    review_->setAccessibleName(tr("So'zlarni takrorlash"));
+    review_->setCursor(Qt::PointingHandCursor);
+    rr->addWidget(reviewInfo_, 1);
+    rr->addWidget(review_, 0, Qt::AlignVCenter);
+    l->addLayout(rr);
+
     // --- Qidiruv va daraja
-    auto* fr = new QHBoxLayout();
-    fr->setSpacing(6);
     search_ = new QLineEdit(this);
     search_->setObjectName(QStringLiteral("DictSearch"));
     search_->setPlaceholderText(tr("Lug'atdan qidirish"));
     search_->setAccessibleName(tr("Lug'atdan qidirish"));
     search_->setClearButtonEnabled(true);
-    level_ = new QComboBox(this);
-    level_->setObjectName(QStringLiteral("DictLevelFilter"));
-    level_->setAccessibleName(tr("Daraja bo'yicha saralash"));
-    level_->addItem(tr("Hammasi"), -1);
-    for (int i = 0; i < 3; ++i) {
-        level_->addItem(DictionaryStore::levelName(i), i);
+    l->addWidget(search_);
+    auto* filters = new QWidget(this);
+    filters->setObjectName(QStringLiteral("DictFilters"));
+    auto* ff = new FlowLayout(filters);
+    ff->setContentsMargins(0, 0, 0, 0);
+    levels_ = new QButtonGroup(this);
+    levels_->setExclusive(true);
+    for (int lv = -1; lv < 3; ++lv) {
+        auto* b = new QPushButton(filters);
+        b->setObjectName(QStringLiteral("DictFilter"));
+        b->setProperty("level", lv);
+        b->setCheckable(true);
+        b->setCursor(Qt::PointingHandCursor);
+        b->setChecked(lv == -1);
+        levels_->addButton(b, lv + 1);
+        ff->addWidget(b);
     }
-    fr->addWidget(search_, 1);
-    fr->addWidget(level_);
-    l->addLayout(fr);
+    l->addWidget(filters);
 
     auto* scroll = new QScrollArea(this);
     scroll->setFrameShape(QFrame::NoFrame);
@@ -159,37 +184,22 @@ DictionaryPage::DictionaryPage(bool maxfiy, QWidget* parent) : QWidget(parent), 
     empty_->setMinimumHeight(90);
     l->addWidget(empty_);
 
-    // --- Tarjima: hozircha yo'q
-    auto* tr_ = new QFrame(this);
-    tr_->setObjectName(QStringLiteral("DictPlaceholder"));
-    tr_->setAttribute(Qt::WA_StyledBackground);
-    auto* tl = new QVBoxLayout(tr_);
-    tl->setContentsMargins(12, 10, 12, 10);
-    tl->setSpacing(4);
-    auto* tt = new QLabel(tr("Tarjima va ikki tilli subtitr — hozircha o'chiq"), tr_);
-    tt->setObjectName(QStringLiteral("DictPlaceholderTitle"));
-    tt->setWordWrap(true);
-    auto* td = new QLabel(tr("Bular tarjima xizmati yoki modelni talab qiladi. Siz hozircha tarjimasiz ishlashni "
-                             "tanlagansiz, shuning uchun hech bir matn hech qayerga yuborilmaydi. Keyinroq yoqilsa, "
-                             "qaysi xizmat ishlatilishi aytilib, alohida ruxsat so'raladi."),
-                          tr_);
-    td->setObjectName(QStringLiteral("Muted"));
-    td->setWordWrap(true);
-    tl->addWidget(tt);
-    tl->addWidget(td);
-    l->addWidget(tr_);
-
-    status_ = new QLabel(this);
-    status_->setObjectName(QStringLiteral("Muted"));
-    status_->setWordWrap(true);
-    l->addWidget(status_);
+    // Tarjima ishlatilmaydi (o'z tanlovingiz) — buni bir qatorda aytamiz.
+    auto* noTr = new QLabel(tr("Tarjima ishlatilmaydi — sahifa matni hech qayerga yuborilmaydi."), this);
+    noTr->setObjectName(QStringLiteral("DictNoTranslate"));
+    noTr->setWordWrap(true);
+    noTr->setToolTip(tr("Tarjima va ikki tilli subtitr tarjima xizmatini talab qiladi. Siz hozircha tarjimasiz "
+                        "ishlashni tanlagansiz. Keyinroq yoqilsa, qaysi xizmat ishlatilishi aytilib, alohida ruxsat "
+                        "so'raladi."));
+    l->addWidget(noTr);
 
     auto* timer = new QTimer(this);
     timer->setSingleShot(true);
     timer->setInterval(200);
     connect(search_, &QLineEdit::textChanged, timer, qOverload<>(&QTimer::start));
     connect(timer, &QTimer::timeout, this, &DictionaryPage::reload);
-    connect(level_, &QComboBox::currentIndexChanged, this, &DictionaryPage::reload);
+    connect(levels_, &QButtonGroup::idClicked, this, &DictionaryPage::reload);
+    connect(review_, &QPushButton::clicked, this, &DictionaryPage::openReview);
     connect(&DictionaryStore::instance(), &DictionaryStore::changed, this, [this] {
         if (isVisible()) {
             QTimer::singleShot(0, this, &DictionaryPage::reload);
@@ -265,7 +275,7 @@ void DictionaryPage::reload()
     DictionaryStore& ds = DictionaryStore::instance();
     clearList();
     const QString q = search_->text().trimmed();
-    const int level = level_->currentData().toInt();
+    const int level = levels_->checkedId() - 1;
     const QList<DictEntry> items = ds.list(q, level, 300);
     for (const DictEntry& e : items) {
         const qint64 id = e.id;
@@ -332,13 +342,30 @@ void DictionaryPage::reload()
         empty_->setText(tr("Hech narsa topilmadi."));
     }
     empty_->setVisible(cards_ == 0);
-    status_->setText(total == 0 ? QString()
-                                : tr("Jami %1 ta: yangi %2, o'rganyapman %3, bilaman %4.")
-                                      .arg(total)
-                                      .arg(ds.count(0))
-                                      .arg(ds.count(1))
-                                      .arg(ds.count(2)));
-    status_->setVisible(total > 0);
+    // Daraja tugmalari soni bilan.
+    for (QAbstractButton* b : levels_->buttons()) {
+        const int lv = b->property("level").toInt();
+        const QString name = lv < 0 ? tr("Hammasi") : DictionaryStore::levelName(lv);
+        b->setText(QStringLiteral("%1  %2").arg(name).arg(ds.count(lv)));
+    }
+    const int due = ds.count(0) + ds.count(1);
+    review_->setEnabled(due > 0 && !maxfiy_);
+    review_->setVisible(!maxfiy_);
+    if (total == 0) {
+        reviewInfo_->setText(maxfiy_ ? QString() : tr("So'z qo'shganingizdan keyin shu yerda takrorlaysiz."));
+    } else if (due == 0) {
+        reviewInfo_->setText(tr("Hamma so'zni bilasiz — takrorlash uchun so'z yo'q."));
+    } else {
+        reviewInfo_->setText(tr("%1 ta so'z takrorlashni kutyapti.").arg(due));
+    }
+    reviewInfo_->setVisible(!maxfiy_ || total > 0);
+}
+
+void DictionaryPage::openReview()
+{
+    auto* dlg = new DictReviewDialog(window());
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->open();
 }
 
 void DictionaryPage::editEntry(qint64 id)

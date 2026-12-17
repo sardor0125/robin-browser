@@ -103,6 +103,7 @@ public:
     void startCapture();
     CaptureController* captureController() const { return capture_; }
     // Lug'at paneli ochiq bo'lsa — joriy sahifadagi lug'at so'zlarini qayta hisoblash.
+    void scheduleDictHighlight();
     void refreshDictMatches();
     void finishSiteEdit();          // saqlanmagan o'zgarish bo'lsa — so'raydi
     SiteEditor* siteEditor() const;
@@ -176,6 +177,7 @@ private:
     LoadingBar* loading_ = nullptr;
     PermissionBar* permission_ = nullptr;
     StatusBubble* status_ = nullptr;
+    bool dictHlPending_ = false;
     FocusController* focus_ = nullptr;
     DownloadManager* downloads_ = nullptr;
     QTimer* sleepTimer_ = nullptr;
