@@ -2002,11 +2002,11 @@ void BrowserWindow::leaveFullScreen()
 {
     sidebar_->setVisible(true);
     toolbar_->setVisible(true);
-    if (preFullScreen_ & Qt::WindowMaximized) {
-        showMaximized();
-    } else {
-        showNormal();
-    }
+    // Bitta holat o'tishi: to'liq ekran olib tashlanadi, oldingi kattalashtirish qaytadi
+    // (Windows'da showMaximized() to'liq ekrandan to'g'ridan-to'g'ri chaqirilsa ba'zan kechikadi).
+    const Qt::WindowStates keep = windowState() & Qt::WindowMinimized;
+    setWindowState(keep | (preFullScreen_ & Qt::WindowMaximized));
+    show();
     preFullScreen_ = Qt::WindowNoState;
 }
 

@@ -520,8 +520,7 @@ private slots:
         w.toggleFullScreen();
         QVERIFY(test::waitFor([&] { return w.isFullScreen(); }, 3000));
         w.toggleFullScreen();
-        QVERIFY(test::waitFor([&] { return !w.isFullScreen(); }, 3000));
-        QVERIFY(w.windowState() & Qt::WindowMaximized);
+        QVERIFY(test::waitFor([&] { return !w.isFullScreen() && (w.windowState() & Qt::WindowMaximized); }, 5000));
         // Oddiy oynada esa oddiy holat va asboblar paneli qaytadi.
         w.showNormal();
         QVERIFY(test::waitFor([&] { return !(w.windowState() & Qt::WindowMaximized); }, 3000));
