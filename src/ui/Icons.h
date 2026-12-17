@@ -15,7 +15,7 @@ enum class Ic {
     Filter, FilterActive, More, SidebarCollapse, SidebarExpand, History, Bookmark, Download,
     Settings, Search, Sliders, Speaker, SpeakerMuted, Pin, Minimize, Maximize, Restore,
     Folder, Trash, Edit, Private, Pause, Play, Check, Duplicate, Info, Reopen, Fullscreen,
-    File, Puzzle
+    File, Puzzle, Memory
 };
 
 class Icons {

@@ -74,6 +74,14 @@ public:
     int tabSleepMinutes() const;    // 15 / 30 / 60 / 120
     void setTabSleepMinutes(int m);
 
+    // Brauzer xotirasi (faqat foydalanuvchi yoqsa; saytlar alohida ruxsat bilan).
+    bool memoryEnabled() const;
+    void setMemoryEnabled(bool on);
+    int memoryDays() const;         // 0 — cheklanmagan; standart 90
+    void setMemoryDays(int d);
+    int memoryMaxMB() const;        // standart 200
+    void setMemoryMaxMB(int mb);
+
     QSettings& raw() { return s_; }
 
 signals:

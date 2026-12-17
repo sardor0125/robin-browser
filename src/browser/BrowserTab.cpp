@@ -404,6 +404,9 @@ void BrowserTab::onLoading(const QWebEngineLoadingInfo& info)
             lastVisitId_ = Storage::instance().addVisit(view_->page()->url().toString(), view_->page()->title());
         }
         emit changed();
+        if (view_) {
+            emit loadSucceeded(view_->page()->url());
+        }
         return;
     }
     case QWebEngineLoadingInfo::LoadFailedStatus:

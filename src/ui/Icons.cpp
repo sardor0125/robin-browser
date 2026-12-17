@@ -93,6 +93,8 @@ QString body(Ic nom)
     case Ic::Info: return QStringLiteral(R"(<circle cx="12" cy="12" r="8.6"/><path d="M12 11v5.2"/><circle cx="12" cy="7.9" r="0.4" fill="currentColor"/>)");
     case Ic::Fullscreen: return QStringLiteral(R"(<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/>)");
     case Ic::File: return QStringLiteral(R"(<path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4"/>)");
+    case Ic::Memory:
+        return QStringLiteral(R"(<path d="M3.8 5.6c3-1.1 5.6-.8 8.2 1.1 2.6-1.9 5.2-2.2 8.2-1.1v13.6c-3-1.1-5.6-.8-8.2 1.1-2.6-1.9-5.2-2.2-8.2-1.1z"/><path d="M12 6.7v13.6"/>)");
     case Ic::Puzzle:
         return QStringLiteral(R"(<path d="M5 8.5h3.2a2.2 2.2 0 1 1 4.4 0H16v3.4a2.2 2.2 0 1 1 0 4.4V19.5H5z"/>)");
     }

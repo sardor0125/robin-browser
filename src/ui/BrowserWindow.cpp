@@ -5,6 +5,9 @@
 #include "FocusController.h"
 #include "FocusPopup.h"
 #include "Icons.h"
+#include "MemoryPanel.h"
+#include "MemoryStore.h"
+#include "MemoryText.h"
 #include "NewTabPage.h"
 #include "Overlays.h"
 #include "Panels.h"
@@ -84,6 +87,14 @@ BrowserWindow::BrowserWindow(bool maxfiy, QWidget* parent)
     sleepTimer_->setInterval(60 * 1000);
     connect(sleepTimer_, &QTimer::timeout, this, [this] { sleepIdleTabs(QDateTime::currentMSecsSinceEpoch()); });
     sleepTimer_->start();
+    // Brauzer xotirasi: o'qilgan joy har 30 soniyada (faqat eslab qolingan sahifa uchun) saqlanadi.
+    memory_ = new MemoryCapture(this);
+    if (!maxfiy_) {
+        placeTimer_ = new QTimer(this);
+        placeTimer_->setInterval(30 * 1000);
+        connect(placeTimer_, &QTimer::timeout, this, [this] { saveMemoryPlace(currentTab()); });
+        placeTimer_->start();
+    }
     compact_ = Settings::instance().compactTitleBar();
     if (compact_) {
         setWindowFlags(windowFlags() | Qt::FramelessWindowHint);
@@ -278,6 +289,13 @@ void BrowserWindow::buildUi()
         }
     });
     connect(panel_, &SidePanel::message, this, &BrowserWindow::showToast);
+    connect(panel_, &SidePanel::memoryShown, this, [this] {
+        BrowserTab* t = currentTab();
+        panel_->memoryPage()->setCurrentUrl(t && !t->isNewTab() ? t->url() : QUrl());
+    });
+    connect(panel_, &SidePanel::openMemory, this, [this](const MemoryTarget& tg, bool newTab) { openMemoryTarget(tg, newTab); });
+    connect(panel_, &SidePanel::restoreGroup, this, &BrowserWindow::restoreMemoryGroup);
+    connect(panel_, &SidePanel::memoryAction, this, &BrowserWindow::memoryAction);
     palette_->setSource([this] { return paletteItems(); });
     connect(findBar_, &FindBar::findRequested, this, &BrowserWindow::find);
     connect(findBar_, &FindBar::closed, this, [this] {
@@ -389,6 +407,7 @@ void BrowserWindow::buildActions()
         }
     });
     add({QKeySequence(QStringLiteral("Ctrl+H"))}, [this] { openPanel(QStringLiteral("history")); });
+    add({QKeySequence(QStringLiteral("Ctrl+Shift+M"))}, [this] { openPanel(QStringLiteral("memory")); });
     add({QKeySequence(QStringLiteral("Ctrl+J"))}, [this] { openPanel(QStringLiteral("downloads")); });
     add({QKeySequence(QStringLiteral("Ctrl+Shift+O"))}, [this] { openPanel(QStringLiteral("bookmarks")); });
     add({QKeySequence(QStringLiteral("Ctrl+F")), QKeySequence(QStringLiteral("F3"))}, [this] {
@@ -463,6 +482,8 @@ void BrowserWindow::connectTab(BrowserTab* tab)
         }
     });
     connect(tab, &BrowserTab::message, this, &BrowserWindow::showToast);
+    connect(tab, &BrowserTab::loadSucceeded, this, [this, tab](const QUrl& u) { onMemoryLoad(tab, u); });
+    connect(tab, &QObject::destroyed, this, [this, tab] { pendingRestore_.remove(tab); });
     connect(tab, &BrowserTab::permissionChanged, this, [this, tab] {
         if (tab == currentTab()) {
             onPermission();
@@ -609,6 +630,7 @@ void BrowserWindow::setCurrent(int index)
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (BrowserTab* prev = tabs_.value(current_); prev && prev != tabs_[index]) {
         prev->markActive(now);
+        saveMemoryPlace(prev);
     }
     current_ = index;
     BrowserTab* t = tabs_[index];
@@ -628,6 +650,9 @@ void BrowserWindow::setCurrent(int index)
     sidebar_->ensureVisible(index);
     if (!toolbar_->addressEdit()->hasFocus()) {
         t->focusContent();
+    }
+    if (panel_->isVisible() && panel_->current() == QLatin1String("memory")) {
+        panel_->memoryPage()->setCurrentUrl(t->isNewTab() ? QUrl() : t->url());
     }
 }
 
@@ -818,6 +843,10 @@ void BrowserWindow::showTabMenu(int index, const QPoint& globalPos)
     if (!t->group().isEmpty()) {
         ungroup = m.addAction(tr("Guruhdan chiqarish"));
     }
+    QAction* saveGroup = nullptr;
+    if (!t->group().isEmpty() && !maxfiy_) {
+        saveGroup = m.addAction(tr("«%1» guruhini xotirada saqlash").arg(t->group()));
+    }
     QAction* sleep = m.addAction(tr("Varaqni uxlatish (xotirani bo'shatish)"));
     sleep->setEnabled(!t->isDormant() && t != currentTab() && !t->isNewTab());
     if (t == currentTab()) {
@@ -889,6 +918,11 @@ void BrowserWindow::showTabMenu(int index, const QPoint& globalPos)
                 const int from = tabs_.indexOf(t);
                 moveTab(from, from < last ? last : last + 1);
             }
+        }
+    } else if (saveGroup && a == saveGroup) {
+        const int n = saveGroupToMemory(t->group());
+        if (n > 0) {
+            showToast(tr("«%1» guruhi saqlandi: %2 ta varaq. Uni «Xotira» panelidan qayta ochasiz.").arg(t->group()).arg(n));
         }
     } else if (a == ungroup) {
         t->setGroup(QString());
@@ -991,6 +1025,8 @@ void BrowserWindow::showMoreMenu()
     m.addSeparator();
     m.addAction(Icons::get(Ic::History, pal.matn), tr("Tarix"), QKeySequence(QStringLiteral("Ctrl+H")), this,
                 [this] { openPanel(QStringLiteral("history")); });
+    m.addAction(Icons::get(Ic::Memory, pal.matn), tr("Xotira"), QKeySequence(QStringLiteral("Ctrl+Shift+M")), this,
+                [this] { openPanel(QStringLiteral("memory")); });
     m.addAction(Icons::get(Ic::Bookmark, pal.matn), tr("Xatcho'plar"), QKeySequence(QStringLiteral("Ctrl+Shift+O")), this,
                 [this] { openPanel(QStringLiteral("bookmarks")); });
     m.addAction(Icons::get(Ic::Download, pal.matn), tr("Yuklamalar"), QKeySequence(QStringLiteral("Ctrl+J")), this,
@@ -1176,6 +1212,11 @@ QList<PaletteItem> BrowserWindow::paletteItems()
     action(Ic::Reopen, tr("Yopilgan varaqni qayta ochish"), QStringLiteral("Ctrl+Shift+T"), [this] { reopenClosedTab(); });
     action(Ic::Filter, tr("«Faqat keraklisi»ni almashtirish"), QStringLiteral("Ctrl+Shift+F"), [this] { toggleFocusMode(); });
     action(Ic::History, tr("Tarix"), QStringLiteral("Ctrl+H"), [this] { openPanel(QStringLiteral("history")); });
+    action(Ic::Memory, tr("Xotira (eslab qolingan sahifalardan qidirish)"), QStringLiteral("Ctrl+Shift+M"),
+           [this] { openPanel(QStringLiteral("memory")); });
+    if (!maxfiy_) {
+        action(Ic::Memory, tr("Shu sahifani xotirada eslab qolish"), QString(), [this] { memoryAction(QStringLiteral("rememberPage")); });
+    }
     action(Ic::Bookmark, tr("Xatcho'plar"), QStringLiteral("Ctrl+Shift+O"), [this] { openPanel(QStringLiteral("bookmarks")); });
     action(Ic::Download, tr("Yuklamalar"), QStringLiteral("Ctrl+J"), [this] { openPanel(QStringLiteral("downloads")); });
     action(Ic::Settings, tr("Sozlamalar"), QString(), [this] { openPanel(QStringLiteral("settings")); });
@@ -1461,6 +1502,216 @@ void BrowserWindow::closeEvent(QCloseEvent* e)
     saveSessionIfLast();
     closing_ = true;
     QMainWindow::closeEvent(e);
+}
+
+// ------------------------------------------------------------------ Brauzer xotirasi
+
+void BrowserWindow::onMemoryLoad(BrowserTab* t, const QUrl& url)
+{
+    if (!t) {
+        return;
+    }
+    // 1) Xotiradan ochilgan sahifa: eslab qolingan joyga qaytamiz.
+    if (pendingRestore_.contains(t)) {
+        const MemoryTarget tg = pendingRestore_.take(t);
+        QPointer<BrowserWindow> self(this);
+        QPointer<BrowserTab> tab(t);
+        memory_->restore(t, tg, [self, tab](bool found) {
+            if (!self || !tab) {
+                return;
+            }
+            if (!found) {
+                self->showToast(tr("Matn o'zgargan: eski joy topilmadi, taxminiy joy ochildi."));
+            }
+            emit self->memoryRestored(tab, found);
+        });
+    } else if (!maxfiy_ && Settings::instance().memoryEnabled()) {
+        // 2) Oddiy ochilish: bu sahifada oldin to'xtagan bo'lsangiz — taklif qilamiz.
+        MemoryStore& ms = MemoryStore::instance();
+        if (ms.isOpen() || ms.open()) {
+            const QString clean = memtext::cleanUrl(url).toString();
+            if (const auto pl = ms.place(clean); pl && (pl->loc > 0 || pl->fraction > 0.05) && t == currentTab()) {
+                MemoryTarget tg;
+                tg.url = clean;
+                tg.anchor = pl->anchor;
+                tg.loc = pl->loc;
+                tg.fraction = pl->fraction;
+                tg.kind = MemoryCapture::isPdfUrl(url) ? MemoryKind::Pdf : (pl->loc >= 0 ? MemoryKind::Video : MemoryKind::Sahifa);
+                QPointer<BrowserTab> tab(t);
+                toast_->show(tr("Oldin shu sahifada to'xtagan edingiz."), tr("Davom etish"), [this, tab, tg] {
+                    if (tab) {
+                        memory_->restore(tab, tg);
+                    }
+                }, 7000);
+            }
+        }
+    }
+    // 3) Ruxsat berilgan saytdagi sahifani biroz kutib eslab qolamiz (sahifa o'zini chizib olsin).
+    if (MemoryCapture::allowed(url, maxfiy_, false)) {
+        QPointer<BrowserTab> tab(t);
+        QTimer::singleShot(memoryDelayMs_, this, [this, tab, url] {
+            if (tab && tab->url() == url) {
+                captureForMemory(tab, false, false);
+            }
+        });
+    }
+}
+
+void BrowserWindow::captureForMemory(BrowserTab* t, bool force, bool announce)
+{
+    if (!t) {
+        return;
+    }
+    QPointer<BrowserWindow> self(this);
+    QPointer<BrowserTab> tab(t);
+    memory_->capture(t, force, [self, tab, announce](int chunks, const QString& error) {
+        if (!self) {
+            return;
+        }
+        if (announce) {
+            self->showToast(error.isEmpty() ? tr("Sahifa xotirada eslab qolindi (%1 ta parcha).").arg(chunks) : error);
+        }
+        if (tab) {
+            emit self->memoryCaptured(tab, chunks, error);
+        }
+    });
+}
+
+void BrowserWindow::saveMemoryPlace(BrowserTab* t)
+{
+    if (maxfiy_ || !t || t->isNewTab() || t->isDormant() || !Settings::instance().memoryEnabled()) {
+        return;
+    }
+    memory_->savePlace(t);
+}
+
+void BrowserWindow::memoryAction(const QString& action)
+{
+    BrowserTab* t = currentTab();
+    if (maxfiy_) {
+        showToast(tr("Maxfiy oynadagi sahifalar eslab qolinmaydi."));
+        return;
+    }
+    if (!Settings::instance().memoryEnabled()) {
+        showToast(tr("Avval Brauzer xotirasini yoqing: «Xotira» paneli yoki Sozlamalar."));
+        return;
+    }
+    MemoryStore& ms = MemoryStore::instance();
+    if (!ms.isOpen() && !ms.open()) {
+        showToast(tr("Xotira bazasini ochib bo'lmadi: %1").arg(ms.lastError()));
+        return;
+    }
+    const QUrl u = t && !t->isNewTab() ? t->url() : QUrl();
+    const QString site = memtext::siteKey(u);
+    if (action == QLatin1String("forgetSite")) {
+        if (!site.isEmpty()) {
+            ms.removeSite(site);
+            showToast(tr("%1 xotiradan chiqarildi").arg(site));
+        }
+    } else if (action == QLatin1String("rememberSite")) {
+        if (!u.isValid() || memtext::isSensitiveUrl(u)) {
+            showToast(tr("Bu sahifani eslab qolib bo'lmaydi."));
+            return;
+        }
+        ms.allowSite(site);
+        captureForMemory(t, false, true);
+    } else if (action == QLatin1String("rememberPage")) {
+        if (!u.isValid()) {
+            showToast(tr("Avval sahifani oching."));
+            return;
+        }
+        captureForMemory(t, true, true);
+    }
+    if (panel_->isVisible() && panel_->current() == QLatin1String("memory")) {
+        panel_->memoryPage()->setCurrentUrl(u);
+    }
+}
+
+BrowserTab* BrowserWindow::openMemoryTarget(const MemoryTarget& target, bool newTab)
+{
+    QUrl u(target.url);
+    if (!u.isValid()) {
+        return nullptr;
+    }
+    BrowserTab* t = currentTab();
+    // Ochiq turgan sahifaning o'zi bo'lsa — qayta yuklamasdan joyga qaytamiz.
+    if (!newTab && t && !t->isNewTab() && memtext::cleanUrl(t->url()).toString() == target.url && !t->isLoading()) {
+        QPointer<BrowserWindow> self(this);
+        QPointer<BrowserTab> tab(t);
+        memory_->restore(t, target, [self, tab](bool found) {
+            if (!self || !tab) {
+                return;
+            }
+            if (!found) {
+                self->showToast(tr("Matn o'zgargan: eski joy topilmadi, taxminiy joy ochildi."));
+            }
+            emit self->memoryRestored(tab, found);
+        });
+        return t;
+    }
+    if (newTab || !t || !t->isNewTab()) {
+        if (!newTab && t) {
+            pendingRestore_.insert(t, target);
+            t->load(u);
+            return t;
+        }
+        t = addTab({}, true, true);
+    }
+    pendingRestore_.insert(t, target);
+    t->load(u);
+    return t;
+}
+
+void BrowserWindow::restoreMemoryGroup(const MemoryGroup& group)
+{
+    BrowserTab* first = nullptr;
+    for (const MemoryGroupTab& gt : group.tabs) {
+        const QUrl u(gt.url);
+        if (!u.isValid()) {
+            continue;
+        }
+        BrowserTab* t = addTab(u, false, false);
+        t->setGroup(group.name);
+        if (!first) {
+            first = t;
+        }
+    }
+    if (first) {
+        setCurrent(tabs_.indexOf(first));
+        showToast(tr("«%1» guruhi ochildi: %2 ta varaq").arg(group.name).arg(group.tabs.size()));
+    }
+}
+
+int BrowserWindow::saveGroupToMemory(const QString& group)
+{
+    if (maxfiy_ || group.isEmpty()) {
+        return 0;
+    }
+    if (!Settings::instance().memoryEnabled()) {
+        showToast(tr("Avval Brauzer xotirasini yoqing: «Xotira» paneli yoki Sozlamalar."));
+        return 0;
+    }
+    MemoryStore& ms = MemoryStore::instance();
+    if (!ms.isOpen() && !ms.open()) {
+        return 0;
+    }
+    QList<MemoryGroupTab> list;
+    for (BrowserTab* t : std::as_const(tabs_)) {
+        if (t->group() != group || t->isNewTab()) {
+            continue;
+        }
+        const QUrl u = t->url();
+        // Kirish/to'lov sahifalari va maxfiy parametrlar guruhga yozilmaydi.
+        if (!u.isValid() || memtext::isSensitiveUrl(u)) {
+            continue;
+        }
+        list.append({memtext::cleanUrl(u).toString(), t->title()});
+    }
+    if (list.isEmpty()) {
+        showToast(tr("Guruhda saqlanadigan sahifa yo'q."));
+        return 0;
+    }
+    return ms.saveGroup(group, list) > 0 ? int(list.size()) : 0;
 }
 
 } // namespace robin

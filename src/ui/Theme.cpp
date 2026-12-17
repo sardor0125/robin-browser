@@ -263,6 +263,10 @@ QToolButton#ResumeClose { color: %ntpYordamchi%; }
 QFrame#SidePanel, QFrame#Palette, QFrame#FindBar, QFrame#PermissionBar, QFrame#Toast {
     background: %sirt2%; border: 1px solid %chegara%; border-radius: 14px; }
 QLabel#PanelTitle { font-size: 18px; font-weight: 600; }
+QFrame#MemoryCard { background: transparent; border: 1px solid transparent; border-radius: 10px; }
+QFrame#MemoryCard:hover { background: %sirt3%; }
+QFrame#MemoryCard:focus { border: 2px solid %urgu%; }
+QFrame#MemorySite { background: %sirt%; border: 1px solid %chegara%; border-radius: 12px; }
 QLabel#Muted, QLabel#SectionLabel { color: %yordamchi%; }
 QLabel#SectionLabel { font-size: 12px; font-weight: 600; letter-spacing: 0.4px; }
 QLabel#ErrorTitle { font-size: 22px; font-weight: 600; }

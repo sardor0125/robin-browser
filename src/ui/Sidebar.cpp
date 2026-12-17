@@ -449,6 +449,7 @@ Sidebar::Sidebar(bool maxfiy, QWidget* parent)
         const char* shortcut;
     } navs[] = {
         {"history", QT_TR_NOOP("Tarix"), "Ctrl+H"},
+        {"memory", QT_TR_NOOP("Xotira"), "Ctrl+Shift+M"},
         {"bookmarks", QT_TR_NOOP("Xatcho'plar"), "Ctrl+Shift+O"},
         {"downloads", QT_TR_NOOP("Yuklamalar"), "Ctrl+J"},
         {"settings", QT_TR_NOOP("Sozlamalar"), ""},
@@ -480,7 +481,7 @@ void Sidebar::restyle()
     logo_->setPixmap(Icons::logo(32, devicePixelRatioF()));
     collapse_->setIcon(Icons::get(collapsed_ ? Ic::SidebarExpand : Ic::SidebarCollapse, pal.yordamchiMatn, pal.matn));
     newTab_->setIcon(Icons::get(Ic::Plus, pal.matn));
-    const Ic icons[] = {Ic::History, Ic::Bookmark, Ic::Download, Ic::Settings};
+    const Ic icons[] = {Ic::History, Ic::Memory, Ic::Bookmark, Ic::Download, Ic::Settings};
     for (int i = 0; i < nav_.size(); ++i) {
         nav_[i].second->setIcon(Icons::get(icons[i], pal.yordamchiMatn, pal.matn));
     }

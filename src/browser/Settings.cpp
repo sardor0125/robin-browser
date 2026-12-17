@@ -1,5 +1,7 @@
 #include "Settings.h"
 
+#include <algorithm>
+
 #include <QDir>
 #include <QStandardPaths>
 
@@ -104,6 +106,13 @@ QStringList Settings::focusDisabledDomains() const { return s_.value(QStringLite
 void Settings::setFocusDisabledDomains(const QStringList& d) { set(QStringLiteral("focus/disabled"), d); }
 bool Settings::focusOption(const QString& key, bool def) const { return s_.value(QStringLiteral("focus/opt/") + key, def).toBool(); }
 void Settings::setFocusOption(const QString& key, bool on) { set(QStringLiteral("focus/opt/") + key, on); }
+
+bool Settings::memoryEnabled() const { return s_.value(QStringLiteral("memory/enabled"), false).toBool(); }
+void Settings::setMemoryEnabled(bool on) { set(QStringLiteral("memory/enabled"), on); }
+int Settings::memoryDays() const { return std::max(0, s_.value(QStringLiteral("memory/days"), 90).toInt()); }
+void Settings::setMemoryDays(int d) { set(QStringLiteral("memory/days"), std::max(0, d)); }
+int Settings::memoryMaxMB() const { return std::clamp(s_.value(QStringLiteral("memory/maxMB"), 200).toInt(), 10, 5000); }
+void Settings::setMemoryMaxMB(int mb) { set(QStringLiteral("memory/maxMB"), std::clamp(mb, 10, 5000)); }
 
 bool Settings::tabSleepEnabled() const { return s_.value(QStringLiteral("saving/sleepTabs"), false).toBool(); }
 void Settings::setTabSleepEnabled(bool on) { set(QStringLiteral("saving/sleepTabs"), on); }

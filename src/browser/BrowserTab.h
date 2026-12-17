@@ -124,6 +124,7 @@ public:
 signals:
     void changed();
     void loadProgress(int percent);
+    void loadSucceeded(const QUrl& url);   // sahifa to'liq yuklandi (Brauzer xotirasi uchun)
     void linkHovered(const QString& url);
     void newWindowRequested(QWebEngineNewWindowRequest& req);
     void fullScreenRequested(QWebEngineFullScreenRequest req);

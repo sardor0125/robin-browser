@@ -5,12 +5,16 @@
 
 #include "DownloadManager.h"
 #include "Icons.h"
+#include "MemoryPanel.h"
+#include "MemoryStore.h"
 #include "ProfileManager.h"
 #include "FocusController.h"
 #include "Settings.h"
 #include "Storage.h"
 #include "Theme.h"
 #include "UrlInput.h"
+
+#include <algorithm>
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -786,6 +790,75 @@ SettingsPage::SettingsPage(bool maxfiy, QWidget* parent)
     statRow->addWidget(statBtn, 0, Qt::AlignTop);
     l->addLayout(statRow);
 
+    // Brauzer xotirasi
+    section(tr("BRAUZER XOTIRASI"));
+    auto* memOn = new QCheckBox(tr("Siz tanlagan saytlardagi sahifalarni eslab qolish"), holder);
+    memOn->setObjectName(QStringLiteral("MemoryEnabled"));
+    memOn->setChecked(s.memoryEnabled());
+    l->addWidget(memOn);
+    auto* memDaysRow = new QHBoxLayout();
+    auto* memDays = new QComboBox(holder);
+    memDays->setObjectName(QStringLiteral("MemoryDays"));
+    memDays->setAccessibleName(tr("Saqlash muddati"));
+    memDays->addItem(tr("30 kun"), 30);
+    memDays->addItem(tr("90 kun"), 90);
+    memDays->addItem(tr("1 yil"), 365);
+    memDays->addItem(tr("Cheklanmagan"), 0);
+    memDays->setCurrentIndex(std::max(0, memDays->findData(s.memoryDays())));
+    auto* memSize = new QComboBox(holder);
+    memSize->setObjectName(QStringLiteral("MemoryMaxMB"));
+    memSize->setAccessibleName(tr("Eng ko'p hajm"));
+    for (int m : {50, 200, 1000}) {
+        memSize->addItem(tr("%1 MB gacha").arg(m), m);
+    }
+    memSize->setCurrentIndex(std::max(0, memSize->findData(s.memoryMaxMB())));
+    memDaysRow->addWidget(new QLabel(tr("Saqlash:"), holder));
+    memDaysRow->addWidget(memDays, 1);
+    memDaysRow->addWidget(memSize, 1);
+    l->addLayout(memDaysRow);
+    auto* memClear = new QPushButton(tr("Xotirani butunlay o'chirish"), holder);
+    memClear->setObjectName(QStringLiteral("Danger"));
+    l->addWidget(memClear);
+    auto memEnable = [memDays, memSize, memClear](bool on) {
+        memDays->setEnabled(on);
+        memSize->setEnabled(on);
+        memClear->setEnabled(on || MemoryStore::instance().pageCount() > 0);
+    };
+    memEnable(s.memoryEnabled());
+    connect(memOn, &QCheckBox::toggled, this, [memEnable](bool on) {
+        Settings::instance().setMemoryEnabled(on);
+        if (on && !MemoryStore::instance().isOpen()) {
+            MemoryStore::instance().open();
+        }
+        memEnable(on);
+    });
+    connect(memDays, &QComboBox::currentIndexChanged, this, [memDays] {
+        Settings::instance().setMemoryDays(memDays->currentData().toInt());
+        if (MemoryStore::instance().isOpen()) {
+            MemoryStore::instance().prune();
+        }
+    });
+    connect(memSize, &QComboBox::currentIndexChanged, this, [memSize] {
+        Settings::instance().setMemoryMaxMB(memSize->currentData().toInt());
+        if (MemoryStore::instance().isOpen()) {
+            MemoryStore::instance().prune();
+        }
+    });
+    connect(memClear, &QPushButton::clicked, this, [this] {
+        if (confirm(this, tr("Xotirani o'chirish"),
+                    tr("Eslab qolingan barcha sahifalar, o'qilgan joylar, ish guruhlari va saytlar ro'yxati o'chiriladi."),
+                    tr("O'chirish"))) {
+            MemoryStore& ms = MemoryStore::instance();
+            if (ms.isOpen() || ms.open()) {
+                ms.clearAll();
+            }
+            emit message(tr("Brauzer xotirasi tozalandi"));
+        }
+    });
+    muted(tr("Hammasi faqat shu kompyuterda saqlanadi va hech qayerga yuborilmaydi. Faqat siz «Xotira» panelida "
+             "ruxsat bergan saytlar eslab qolinadi. Maxfiy oyna, kirish, to'lov va parol maydoni bor sahifalar, "
+             "forma ichidagi yozuvlar hech qachon yozilmaydi. Muddat yoki hajm oshsa, eng eskilari o'zi o'chadi."));
+
     // Ruxsatlar va maxfiylik
     section(tr("RUXSATLAR VA MAXFIYLIK"));
     muted(tr("Joylashuv, kamera, mikrofon va bildirishnomalar: sayt so'raganda har safar sizdan so'raladi. "
@@ -852,10 +925,12 @@ SidePanel::SidePanel(bool maxfiy, DownloadManager* dm, QWidget* parent)
     l->addLayout(head);
     stack_ = new QStackedWidget(this);
     history_ = new HistoryPage(maxfiy, stack_);
+    memory_ = new MemoryPage(maxfiy, stack_);
     bookmarks_ = new BookmarksPage(stack_);
     downloads_ = new DownloadsPage(dm, stack_);
     settings_ = new SettingsPage(maxfiy, stack_);
     stack_->addWidget(history_);
+    stack_->addWidget(memory_);
     stack_->addWidget(bookmarks_);
     stack_->addWidget(downloads_);
     stack_->addWidget(settings_);
@@ -863,6 +938,12 @@ SidePanel::SidePanel(bool maxfiy, DownloadManager* dm, QWidget* parent)
     connect(history_, &HistoryPage::openUrl, this, &SidePanel::openUrl);
     connect(bookmarks_, &BookmarksPage::openUrl, this, &SidePanel::openUrl);
     connect(settings_, &SettingsPage::message, this, &SidePanel::message);
+    connect(memory_, &MemoryPage::message, this, &SidePanel::message);
+    connect(memory_, &MemoryPage::openTarget, this, &SidePanel::openMemory);
+    connect(memory_, &MemoryPage::restoreGroup, this, &SidePanel::restoreGroup);
+    connect(memory_, &MemoryPage::rememberSite, this, [this] { emit memoryAction(QStringLiteral("rememberSite")); });
+    connect(memory_, &MemoryPage::forgetSite, this, [this] { emit memoryAction(QStringLiteral("forgetSite")); });
+    connect(memory_, &MemoryPage::rememberPage, this, [this] { emit memoryAction(QStringLiteral("rememberPage")); });
     connect(&Theme::instance(), &Theme::changed, this, [this] {
         close_->setIcon(Icons::get(Ic::Close, Theme::instance().palette().matn));
         if (!current_.isEmpty()) {
@@ -881,6 +962,12 @@ void SidePanel::showPage(const QString& key)
         stack_->setCurrentWidget(history_);
         history_->reload();
         history_->focusSearch();
+    } else if (key == QLatin1String("memory")) {
+        title_->setText(tr("Xotira"));
+        stack_->setCurrentWidget(memory_);
+        emit memoryShown();
+        memory_->reload();
+        memory_->focusSearch();
     } else if (key == QLatin1String("bookmarks")) {
         title_->setText(tr("Xatcho'plar"));
         stack_->setCurrentWidget(bookmarks_);

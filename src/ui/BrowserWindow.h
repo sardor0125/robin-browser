@@ -4,11 +4,13 @@
 #pragma once
 
 #include "BrowserTab.h"
+#include "MemoryCapture.h"
 #include "SessionStore.h"
 #include "SleepPolicy.h"
 
 #include <functional>
 
+#include <QHash>
 #include <QList>
 #include <QMainWindow>
 #include <QPointer>
@@ -73,6 +75,19 @@ public:
     void sleepTab(BrowserTab* t, bool manual, qint64 nowMs, std::function<void(SleepVerdict)> done = {});
     int dormantCount() const;
 
+    // Brauzer xotirasi
+    MemoryCapture* memoryCapture() const { return memory_; }
+    // Eslab qolingan joyni ochadi (yangi yoki joriy varaqda) va sahifa yuklangach o'sha joyga qaytadi.
+    BrowserTab* openMemoryTarget(const MemoryTarget& target, bool newTab);
+    void restoreMemoryGroup(const MemoryGroup& group);
+    // Guruhdagi varaqlarni ish guruhi sifatida saqlaydi. Qaytadi: saqlangan varaqlar soni (0 — saqlanmadi).
+    int saveGroupToMemory(const QString& group);
+    void setMemoryCaptureDelay(int ms) { memoryDelayMs_ = ms; }   // sinovlar uchun
+
+signals:
+    void memoryCaptured(robin::BrowserTab* tab, int chunks, const QString& error);
+    void memoryRestored(robin::BrowserTab* tab, bool found);
+
 protected:
     void closeEvent(QCloseEvent* e) override;
     bool eventFilter(QObject* obj, QEvent* e) override;
@@ -102,6 +117,10 @@ private:
     void updateFrameMode();
     void saveSessionIfLast();
     SleepCandidate sleepCandidate(const BrowserTab* t, qint64 nowMs) const;
+    void onMemoryLoad(BrowserTab* t, const QUrl& url);
+    void memoryAction(const QString& action);
+    void captureForMemory(BrowserTab* t, bool force, bool announce);
+    void saveMemoryPlace(BrowserTab* t);
 
     bool maxfiy_;
     bool refreshPending_ = false;
@@ -129,6 +148,10 @@ private:
     FocusController* focus_ = nullptr;
     DownloadManager* downloads_ = nullptr;
     QTimer* sleepTimer_ = nullptr;
+    MemoryCapture* memory_ = nullptr;
+    QTimer* placeTimer_ = nullptr;
+    QHash<BrowserTab*, MemoryTarget> pendingRestore_;
+    int memoryDelayMs_ = 1500;
 
     bool webFullScreen_ = false;
     bool sidebarWasVisible_ = true;

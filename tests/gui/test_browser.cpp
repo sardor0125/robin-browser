@@ -16,6 +16,10 @@
 #include "Sidebar.h"
 #include "Theme.h"
 #include "Toolbar.h"
+#include "MemoryCapture.h"
+#include "MemoryPanel.h"
+#include "MemoryStore.h"
+#include "MemoryText.h"
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -30,6 +34,11 @@
 #include <QDateTime>
 #include <QTest>
 #include <QWebEnginePage>
+#include <QBuffer>
+#include <QNetworkProxy>
+#include <QPainter>
+#include <QPdfWriter>
+#include <QSignalSpy>
 
 using namespace robin;
 
@@ -48,6 +57,8 @@ public:
             }
         });
     }
+
+    void addFile(const QString& path, const QByteArray& body) { extra_.insert(path, body); }
 
 private:
     void handle(QTcpSocket* s)
@@ -80,6 +91,8 @@ private:
         QByteArray status = "200 OK";
         if (method == "POST") {
             body = "<!doctype html><meta charset=utf-8><title>Forma yuborildi</title><h1>Forma qabul qilindi</h1>";
+        } else if (extra_.contains(path)) {
+            body = extra_.value(path);
         } else {
             QFile f(dir_ + path);
             if (path.contains(QLatin1String("..")) || !f.open(QIODevice::ReadOnly)) {
@@ -89,7 +102,13 @@ private:
                 body = f.readAll();
             }
         }
-        s->write("HTTP/1.1 " + status + "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: "
+        QByteArray type = "text/html; charset=utf-8";
+        if (path.endsWith(QLatin1String(".vtt"))) {
+            type = "text/vtt; charset=utf-8";
+        } else if (path.endsWith(QLatin1String(".pdf"))) {
+            type = "application/pdf";
+        }
+        s->write("HTTP/1.1 " + status + "\r\nContent-Type: " + type + "\r\nContent-Length: "
                  + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
         s->disconnectFromHost();
         buf_.remove(s);
@@ -97,6 +116,7 @@ private:
 
     QString dir_;
     QHash<QTcpSocket*, QByteArray> buf_;
+    QHash<QString, QByteArray> extra_;
 };
 
 PageServer* g_server = nullptr;
@@ -140,6 +160,76 @@ QStringList urls(const NavigationController* nav)
         l << QUrl(e.url).path();
     }
     return l;
+}
+
+// Xotira sinovlari uchun: sahifa ochiladi va eslab qolinishi (yoki rad etilishi) kutiladi.
+struct Captured {
+    bool ok = false;
+    int chunks = 0;
+    QString error;
+};
+
+Captured waitCapture(BrowserWindow& w, BrowserTab* t, int timeout = 15000)
+{
+    Captured c;
+    QMetaObject::Connection con = QObject::connect(&w, &BrowserWindow::memoryCaptured, &w,
+        [&](BrowserTab* tab, int chunks, const QString& error) {
+            if (tab == t) {
+                c.ok = true;
+                c.chunks = chunks;
+                c.error = error;
+            }
+        });
+    test::waitFor([&] { return c.ok; }, timeout);
+    QObject::disconnect(con);
+    return c;
+}
+
+bool hasHit(const QString& q, const QString& urlPart = {})
+{
+    for (const MemoryHit& h : MemoryStore::instance().search(q)) {
+        if (urlPart.isEmpty() || h.url.contains(urlPart)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Xotirada aynan shu ibora saqlanganmi (qidiruv «istalgan so'z» rejimiga o'tsa ham aldanmaymiz).
+bool stored(const QString& phrase)
+{
+    for (const MemoryHit& h : MemoryStore::instance().search(phrase)) {
+        if (h.body.contains(phrase, Qt::CaseInsensitive)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void prepareMemory()
+{
+    Settings::instance().setMemoryEnabled(true);
+    MemoryStore& ms = MemoryStore::instance();
+    if (!ms.isOpen()) {
+        ms.open();
+    }
+    ms.clearAll();
+    ms.allowSite(QStringLiteral("ensiklopediya.test"));
+}
+
+QByteArray makePdf()
+{
+    QBuffer buf;
+    buf.open(QIODevice::WriteOnly);
+    {
+        QPdfWriter pdf(&buf);
+        pdf.setTitle(QStringLiteral("Kimyo darsi"));
+        QPainter p(&pdf);
+        p.drawText(QPointF(200, 400), QStringLiteral("Birinchi bet: suvning tarkibi haqida."));
+        pdf.newPage();
+        p.drawText(QPointF(200, 400), QStringLiteral("Ikkinchi bet: molekula massasini hisoblash usuli."));
+    }
+    return buf.data();
 }
 
 } // namespace
@@ -544,6 +634,249 @@ private slots:
         QVERIFY(loaded(t, QStringLiteral("Sahifa A")));
         QCOMPARE(Storage::instance().visitCount(), 0);
     }
+
+    // ---------------------------------------------------------------- Brauzer xotirasi
+
+    void xotiraOchiqBolsaHechNarsaYozilmaydi()
+    {
+        prepareMemory();
+        Settings::instance().setMemoryEnabled(false);
+        BrowserWindow w(false);
+        w.setMemoryCaptureDelay(0);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("memory_article.html")));
+        QVERIFY(loaded(t, QStringLiteral("Dizayn qo'llanmasi")));
+        QVERIFY(!waitCapture(w, t, 1500).ok);
+        QCOMPARE(MemoryStore::instance().pageCount(), 0);
+        Settings::instance().setMemoryEnabled(true);
+    }
+
+    void xotiraRuxsatsizSaytniOlmaydi()
+    {
+        prepareMemory();
+        MemoryStore::instance().removeSite(QStringLiteral("ensiklopediya.test"));
+        BrowserWindow w(false);
+        w.setMemoryCaptureDelay(0);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("memory_article.html")));
+        QVERIFY(loaded(t, QStringLiteral("Dizayn qo'llanmasi")));
+        QVERIFY(!waitCapture(w, t, 1500).ok);
+        QCOMPARE(MemoryStore::instance().pageCount(), 0);
+    }
+
+    void xotiraSahifaMatniniOladi()
+    {
+        prepareMemory();
+        BrowserWindow w(false);
+        w.setMemoryCaptureDelay(0);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("memory_article.html")));
+        QVERIFY(loaded(t, QStringLiteral("Dizayn qo'llanmasi")));
+        const Captured c = waitCapture(w, t);
+        QVERIFY2(c.ok, "sahifa eslab qolinmadi");
+        QVERIFY2(c.error.isEmpty(), qPrintable(c.error));
+        QVERIFY(c.chunks > 3);
+        QVERIFY(hasHit(QStringLiteral("interfeys ranglari kontrast"), QStringLiteral("memory_article")));
+        QVERIFY(hasHit(QStringLiteral("tipografiya")));
+        // Forma qiymati, tahrirlanadigan blok, yashirin matn, navigatsiya va pastki qism olinmaydi.
+        QVERIFY(!stored(QStringLiteral("Formadagi maxfiy")));
+        QVERIFY(!stored(QStringLiteral("Tahrirlanayotgan shaxsiy")));
+        QVERIFY(!stored(QStringLiteral("Yashirin xatboshi")));
+        QVERIFY(!stored(QStringLiteral("Navigatsiyadagi")));
+        QVERIFY(!stored(QStringLiteral("mualliflik")));
+        // Panelda qidirish
+        MemoryPage panel(false);
+        panel.reload();
+        auto* search = panel.findChild<QLineEdit*>(QStringLiteral("MemorySearch"));
+        QVERIFY(search);
+        search->setText(QStringLiteral("kontrast"));
+        QVERIFY(test::waitFor([&] { return panel.resultCount() == 1; }, 3000));
+        search->setText(QStringLiteral("bunaqa so'z umuman yo'q"));
+        QVERIFY(test::waitFor([&] { return panel.resultCount() == 0; }, 3000));
+    }
+
+    void xotiraParolSahifasiniOlmaydi()
+    {
+        prepareMemory();
+        BrowserWindow w(false);
+        w.setMemoryCaptureDelay(0);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("kirish.html")));
+        QVERIFY(loaded(t, QStringLiteral("Kirish")));
+        const Captured c = waitCapture(w, t);
+        QVERIFY(c.ok);
+        QVERIFY(!c.error.isEmpty());
+        QCOMPARE(MemoryStore::instance().pageCount(), 0);
+        // Kirish/to'lov manzillari umuman ruxsat etilmaydi.
+        QVERIFY(!MemoryCapture::allowed(QUrl(QStringLiteral("https://login.ensiklopediya.test/")), false, true));
+        QVERIFY(!MemoryCapture::allowed(page(QStringLiteral("account/login.html")), false, true));
+    }
+
+    void xotiraMaxfiyOynadaYozilmaydi()
+    {
+        prepareMemory();
+        BrowserWindow w(true);
+        w.setMemoryCaptureDelay(0);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("memory_article.html")));
+        QVERIFY(loaded(t, QStringLiteral("Dizayn qo'llanmasi")));
+        QVERIFY(!waitCapture(w, t, 1500).ok);
+        QCOMPARE(MemoryStore::instance().pageCount(), 0);
+    }
+
+    void xotiraJoygaQaytadi()
+    {
+        prepareMemory();
+        BrowserWindow w(false);
+        w.setMemoryCaptureDelay(0);
+        w.resize(1000, 700);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("memory_article.html")));
+        QVERIFY(loaded(t, QStringLiteral("Dizayn qo'llanmasi")));
+        QVERIFY(waitCapture(w, t).ok);
+        // O'qish chizig'i — ekranning yuqori uchdan biri: kerakli xatboshini o'sha yerga keltiramiz.
+        js(t, QStringLiteral("var e=document.getElementById('maqsad');"
+                             "window.scrollTo(0, e.getBoundingClientRect().top + scrollY - innerHeight*0.3 + 4); 1"));
+        QVERIFY(test::waitFor([&] { return js(t, QStringLiteral("window.scrollY")).toInt() > 300; }, 3000));
+        bool saved = false;
+        w.memoryCapture()->savePlace(t, [&] { saved = true; });
+        QVERIFY(test::waitFor([&] { return saved; }, 5000));
+        const QString clean = memtext::cleanUrl(t->url()).toString();
+        const auto pl = MemoryStore::instance().place(clean);
+        QVERIFY(pl.has_value());
+        QVERIFY2(pl->anchor.contains(QStringLiteral("Interfeys ranglarini")), qPrintable(pl->anchor));
+
+        // Boshiga qaytib, xotiradan ochamiz — o'sha xatboshiga qaytishi kerak.
+        js(t, QStringLiteral("window.scrollTo(0,0); 1"));
+        QVERIFY(test::waitFor([&] { return js(t, QStringLiteral("window.scrollY")).toInt() == 0; }, 3000));
+        MemoryTarget tg;
+        tg.url = clean;
+        tg.anchor = pl->anchor;
+        tg.fraction = pl->fraction;
+        QSignalSpy restored(&w, &BrowserWindow::memoryRestored);
+        QCOMPARE(w.openMemoryTarget(tg, false), t);
+        QVERIFY(test::waitFor([&] { return restored.count() == 1; }, 5000));
+        QCOMPARE(restored.at(0).at(1).toBool(), true);
+        QVERIFY(test::waitFor([&] {
+            return js(t, QStringLiteral("(function(){var r=document.getElementById('maqsad').getBoundingClientRect();"
+                                        "return r.top>=0 && r.bottom<=innerHeight;})()")).toBool();
+        }, 3000));
+
+        // Matn o'zgargan: eski joy topilmaydi, taxminiy joy (ulush) ochiladi va bu aytiladi.
+        js(t, QStringLiteral("window.scrollTo(0,0); 1"));
+        tg.anchor = QStringLiteral("Bu jumla sahifada endi umuman uchramaydi");
+        tg.fraction = 0.5;
+        QCOMPARE(w.openMemoryTarget(tg, false), t);
+        QVERIFY(test::waitFor([&] { return restored.count() == 2; }, 5000));
+        QCOMPARE(restored.at(1).at(1).toBool(), false);
+        QVERIFY(test::waitFor([&] { return js(t, QStringLiteral("window.scrollY")).toInt() > 300; }, 3000));
+    }
+
+    void xotiraBoshqaVaraqdaOchiladi()
+    {
+        prepareMemory();
+        BrowserWindow w(false);
+        w.setMemoryCaptureDelay(0);
+        w.resize(1000, 700);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("memory_article.html")));
+        QVERIFY(loaded(t, QStringLiteral("Dizayn qo'llanmasi")));
+        QVERIFY(waitCapture(w, t).ok);
+        const auto hits = MemoryStore::instance().search(QStringLiteral("kontrast"));
+        QVERIFY(!hits.isEmpty());
+        MemoryTarget tg;
+        tg.url = hits.first().url;
+        tg.anchor = hits.first().body.left(80);
+        QSignalSpy restored(&w, &BrowserWindow::memoryRestored);
+        const int before = w.tabCount();
+        BrowserTab* n = w.openMemoryTarget(tg, true);
+        QVERIFY(n && n != t);
+        QCOMPARE(w.tabCount(), before + 1);
+        QVERIFY(test::waitFor([&] { return restored.count() == 1; }, 10000));
+        QCOMPARE(restored.at(0).at(1).toBool(), true);
+        QVERIFY(js(n, QStringLiteral("window.scrollY")).toInt() > 300);
+    }
+
+    void xotiraVideoSubtitrlari()
+    {
+        prepareMemory();
+        BrowserWindow w(false);
+        w.setMemoryCaptureDelay(0);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("video.html")));
+        QVERIFY(loaded(t, QStringLiteral("Video dars")));
+        const Captured c = waitCapture(w, t);
+        QVERIFY(c.ok);
+        QVERIFY2(c.error.isEmpty(), qPrintable(c.error));
+        const auto hits = MemoryStore::instance().search(QStringLiteral("gradient"));
+        QCOMPARE(hits.size(), 1);
+        QCOMPARE(hits.first().kind, MemoryKind::Video);
+        QCOMPARE(hits.first().loc, qint64(65));
+    }
+
+    void xotiraPdfBetlari()
+    {
+        prepareMemory();
+        BrowserWindow w(false);
+        w.setMemoryCaptureDelay(0);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("dars.pdf")));
+        QVERIFY(test::waitFor([&] { return !t->isLoading(); }, 10000));
+        Captured c;
+        w.memoryCapture()->capture(t, false, [&](int chunks, const QString& error) {
+            c.ok = true;
+            c.chunks = chunks;
+            c.error = error;
+        });
+        QVERIFY(test::waitFor([&] { return c.ok; }, 10000));
+        QVERIFY2(c.error.isEmpty(), qPrintable(c.error));
+        const auto hits = MemoryStore::instance().search(QStringLiteral("molekula"));
+        QCOMPARE(hits.size(), 1);
+        QCOMPARE(hits.first().kind, MemoryKind::Pdf);
+        QCOMPARE(hits.first().loc, qint64(2));
+    }
+
+    void xotiraIshGuruhi()
+    {
+        prepareMemory();
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* a = w.addTab(page(QStringLiteral("nav_a.html")));
+        BrowserTab* b = w.addTab(page(QStringLiteral("nav_b.html")));
+        QVERIFY(loaded(a, QStringLiteral("Sahifa A")));
+        QVERIFY(loaded(b, QStringLiteral("Sahifa B")));
+        a->setGroup(QStringLiteral("Diplom ishi"));
+        b->setGroup(QStringLiteral("Diplom ishi"));
+        QCOMPARE(w.saveGroupToMemory(QStringLiteral("Diplom ishi")), 2);
+        const auto groups = MemoryStore::instance().groups();
+        QCOMPARE(groups.size(), 1);
+        QCOMPARE(groups.first().tabs.size(), 2);
+
+        BrowserWindow w2(false);
+        w2.show();
+        const int before = w2.tabCount();
+        w2.restoreMemoryGroup(groups.first());
+        QCOMPARE(w2.tabCount(), before + 2);
+        BrowserTab* r = w2.tabAt(before);
+        QCOMPARE(r->group(), QStringLiteral("Diplom ishi"));
+        QVERIFY(loaded(r, QStringLiteral("Sahifa A")));
+    }
+
+    void xotiraTozalanadi()
+    {
+        prepareMemory();
+        BrowserWindow w(false);
+        w.setMemoryCaptureDelay(0);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("memory_article.html")));
+        QVERIFY(loaded(t, QStringLiteral("Dizayn qo'llanmasi")));
+        QVERIFY(waitCapture(w, t).ok);
+        QVERIFY(MemoryStore::instance().pageCount() > 0);
+        MemoryStore::instance().removeSite(QStringLiteral("ensiklopediya.test"));
+        QCOMPARE(MemoryStore::instance().pageCount(), 0);
+        QVERIFY(!stored(QStringLiteral("kontrast")));
+        Settings::instance().setMemoryEnabled(false);
+    }
 };
 
 int main(int argc, char* argv[])
@@ -559,6 +892,9 @@ int main(int argc, char* argv[])
         qFatal("Sinov serveri ishga tushmadi");
     }
     g_server = server;
+    server->addFile(QStringLiteral("/dars.pdf"), makePdf());
+    // Xotira PDF'ni Qt tarmog'i orqali alohida yuklab oladi — u ham sinov serveridan o'tsin.
+    QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::HttpProxy, QStringLiteral("127.0.0.1"), server->serverPort()));
     flags += " --proxy-server=http://127.0.0.1:" + QByteArray::number(server->serverPort());
     qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags.trimmed());
     initApplication(app);

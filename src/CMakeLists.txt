@@ -1,7 +1,7 @@
 # Robin brauzer oynasi — Qt 6 Widgets + WebEngine
 # Qt 6.8+ tavsiya etiladi (Windows). Kod Qt 6.4+ bilan ham yig'iladi (konteyner sinovlari uchun).
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Network Sql Svg WebEngineCore WebEngineWidgets)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Network Sql Svg Pdf WebEngineCore WebEngineWidgets)
 find_package(Qt6 QUIET COMPONENTS LinguistTools)
 
 set(CMAKE_AUTOMOC ON)
@@ -12,6 +12,9 @@ add_library(robin_browser STATIC
     browser/BrowserTab.h            browser/BrowserTab.cpp
     browser/DownloadManager.h       browser/DownloadManager.cpp
     browser/FocusController.h       browser/FocusController.cpp
+    browser/MemoryCapture.h         browser/MemoryCapture.cpp
+    browser/MemoryStore.h           browser/MemoryStore.cpp
+    browser/MemoryText.h            browser/MemoryText.cpp
     browser/NavigationController.h  browser/NavigationController.cpp
     browser/ProcessStats.h          browser/ProcessStats.cpp
     browser/ProfileManager.h        browser/ProfileManager.cpp
@@ -26,6 +29,7 @@ add_library(robin_browser STATIC
     ui/ErrorView.h                  ui/ErrorView.cpp
     ui/FocusPopup.h                 ui/FocusPopup.cpp
     ui/Icons.h                      ui/Icons.cpp
+    ui/MemoryPanel.h                ui/MemoryPanel.cpp
     ui/NewTabPage.h                 ui/NewTabPage.cpp
     ui/Overlays.h                   ui/Overlays.cpp
     ui/Panels.h                     ui/Panels.cpp
@@ -45,7 +49,7 @@ target_include_directories(robin_browser PUBLIC
 target_compile_definitions(robin_browser PUBLIC ROBIN_VERSION="${PROJECT_VERSION}")
 target_link_libraries(robin_browser PUBLIC
     robin_core
-    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Sql Qt6::Svg
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Sql Qt6::Svg Qt6::Pdf
     Qt6::WebEngineCore Qt6::WebEngineWidgets
 )
 if(WIN32)

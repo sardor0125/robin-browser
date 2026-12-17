@@ -9,6 +9,8 @@
 #include <QHash>
 #include <QUrl>
 
+#include "MemoryCapture.h"
+
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -21,6 +23,7 @@ class QVBoxLayout;
 namespace robin {
 
 class DownloadManager;
+class MemoryPage;
 struct Bookmark;
 
 class HistoryPage : public QWidget {
@@ -88,7 +91,8 @@ public:
     SidePanel(bool maxfiy, DownloadManager* dm, QWidget* parent = nullptr);
 
     QString current() const { return current_; }
-    void showPage(const QString& key);   // history / bookmarks / downloads / settings
+    void showPage(const QString& key);   // history / memory / bookmarks / downloads / settings
+    MemoryPage* memoryPage() const { return memory_; }
     void closePanel();
     void reposition();
 
@@ -98,6 +102,10 @@ signals:
     void openUrl(const QUrl& url, bool newTab);
     void closed();
     void message(const QString& text);
+    void openMemory(const robin::MemoryTarget& target, bool newTab);
+    void restoreGroup(const robin::MemoryGroup& group);
+    void memoryAction(const QString& action);   // rememberSite / forgetSite / rememberPage
+    void memoryShown();
 
 protected:
     bool eventFilter(QObject* obj, QEvent* e) override;
@@ -108,6 +116,7 @@ private:
     QToolButton* close_;
     QStackedWidget* stack_;
     HistoryPage* history_;
+    MemoryPage* memory_;
     BookmarksPage* bookmarks_;
     DownloadsPage* downloads_;
     SettingsPage* settings_;
