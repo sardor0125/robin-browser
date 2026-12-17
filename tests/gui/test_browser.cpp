@@ -15,6 +15,8 @@
 #include "ProfileManager.h"
 #include "Sidebar.h"
 #include <QScrollArea>
+#include <QWebEngineProfile>
+#include <QWebEngineSettings>
 #include "Theme.h"
 #include "Toolbar.h"
 #include "MemoryCapture.h"
@@ -649,6 +651,36 @@ private slots:
         QVERIFY(test::waitFor([&] { return w.palette()->isVisible(); }, 3000));
         QTest::keyClick(QApplication::focusWidget() ? QApplication::focusWidget() : &w, Qt::Key_Escape);
         QVERIFY(test::waitFor([&] { return !w.palette()->isVisible(); }, 3000));
+    }
+
+    // Silliq aylantirish standart o'chiq (sekin kompyuterda qotirmasin), sozlamadan darhol yoqiladi.
+    void silliqAylantirishSozlamasi()
+    {
+        QWebEngineProfile* p = ProfileManager::instance().profile(false);
+        QCOMPARE(Settings::instance().smoothScroll(), false);
+        QCOMPARE(p->settings()->testAttribute(QWebEngineSettings::ScrollAnimatorEnabled), false);
+        Settings::instance().setSmoothScroll(true);
+        QCOMPARE(p->settings()->testAttribute(QWebEngineSettings::ScrollAnimatorEnabled), true);
+        Settings::instance().setSmoothScroll(false);
+        QCOMPARE(p->settings()->testAttribute(QWebEngineSettings::ScrollAnimatorEnabled), false);
+    }
+
+    // Manzil satriga chrome://gpu yozilsa — qidiruv emas, brauzerning video karta sahifasi ochiladi.
+    void chromeGpuOchiladi()
+    {
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("nav_a.html")));
+        QVERIFY(loaded(t, QStringLiteral("Sahifa A")));
+        QLineEdit* e = w.toolbar()->addressEdit();
+        e->setFocus();
+        e->setText(QStringLiteral("chrome://gpu"));
+        QTest::keyClick(e, Qt::Key_Return);
+        BrowserTab* c = w.currentTab();
+        QVERIFY(test::waitFor([&] { return c->page() && c->page()->url().scheme() == QLatin1String("chrome"); }, 10000));
+        QCOMPARE(c->page()->url().host(), QStringLiteral("gpu"));
+        QVERIFY(test::waitFor([&] { return !c->isLoading(); }, 15000));
+        QVERIFY(!c->page()->url().toString().contains(QLatin1String("google")));
     }
 
     // Talab: yuklamani bekor qilish; yuklama varaq tarixini buzmaydi.

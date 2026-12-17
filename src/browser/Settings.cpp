@@ -95,6 +95,8 @@ void Settings::setSidebarCollapsed(bool on) { set(QStringLiteral("ui/sidebarColl
 QString Settings::ntpBackground() const { return s_.value(QStringLiteral("ui/ntpBackground"), QStringLiteral("wallpaper")).toString(); }
 void Settings::setNtpBackground(const QString& v) { set(QStringLiteral("ui/ntpBackground"), v); }
 
+bool Settings::smoothScroll() const { return s_.value(QStringLiteral("ui/smoothScroll"), false).toBool(); }
+void Settings::setSmoothScroll(bool on) { set(QStringLiteral("ui/smoothScroll"), on); }
 bool Settings::compactTitleBar() const { return s_.value(QStringLiteral("ui/compactTitleBar"), false).toBool(); }
 void Settings::setCompactTitleBar(bool on) { set(QStringLiteral("ui/compactTitleBar"), on); }
 

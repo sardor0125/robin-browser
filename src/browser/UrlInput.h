@@ -4,6 +4,7 @@
 // Qoidalar:
 //   * http/https/file/about/view-source sxemali to'liq manzil — o'zi ochiladi;
 //     boshqa sxemalar (javascript:, data: va h.k.) qidiruv deb olinadi.
+//   * chrome://gpu, chrome://version va boshqa bir nechta tekshiruv sahifasi to'g'ridan ochiladi.
 //   * "example.com", "uz.wikipedia.org/wiki/X" — https:// qo'shiladi.
 //   * "localhost", "localhost:8080", "127.0.0.1:3000", "[::1]:80" — http:// qo'shiladi.
 //   * Ichki tarmoq manzillari (192.168.x.x, 10.x.x.x, nom.local, nom.lan,
@@ -31,6 +32,8 @@ public:
     static bool looksLikeAddress(const QString& text);
     static bool isPrivateHost(const QString& host);
     static bool isAllowedScheme(const QString& scheme);
+    // chrome://gpu, chrome://version va boshqa bir nechta tekshiruv sahifasi.
+    static bool isDiagnosticPage(const QUrl& url);
 
     // Manzil satrida ko'rsatish uchun: "https://" va oxirgi "/" olib tashlanmaydi,
     // lekin punycode domen o'qiladigan ko'rinishga keltiriladi.

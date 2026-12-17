@@ -49,6 +49,20 @@ private slots:
         QCOMPARE(r.url, QUrl(kutilgan));
     }
 
+    void tekshiruv_sahifalari()
+    {
+        // chrome://gpu qidiruvga yuborilmasligi kerak (video karta holatini ko'rish uchun).
+        const auto gpu = UrlInput::resolve(QStringLiteral("chrome://gpu"), kGoogle);
+        QCOMPARE(gpu.kind, UrlInputResult::Kind::Manzil);
+        QCOMPARE(gpu.url, QUrl(QStringLiteral("chrome://gpu")));
+        QCOMPARE(UrlInput::resolve(QStringLiteral("CHROME://version"), kGoogle).kind, UrlInputResult::Kind::Manzil);
+        QVERIFY(UrlInput::isDiagnosticPage(QUrl(QStringLiteral("chrome://gpu"))));
+        // Ro'yxatda yo'q ichki sahifalar va boshqa sxemalar ochilmaydi.
+        QCOMPARE(UrlInput::resolve(QStringLiteral("chrome://settings"), kGoogle).kind, UrlInputResult::Kind::Qidiruv);
+        QVERIFY(!UrlInput::isDiagnosticPage(QUrl(QStringLiteral("chrome://flags"))));
+        QVERIFY(!UrlInput::isDiagnosticPage(QUrl(QStringLiteral("https://gpu"))));
+    }
+
     void qidiruv_utf8()
     {
         // Talabdagi sinov: "C++ ro'yxat & iterator" to'g'ri kodlanishi kerak.

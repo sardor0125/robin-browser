@@ -22,6 +22,17 @@ ProfileManager& ProfileManager::instance()
 ProfileManager::ProfileManager()
     : QObject(QCoreApplication::instance())
 {
+    connect(&Settings::instance(), &Settings::changed, this, [this](const QString& key) {
+        if (key != QLatin1String("ui/smoothScroll")) {
+            return;
+        }
+        const bool on = Settings::instance().smoothScroll();
+        for (QWebEngineProfile* p : {doimiy_, maxfiy_}) {
+            if (p) {
+                p->settings()->setAttribute(QWebEngineSettings::ScrollAnimatorEnabled, on);
+            }
+        }
+    });
 }
 
 void ProfileManager::configure(QWebEngineProfile* p, bool maxfiy)
@@ -30,7 +41,9 @@ void ProfileManager::configure(QWebEngineProfile* p, bool maxfiy)
     s->setAttribute(QWebEngineSettings::FullScreenSupportEnabled, true);
     s->setAttribute(QWebEngineSettings::PluginsEnabled, true);          // ichki PDF ko'rish uchun
     s->setAttribute(QWebEngineSettings::PdfViewerEnabled, true);
-    s->setAttribute(QWebEngineSettings::ScrollAnimatorEnabled, true);
+    // Silliq aylantirish standart o'chiq: kuchsiz yoki band kompyuterda har bir g'ildirak
+    // qadami animatsiyaga aylanib, sahifa barmoqdan orqada qoladi. Sozlamalarda yoqiladi.
+    s->setAttribute(QWebEngineSettings::ScrollAnimatorEnabled, Settings::instance().smoothScroll());
     s->setAttribute(QWebEngineSettings::FocusOnNavigationEnabled, true);
     s->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, true);  // qalqib chiquvchilarni o'zimiz nazorat qilamiz
     s->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, false);

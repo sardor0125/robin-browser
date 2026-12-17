@@ -145,6 +145,31 @@ jobs:
           if (-not $alive) { throw "Robin.exe darhol yopildi" }
           if ($web -lt 1) { throw "WebEngine jarayoni ishga tushmadi" }
 
+      - name: Video karta holati (chrome://gpu, Robin va oddiy Qt oynasi)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          # Serverda haqiqiy video karta yo'q: bu yerda faqat Qt qaysi yo'lni (D3D11/ANGLE) tanlayotgani
+          # va Robin oddiy Qt oynasidan farq qilmasligi tekshiriladi.
+          New-Item -ItemType Directory -Force perf | Out-Null
+          $env:QSG_INFO = "1"
+          $env:QTWEBENGINE_CHROMIUM_FLAGS = "--enable-logging=stderr --v=0"
+          foreach ($app in @("bare_perf", "robin_perf")) {
+            $prof = Join-Path $env:RUNNER_TEMP "gpuprof-$app"
+            $env:ROBIN_PROFILE_DIR = $prof
+            $out = Join-Path (Resolve-Path perf) "gpu-$app.txt"
+            $err = Join-Path (Resolve-Path perf) "gpu-$app-log.txt"
+            $p = Start-Process -FilePath "build\tests\perf\$app.exe" -ArgumentList @("--gpu", $out) -RedirectStandardError $err -PassThru
+            if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; Write-Host "$app vaqt tugadi" }
+            Get-Process QtWebEngineProcess -ErrorAction SilentlyContinue | Stop-Process -Force
+            Write-Host "===== GPU $app ====="
+            if (Test-Path $out) { Get-Content $out | Select-Object -First 80 | Write-Host } else { Write-Host "natija yo'q" }
+            Write-Host "----- log $app -----"
+            if (Test-Path $err) { Get-Content $err | Select-String -Pattern "rhi|RHI|backend|adapter|D3D|d3d|gpu|GPU|ANGLE|angle|GL|composit" | Select-Object -First 60 | ForEach-Object { Write-Host $_.Line } }
+          }
+          Remove-Item Env:QSG_INFO
+          Remove-Item Env:QTWEBENGINE_CHROMIUM_FLAGS
+
       - name: Tezlik o'lchovi (Robin va oddiy Qt brauzer taqqoslanadi)
         continue-on-error: true
         shell: pwsh

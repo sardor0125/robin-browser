@@ -1,5 +1,7 @@
 #include "WebPage.h"
 
+#include "UrlInput.h"
+
 #include <QAbstractButton>
 #include <QInputDialog>
 #include <QMessageBox>
@@ -22,7 +24,10 @@ bool WebPage::acceptNavigationRequest(const QUrl& url, NavigationType type, bool
     static const QStringList ruxsat = {QStringLiteral("http"), QStringLiteral("https"), QStringLiteral("file"),
                                        QStringLiteral("about"), QStringLiteral("data"), QStringLiteral("blob"),
                                        QStringLiteral("view-source")};
-    if (!ruxsat.contains(scheme)) {
+    // chrome://gpu kabi tekshiruv sahifalari faqat foydalanuvchi o'zi yozganda (sayt havolasidan emas).
+    const bool tekshiruv = UrlInput::isDiagnosticPage(url)
+        && (type == NavigationTypeTyped || type == NavigationTypeReload || type == NavigationTypeBackForward);
+    if (!ruxsat.contains(scheme) && !tekshiruv) {
         emit blockedScheme(url);
         return false;
     }

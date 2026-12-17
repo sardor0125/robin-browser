@@ -39,6 +39,19 @@ bool UrlInput::isAllowedScheme(const QString& scheme)
         || s == QLatin1String("about") || s == QLatin1String("view-source");
 }
 
+bool UrlInput::isDiagnosticPage(const QUrl& url)
+{
+    // Brauzerning o'z tekshiruv sahifalari (faqat o'qish uchun): video karta, versiya, jarayonlar.
+    if (url.scheme().compare(QLatin1String("chrome"), Qt::CaseInsensitive) != 0) {
+        return false;
+    }
+    static const QStringList ruxsat = {QStringLiteral("gpu"), QStringLiteral("version"),
+                                       QStringLiteral("process-internals"), QStringLiteral("sandbox"),
+                                       QStringLiteral("media-internals"), QStringLiteral("webrtc-internals"),
+                                       QStringLiteral("accessibility"), QStringLiteral("qt")};
+    return ruxsat.contains(url.host().toLower());
+}
+
 bool UrlInput::isPrivateHost(const QString& hostIn)
 {
     QString host = hostIn.toLower();
@@ -122,6 +135,15 @@ UrlInputResult UrlInput::resolve(const QString& textIn, const QString& searchTem
     const QString text = textIn.trimmed();
     if (text.isEmpty()) {
         return r;
+    }
+    // chrome://gpu kabi tekshiruv sahifalari — qidiruvga yuborilmaydi.
+    if (text.startsWith(QLatin1String("chrome://"), Qt::CaseInsensitive) && !text.contains(QLatin1Char(' '))) {
+        const QUrl diag(text, QUrl::TolerantMode);
+        if (diag.isValid() && isDiagnosticPage(diag)) {
+            r.kind = UrlInputResult::Kind::Manzil;
+            r.url = diag;
+            return r;
+        }
     }
     if (looksLikeAddress(text)) {
         static const QRegularExpression sxema(QStringLiteral("^([a-zA-Z][a-zA-Z0-9+.-]*):"));

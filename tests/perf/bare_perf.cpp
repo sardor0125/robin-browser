@@ -37,6 +37,11 @@ int main(int argc, char* argv[])
     const QStringList args = app.arguments();
     const QStringList urls = perf::urlsFromArgs(args);
     const QString outFile = perf::outPath(args);
+    if (const QString gpu = perf::gpuPath(args); !gpu.isEmpty()) {
+        // Faqat video karta holatini yozib chiqish rejimi.
+        perf::dumpGpu(gpu, [&app] { app.quit(); });
+        return app.exec();
+    }
 
     QJsonObject start;
     start.insert(QStringLiteral("main_ms"), tMain - kStart);
@@ -46,6 +51,7 @@ int main(int argc, char* argv[])
 
     auto* stall = new perf::StallMeter(&app);
     QJsonArray loads;
+    QJsonArray scrolls;
     QList<double> switches;
     QList<double> switchesPaint;
 
@@ -70,6 +76,7 @@ int main(int argc, char* argv[])
                 out.insert(QStringLiteral("varaq_almashtirish"), sw);
                 out.insert(QStringLiteral("ishga_tushish"), start);
                 out.insert(QStringLiteral("yuklanishlar"), loads);
+                out.insert(QStringLiteral("aylantirish"), scrolls);
                 QJsonObject st;
                 st.insert(QStringLiteral("eng_katta_qotish_ms"), stall->maxLag());
                 st.insert(QStringLiteral("50ms_dan_oshgan_qotishlar"), stall->over50());
@@ -112,7 +119,19 @@ int main(int argc, char* argv[])
                 l.insert(QStringLiteral("ok"), ok);
                 l.insert(QStringLiteral("ms"), perf::nowMs() - t0);
                 loads.append(l);
-                QTimer::singleShot(300, stack, [loadNext] { (*loadNext)(); });
+                // Sahifa joylashib olgach — aylantirish o'lchovi, keyin keyingi sayt.
+                QTimer::singleShot(800, stack, [&, u, loadNext, ok] {
+                    QWebEngineView* sv = qobject_cast<QWebEngineView*>(stack->currentWidget());
+                    if (!ok || !sv) {
+                        (*loadNext)();
+                        return;
+                    }
+                    perf::scrollProbe(app, sv, [&, u, loadNext](QJsonObject sc) {
+                        sc.insert(QStringLiteral("url"), u.toString());
+                        scrolls.append(sc);
+                        QTimer::singleShot(200, qApp, [loadNext] { (*loadNext)(); });
+                    });
+                });
             };
             QObject::connect(page, &QWebEnginePage::loadFinished, stack, finish);
             QTimer::singleShot(45000, stack, [finish] { finish(false); });

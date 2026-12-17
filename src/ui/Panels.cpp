@@ -680,6 +680,12 @@ SettingsPage::SettingsPage(bool maxfiy, QWidget* parent)
     motion->setChecked(s.reduceMotion());
     connect(motion, &QCheckBox::toggled, this, [](bool on) { Settings::instance().setReduceMotion(on); });
     l->addWidget(motion);
+    auto* smooth = new QCheckBox(tr("Silliq aylantirish"), holder);
+    smooth->setObjectName(QStringLiteral("SmoothScrollCheck"));
+    smooth->setChecked(s.smoothScroll());
+    connect(smooth, &QCheckBox::toggled, this, [](bool on) { Settings::instance().setSmoothScroll(on); });
+    l->addWidget(smooth);
+    muted(tr("Kuchsiz yoki band kompyuterda o'chiq turgani tezroq: sahifa g'ildirakka darhol ergashadi."));
     auto* zoomRow = new QHBoxLayout();
     auto* zl = new QLabel(tr("Standart masshtab"), holder);
     auto* zoom = new QComboBox(holder);

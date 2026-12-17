@@ -55,6 +55,9 @@ public:
     QString ntpBackground() const;  // "wallpaper" yoki "gradient"
     void setNtpBackground(const QString& v);
 
+    bool smoothScroll() const;      // silliq (animatsiyali) aylantirish; standart o'chiq — sekin kompyuterlarda qotiradi
+    void setSmoothScroll(bool on);
+
     bool compactTitleBar() const;   // tajribaviy: o'z sarlavha paneli
     void setCompactTitleBar(bool on);
 
