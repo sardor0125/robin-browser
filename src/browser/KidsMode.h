@@ -47,8 +47,10 @@ public:
 
     // --- Ruxsat etilgan saytlar
     QStringList allowedSites() const;
-    // Natija: qo'shilgan toza domen; yaroqsiz bo'lsa bo'sh satr.
-    QString addSite(const QString& input);
+    // Natija: qo'shilgan toza domen; yaroqsiz yoki rad etilgan bo'lsa bo'sh satr.
+    // note (ixtiyoriy) — kattalarga izoh: nega rad etildi yoki nima bilan almashtirildi.
+    // Oddiy YouTube o'rniga YouTube Kids qo'shiladi; ijtimoiy tarmoq va umumiy qidiruv rad etiladi.
+    QString addSite(const QString& input, QString* note = nullptr);
     void removeSite(const QString& domain);
     void resetSites();                       // boshlang'ich ro'yxatga qaytarish
     bool isAllowed(const QUrl& url) const;   // asosiy sahifa sifatida ochish mumkinmi

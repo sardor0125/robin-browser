@@ -1,4 +1,4 @@
-// «Bolalar bo'limi» sinovlari.
+// «Robin Kids» sinovlari.
 // Internetga chiqilmaydi: sinov ichidagi kichik HTTP server proksi sifatida ishlaydi,
 // shuning uchun "kids-ok.test", "www.google.com" kabi nomlar shu serverga keladi.
 // Server har bir so'rovni (to'liq manzil va sarlavhalari bilan) yozib boradi.
@@ -19,6 +19,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -132,8 +133,6 @@ private slots:
         KidsMode& km = KidsMode::instance();
         km.resetSites();
         QVERIFY(!km.addSite(QStringLiteral("kids-ok.test")).isEmpty());
-        QVERIFY(!km.addSite(QStringLiteral("https://www.Google.com/")).isEmpty());
-        QVERIFY(!km.addSite(QStringLiteral("youtube.com")).isEmpty());
         km.setLimitMinutes(0);
         km.clearHistory();
 
@@ -145,6 +144,26 @@ private slots:
                           "<iframe src=\"http://kids-ok.test/ramka_ichki.html\"></iframe>"
                           "<iframe src=\"http://begona-ramka.test/nav_b.html\"></iframe>");
         g_server->addFile(QStringLiteral("/ramka_ichki.html"), "<!doctype html><title>Ichki</title>ichki");
+        // Ruxsatli sahifa ichida YouTube pleyeri, boshqa ramkalar, reklama va kattalar sayti rasmi
+        g_server->addFile(QStringLiteral("/pleyer.html"),
+                          "<!doctype html><meta charset=utf-8><title>Pleyer</title>"
+                          "<script>addEventListener('message', function (e) { document.title = 'css:' + e.data; });</script>"
+                          "<iframe src=\"http://www.youtube.com/embed/video1?autoplay=1\"></iframe>"
+                          "<iframe src=\"http://www.youtube.com/watch?v=kattalar\"></iframe>"
+                          "<iframe src=\"http://www.google.com/search?q=ramka\"></iframe>"
+                          "<iframe src=\"http://www.google.com/recaptcha/api2/anchor\"></iframe>"
+                          "<img src=\"http://pagead2.googlesyndication.com/reklama.png\">"
+                          "<img src=\"http://www.porn-misol.test/rasm.png\">");
+        // Soxta YouTube pleyeri: «boshqa videolar» oynasi bor; ko'rinish holatini ota sahifaga yuboradi
+        g_server->addFile(QStringLiteral("/embed/video1"),
+                          "<!doctype html><title>Pleyer ichi</title>"
+                          "<div class=\"ytp-endscreen-content\">boshqa videolar</div>"
+                          "<a class=\"ytp-youtube-button\" href=\"http://www.youtube.com/\">YouTube</a>"
+                          "<script>setTimeout(function () {"
+                          " var a = getComputedStyle(document.querySelector('.ytp-endscreen-content')).display;"
+                          " var b = getComputedStyle(document.querySelector('.ytp-youtube-button')).display;"
+                          " parent.postMessage(a + '/' + b, '*'); }, 300);</script>");
+        g_server->addFile(QStringLiteral("/recaptcha/api2/anchor"), "<!doctype html><title>Tekshiruv</title>ok");
     }
 
     // Kirish ham, chiqish ham bitta tugma: PIN yoki parol so'ralmaydi.
@@ -168,7 +187,7 @@ private slots:
 
         auto* exit = k->findChild<QPushButton*>(QStringLiteral("KidsExit"));
         QVERIFY(exit);
-        QCOMPARE(exit->text(), QStringLiteral("Bolalar bo'limidan chiqish"));
+        QCOMPARE(exit->text(), QStringLiteral("Robin Kids'dan chiqish"));
         exit->click();
         QVERIFY(test::waitFor([] { return KidsWindow::current() == nullptr; }));
         QVERIFY(w->isVisible());
@@ -228,32 +247,85 @@ private slots:
         QVERIFY(test::waitFor([] { return KidsWindow::current() == nullptr; }));
     }
 
-    void xavfsizQidiruvVaYouTube()
+    // Umumiy saytlar ro'yxatga qo'shilmaydi: oddiy YouTube o'rniga YouTube Kids, qidiruv o'rniga Kiddle.
+    void umumiySaytlarQoshilmaydi()
     {
+        KidsMode& km = KidsMode::instance();
+        QString note;
+        QCOMPARE(km.addSite(QStringLiteral("https://www.youtube.com/watch?v=1"), &note), QStringLiteral("youtubekids.com"));
+        QVERIFY(note.contains(QStringLiteral("YouTube Kids")));
+        QVERIFY(!km.allowedSites().contains(QStringLiteral("youtube.com")));
+        QVERIFY(km.addSite(QStringLiteral("google.com"), &note).isEmpty());
+        QVERIFY(note.contains(QStringLiteral("Kiddle")));
+        QVERIFY(km.addSite(QStringLiteral("tiktok.com"), &note).isEmpty());
+        QVERIFY(!note.isEmpty());
+        QVERIFY(km.addSite(QStringLiteral("porn-misol.test"), &note).isEmpty());
+        QVERIFY(!km.allowedSites().contains(QStringLiteral("google.com")));
+
+        // Eski versiyada saqlangan umumiy sayt ham ishlamaydi
+        QStringList eski = km.allowedSites();
+        Settings::instance().raw().setValue(QStringLiteral("kids/sites"), eski << QStringLiteral("youtube.com")
+                                                                               << QStringLiteral("facebook.com"));
+        QVERIFY(!km.allowedSites().contains(QStringLiteral("youtube.com")));
+        QVERIFY(!km.allowedSites().contains(QStringLiteral("facebook.com")));
+        QVERIFY(!km.isAllowed(QUrl(QStringLiteral("https://www.youtube.com/"))));
+
+        // Sozlamalar oynasida kattalarga sababi aytiladi
+        KidsSettings set;
+        auto* input = set.findChild<QLineEdit*>(QStringLiteral("KidsSiteInput"));
+        QVERIFY(input);
+        QSignalSpy msg(&set, &KidsSettings::message);
+        input->setText(QStringLiteral("instagram.com"));
+        emit input->returnPressed();
+        QCOMPARE(msg.count(), 1);
+        QVERIFY(msg.first().first().toString().startsWith(QStringLiteral("Qo'shilmadi.")));
+
+        // Oddiy YouTube sahifasi bola oynasida ochilmaydi
         KidsWindow* k = KidsWindow::enter();
-        k->openUrl(QUrl(QStringLiteral("http://www.google.com/search?q=mushuk")));
-        QVERIFY(test::waitFor([] {
-            for (const Request& r : g_server->requests) {
-                if (r.url.host() == QLatin1String("www.google.com") && r.url.query().contains(QLatin1String("safe=active"))) {
-                    return true;
-                }
-            }
-            return false;
-        }));
         k->openUrl(QUrl(QStringLiteral("http://www.youtube.com/")));
-        QVERIFY(test::waitFor([] {
-            for (const Request& r : g_server->requests) {
-                if (r.url.host() == QLatin1String("www.youtube.com")
-                    && r.headers.toLower().contains("youtube-restrict: strict")) {
-                    return true;
-                }
-            }
-            return false;
-        }));
+        QCOMPARE(k->screen(), KidsWindow::Screen::Notice);
+        QCOMPARE(k->notice()->kind(), KidsNotice::Kind::Blocked);
         // Qidiruv maydoni Kiddle orqali (Kiddle boshlang'ich ro'yxatda bor)
         const QUrl s = KidsHome::searchUrl(QStringLiteral("quyosh tizimi"));
         QCOMPARE(s.host(), QStringLiteral("www.kiddle.co"));
         QVERIFY(s.query(QUrl::FullyDecoded).contains(QStringLiteral("quyosh tizimi")));
+        KidsWindow::leave();
+        QVERIFY(test::waitFor([] { return KidsWindow::current() == nullptr; }));
+    }
+
+    // Ruxsatli sayt ichida: YouTube faqat pleyer (tavsiyalarsiz), boshqa ramka, reklama, kattalar sayti yo'q.
+    void saytIchidagiNarsalar()
+    {
+        KidsWindow* k = KidsWindow::enter();
+        k->openUrl(QUrl(QStringLiteral("http://kids-ok.test/pleyer.html")));
+        // Pleyer ichidagi «boshqa videolar» va «YouTube'da ochish» yashirin
+        QVERIFY(webTitle(k, QStringLiteral("css:none/none")));
+        auto seen = [](const QString& host, const QString& path) {
+            for (const Request& r : g_server->requests) {
+                if (r.url.host() == host && r.url.path() == path) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        // Pleyer: rel=0 va boshqa belgilar qo'shildi, «qat'iy cheklangan rejim» sarlavhasi bor
+        bool pleyer = false;
+        for (const Request& r : g_server->requests) {
+            if (r.url.host() == QLatin1String("www.youtube.com") && r.url.path() == QLatin1String("/embed/video1")) {
+                const QString q = r.url.query();
+                QVERIFY2(q.contains(QLatin1String("rel=0")) && q.contains(QLatin1String("iv_load_policy=3"))
+                             && q.contains(QLatin1String("autoplay=1")), qPrintable(q));
+                QVERIFY(r.headers.toLower().contains("youtube-restrict: strict"));
+                pleyer = true;
+            }
+        }
+        QVERIFY(pleyer);
+        QVERIFY(seen(QStringLiteral("www.google.com"), QStringLiteral("/recaptcha/api2/anchor")));
+        QTest::qWait(300);
+        QVERIFY(!seen(QStringLiteral("www.youtube.com"), QStringLiteral("/watch")));
+        QVERIFY(!seen(QStringLiteral("www.google.com"), QStringLiteral("/search")));
+        QCOMPARE(g_server->hitsForHost(QStringLiteral("pagead2.googlesyndication.com")), 0);
+        QCOMPARE(g_server->hitsForHost(QStringLiteral("www.porn-misol.test")), 0);
         KidsWindow::leave();
         QVERIFY(test::waitFor([] { return KidsWindow::current() == nullptr; }));
     }
@@ -336,6 +408,33 @@ private slots:
         QCOMPARE(KidsMode::instance().limitMinutes(), 60);
         limit->setCurrentIndex(0);
         QCOMPARE(KidsMode::instance().limitMinutes(), 0);
+    }
+
+    // Sozlamalar paneli tor: hech bir qator (shu jumladan Robin Kids qismi) o'ngdan kesilmasligi kerak.
+    void sozlamalarSigadi()
+    {
+        auto* w = new BrowserWindow(false);
+        w->addTab();
+        w->resize(1440, 900);
+        w->show();
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        w->openPanel(QStringLiteral("settings"));
+        KidsSettings* ks = nullptr;
+        QVERIFY(test::waitFor([&] {
+            ks = w->findChild<KidsSettings*>();
+            return ks && ks->isVisible();
+        }));
+        QScrollArea* area = nullptr;
+        for (QWidget* p = ks; p && !area; p = p->parentWidget()) {
+            area = qobject_cast<QScrollArea*>(p);
+        }
+        QVERIFY(area && area->widget());
+        QTest::qWait(200);
+        const int vw = area->viewport()->width();
+        QVERIFY2(area->widget()->minimumSizeHint().width() <= vw,
+                 qPrintable(QStringLiteral("%1 > %2").arg(area->widget()->minimumSizeHint().width()).arg(vw)));
+        QVERIFY(area->widget()->width() <= vw);
+        delete w;
     }
 
     // X bilan yopilsa butun dastur yopiladi; keyingi ochilishda yana bolalar bo'limi.

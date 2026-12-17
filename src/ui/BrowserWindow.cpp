@@ -1061,7 +1061,7 @@ void BrowserWindow::showMoreMenu()
         w->addTab();
         w->show();
     });
-    m.addAction(Icons::get(Ic::Star, pal.iliq), tr("Bolalar bo'limi"), this, [] { KidsWindow::enter(); });
+    m.addAction(Icons::get(Ic::Star, pal.iliq), tr("Robin Kids"), this, [] { KidsWindow::enter(); });
     m.addSeparator();
     if (toolbar_->focusInMenu() && t) {
         QAction* f = m.addAction(Icons::get(Ic::Filter, pal.matn), tr("Faqat keraklisi"), this, &BrowserWindow::toggleFocusMode);
@@ -1325,7 +1325,7 @@ QList<PaletteItem> BrowserWindow::paletteItems()
         w->addTab();
         w->show();
     });
-    action(Ic::Star, tr("Bolalar bo'limini ochish"), QString(), [] { KidsWindow::enter(); });
+    action(Ic::Star, tr("Robin Kids'ni ochish"), QString(), [] { KidsWindow::enter(); });
     action(Ic::Reopen, tr("Yopilgan varaqni qayta ochish"), QStringLiteral("Ctrl+Shift+T"), [this] { reopenClosedTab(); });
     action(Ic::Filter, tr("«Faqat keraklisi»ni almashtirish"), QStringLiteral("Ctrl+Shift+F"), [this] { toggleFocusMode(); });
     action(Ic::History, tr("Tarix"), QStringLiteral("Ctrl+H"), [this] { openPanel(QStringLiteral("history")); });

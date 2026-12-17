@@ -812,7 +812,7 @@ SettingsPage::SettingsPage(bool maxfiy, QWidget* parent)
     muted(tr("Uxlagan varaq xotiradan chiqadi, lekin ro'yxatda qoladi: bossangiz o'sha joyidan qayta ochiladi. "
              "Ovoz chiqarayotgan, kamera yoki mikrofon ishlatayotgan, fayl yuklayotgan va formasida "
              "yuborilmagan matn bor varaqlar hech qachon uxlatilmaydi. Varaq ustida o'ng tugma → «Varaqni uxlatish» bilan qo'lda ham bo'ladi."));
-    auto* lowMem = new QCheckBox(tr("Kompyuter xotirasi tugay boshlasa, eski varaqlarni uxlatish"), holder);
+    auto* lowMem = new QCheckBox(tr("Xotira kam bo'lsa, eski varaqlarni uxlatish"), holder);
     lowMem->setObjectName(QStringLiteral("LowMemorySleep"));
     lowMem->setChecked(s.lowMemorySleep());
     connect(lowMem, &QCheckBox::toggled, this, [](bool on) { Settings::instance().setLowMemorySleep(on); });
@@ -1146,7 +1146,7 @@ SettingsPage::SettingsPage(bool maxfiy, QWidget* parent)
 
     // Bolalar bo'limi (alohida vidjet: ui/KidsSettings)
     if (!maxfiy_) {
-        section(tr("BOLALAR BO'LIMI"));
+        section(tr("ROBIN KIDS"));
         auto* kids = new KidsSettings(holder);
         connect(kids, &KidsSettings::message, this, &SettingsPage::message);
         l->addWidget(kids);

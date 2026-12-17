@@ -1,4 +1,4 @@
-// robin_shots_kids — Bolalar bo'limi skrinshotlari (faqat sinov uchun, vaqtinchalik profilda).
+// robin_shots_kids — Robin Kids skrinshotlari (faqat sinov uchun, vaqtinchalik profilda).
 // Ishlatish: tools/make_screenshots.sh <build> <papka> robin_shots_kids
 
 #include "AppInit.h"
@@ -8,6 +8,7 @@
 #include "Panels.h"
 
 #include <QApplication>
+#include <QLineEdit>
 #include <QDir>
 #include <QLabel>
 #include <QScreen>
@@ -84,7 +85,7 @@ int main(int argc, char* argv[])
         kids = KidsWindow::enter();
         kids->setGeometry(0, 0, 1440, 900);
     }};
-    steps << Step{1500, [&] { shot(kids, QStringLiteral("1_bolalar_bosh_sahifa")); }};
+    steps << Step{1500, [&] { shot(kids, QStringLiteral("1_robin_kids_bosh_sahifa")); }};
     steps << Step{0, [&] { kids->openUrl(QUrl(QStringLiteral("http://ensiklopediya.test/article.html"))); }};
     steps << Step{3000, [&] { shot(kids, QStringLiteral("2_ruxsatli_sayt")); }};
     steps << Step{0, [&] { kids->openUrl(QUrl(QStringLiteral("http://begona-sayt.test/"))); }};
@@ -114,8 +115,16 @@ int main(int argc, char* argv[])
         win->setGeometry(0, 0, 1440, 900);
         win->openPanel(QStringLiteral("settings"));
     }};
-    steps << Step{800, [&] { scrollSettingsTo(win, QStringLiteral("BOLALAR BO'LIMI")); }};
+    steps << Step{800, [&] { scrollSettingsTo(win, QStringLiteral("ROBIN KIDS")); }};
     steps << Step{600, [&] { shot(win, QStringLiteral("6_kattalar_sozlamasi")); }};
+    // Kattalar umumiy saytni qo'shmoqchi bo'lsa — sababi bilan rad etiladi
+    steps << Step{0, [&] {
+        if (auto* in = win->findChild<QLineEdit*>(QStringLiteral("KidsSiteInput"))) {
+            in->setText(QStringLiteral("instagram.com"));
+            emit in->returnPressed();
+        }
+    }};
+    steps << Step{500, [&] { shot(win, QStringLiteral("7_umumiy_sayt_qoshilmadi")); }};
     steps << Step{300, [&] { app.quit(); }};
 
     auto runner = std::make_shared<std::function<void(int)>>();

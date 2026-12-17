@@ -23,10 +23,11 @@ foreach(nom IN LISTS ROBIN_CORE_EXTRA)
     set_tests_properties(tarix_${nom} PROPERTIES LABELS "core;offline")
 endforeach()
 
-# «Bolalar bo'limi» qoidalari (ruxsatli saytlar, xavfsiz qidiruv, kunlik vaqt)
+# «Robin Kids» qoidalari (ruxsatli va umumiy saytlar, reklama, xavfsiz qidiruv, kunlik vaqt)
 add_executable(robin_kids_tests test_kids.cpp)
 target_link_libraries(robin_kids_tests PRIVATE robin_core)
-foreach(nom domen_tozalash ruxsatli_saytlar xavfsiz_qidiruv kunlik_vaqt)
+foreach(nom domen_tozalash ruxsatli_saytlar xavfsiz_qidiruv umumiy_saytlar reklama_va_kattalar youtube_pleyer
+            kunlik_vaqt)
     add_test(NAME bolalar_${nom} COMMAND robin_kids_tests ${nom})
     set_tests_properties(bolalar_${nom} PROPERTIES LABELS "core;offline")
 endforeach()

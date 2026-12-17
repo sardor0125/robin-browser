@@ -101,19 +101,6 @@ bool hostAllowed(const std::string& rawHost, const std::vector<std::string>& all
     return false;
 }
 
-bool helperFrameAllowed(const std::string& rawHost)
-{
-    static const std::vector<std::string> yordamchi = {
-        "youtube.com",            // ruxsatli sayt ichidagi video pleyer (cheklangan rejimda)
-        "youtube-nocookie.com",
-        "google.com",             // "men robot emasman" (reCAPTCHA)
-        "gstatic.com",
-        "recaptcha.net",
-        "player.vimeo.com",
-    };
-    return hostAllowed(rawHost, yordamchi);
-}
-
 const std::vector<StarterSite>& starterSites()
 {
     static const std::vector<StarterSite> s = {
@@ -247,6 +234,176 @@ bool needsYoutubeRestrict(const std::string& rawHost)
     const std::string host = lower(rawHost);
     return sameOrSub(host, "youtube.com") || sameOrSub(host, "youtube-nocookie.com")
         || host == "youtubei.googleapis.com" || host == "youtube.googleapis.com";
+}
+
+bool isYoutubeEmbed(const std::string& rawHost, const std::string& path)
+{
+    const std::string host = stripWww(lower(rawHost));
+    return (host == "youtube.com" || host == "youtube-nocookie.com") && startsWith(path, "/embed/")
+        && path.size() > 7;
+}
+
+SafeSearch youtubeEmbedQuery(const std::string& host, const std::string& path, const std::string& rawQuery)
+{
+    if (!isYoutubeEmbed(host, path)) {
+        return {};
+    }
+    std::string q = rawQuery;
+    bool changed = setParam(q, "rel", "0");
+    changed = setParam(q, "iv_load_policy", "3") || changed;
+    changed = setParam(q, "modestbranding", "1") || changed;
+    if (!changed) {
+        return {};
+    }
+    return {true, q};
+}
+
+// ---------------------------------------------------------------- 1b. Umumiy saytlar, freymlar, reklama
+
+namespace {
+
+struct Refusal {
+    const char* domain;
+    const char* reason;
+};
+
+// Kattalar ro'yxatga qo'sha olmaydigan umumiy saytlar.
+const std::vector<Refusal>& refusals()
+{
+    static const char* social = "Ijtimoiy tarmoqda kattalar uchun narsalar ham bor";
+    static const char* video = "Umumiy video saytda kattalar uchun videolar ham bor";
+    static const char* search = "Umumiy qidiruvda kattalar uchun natijalar ham chiqadi, bolalar uchun Kiddle bor";
+    static const std::vector<Refusal> r = {
+        {"tiktok.com", video}, {"vimeo.com", video}, {"dailymotion.com", video}, {"rutube.ru", video},
+        {"twitch.tv", video}, {"kick.com", video}, {"likee.video", video}, {"bilibili.com", video},
+        {"instagram.com", social}, {"facebook.com", social}, {"fb.com", social}, {"x.com", social},
+        {"twitter.com", social}, {"reddit.com", social}, {"vk.com", social}, {"ok.ru", social},
+        {"pinterest.com", social}, {"tumblr.com", social}, {"snapchat.com", social}, {"threads.net", social},
+        {"t.me", social}, {"telegram.org", social}, {"telegram.me", social}, {"discord.com", social},
+        {"discord.gg", social}, {"whatsapp.com", social}, {"bsky.app", social},
+        {"bing.com", search}, {"yandex.ru", search}, {"yandex.com", search}, {"yandex.uz", search},
+        {"ya.ru", search}, {"duckduckgo.com", search}, {"yahoo.com", search}, {"mail.ru", search},
+        {"baidu.com", search}, {"wikipedia.org", "Umumiy ensiklopediyada kattalar uchun maqolalar ham bor, bolalar uchun Kiddle bor"},
+    };
+    return r;
+}
+
+bool isYoutubeFamily(const std::string& host)
+{
+    return sameOrSub(host, "youtube.com") || sameOrSub(host, "youtu.be") || sameOrSub(host, "youtube-nocookie.com");
+}
+
+} // namespace
+
+bool isAdultHost(const std::string& rawHost)
+{
+    const std::string host = lower(rawHost);
+    // Nomning bo'laklari: "free-casino.bet" -> free, casino, bet
+    std::vector<std::string> parts;
+    std::string cur;
+    for (char ch : host) {
+        if (ch == '.' || ch == '-') {
+            if (!cur.empty()) {
+                parts.push_back(cur);
+            }
+            cur.clear();
+        } else {
+            cur += ch;
+        }
+    }
+    if (!cur.empty()) {
+        parts.push_back(cur);
+    }
+    static const std::vector<std::string> inside = {"porn", "xxx", "hentai", "xvideo", "xhamster", "onlyfans",
+                                                     "redtube", "youporn", "brazzers", "chaturbate", "stripchat",
+                                                     "camsoda", "erotic", "nsfw", "1xbet", "pokerstars"};
+    static const std::vector<std::string> whole = {"sex", "adult", "casino", "bet", "betting", "poker",
+                                                    "dating", "escort", "nude", "nudes", "xxx", "porn"};
+    for (const std::string& p : parts) {
+        if (std::find(whole.begin(), whole.end(), p) != whole.end()) {
+            return true;
+        }
+        for (const std::string& w : inside) {
+            if (p.find(w) != std::string::npos) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+SiteCheck checkSite(const std::string& rawDomain)
+{
+    const std::string d = stripWww(lower(rawDomain));
+    if (d.empty()) {
+        return {SiteCheck::Kind::Refused, {}, "Manzil yaroqsiz"};
+    }
+    if (isAdultHost(d)) {
+        return {SiteCheck::Kind::Refused, {}, "Bu kattalar uchun sayt"};
+    }
+    if (isYoutubeFamily(d)) {
+        return {SiteCheck::Kind::Replaced, "youtubekids.com",
+                "Oddiy YouTube'da kattalar uchun videolar ham bor, shuning uchun uning o'rniga YouTube Kids qo'shildi"};
+    }
+    if (isGoogleHost(d)) {
+        return {SiteCheck::Kind::Refused, {}, "Umumiy qidiruvda kattalar uchun natijalar ham chiqadi, bolalar uchun Kiddle bor"};
+    }
+    for (const Refusal& r : refusals()) {
+        if (sameOrSub(d, r.domain)) {
+            return {SiteCheck::Kind::Refused, {}, r.reason};
+        }
+    }
+    return {SiteCheck::Kind::Ok, d, {}};
+}
+
+std::vector<std::string> sanitizeSites(const std::vector<std::string>& domains)
+{
+    std::vector<std::string> out;
+    for (const std::string& d : domains) {
+        const SiteCheck c = checkSite(d);
+        if (c.kind == SiteCheck::Kind::Refused) {
+            continue;
+        }
+        if (std::find(out.begin(), out.end(), c.domain) == out.end()) {
+            out.push_back(c.domain);
+        }
+    }
+    return out;
+}
+
+bool helperFrameAllowed(const std::string& rawHost, const std::string& path, const std::string& rawFirstParty)
+{
+    const std::string host = stripWww(lower(rawHost));
+    const std::string top = stripWww(lower(rawFirstParty));
+    // YouTube Kids o'z sahifasida YouTube pleyerini ishlatadi — bu Google'ning bolalar mahsuloti.
+    if (sameOrSub(top, "youtubekids.com") && (isYoutubeFamily(host) || sameOrSub(host, "google.com"))) {
+        return true;
+    }
+    if (isYoutubeEmbed(host, path)) {
+        return true;
+    }
+    if ((host == "google.com" || host == "recaptcha.net") && startsWith(path, "/recaptcha/")) {
+        return true;
+    }
+    if (host == "cse.google.com" && sameOrSub(top, "kiddle.co")) {
+        return true;
+    }
+    return false;
+}
+
+bool isAdHost(const std::string& rawHost)
+{
+    static const std::vector<std::string> ads = {
+        "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
+        "syndicatedsearch.goog", "googletagservices.com", "amazon-adsystem.com", "adnxs.com",
+        "taboola.com", "outbrain.com", "criteo.com", "criteo.net", "pubmatic.com", "rubiconproject.com",
+        "openx.net", "adsrvr.org", "moatads.com", "media.net", "adform.net", "smartadserver.com",
+        "teads.tv", "sharethrough.com", "33across.com", "revcontent.com", "mgid.com", "propellerads.com",
+        "popads.net", "popcash.net", "exoclick.com", "trafficjunky.net", "juicyads.com", "adsterra.com",
+        "ads.yahoo.com", "an.yandex.ru", "yandexadexchange.net", "adfox.ru", "advertising.com",
+        "zedo.com", "bidswitch.net", "casalemedia.com", "indexww.com", "yieldmo.com",
+    };
+    return hostAllowed(rawHost, ads);
 }
 
 // ---------------------------------------------------------------- 3. Kunlik vaqt

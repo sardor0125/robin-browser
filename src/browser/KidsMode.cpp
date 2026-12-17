@@ -8,6 +8,8 @@
 #include <QReadLocker>
 #include <QWebEngineDownloadRequest>
 #include <QWebEngineProfile>
+#include <QWebEngineScript>
+#include <QWebEngineScriptCollection>
 #include <QWebEngineSettings>
 #include <QWebEngineUrlRequestInfo>
 #include <QWebEngineUrlRequestInterceptor>
@@ -54,29 +56,48 @@ public:
             return;   // data:, blob: va ichki manzillar — sahifaning o'zi ichida
         }
         const std::string host = toStd(url.host().toLower());
+        const std::string path = toStd(url.path());
+        const std::string top = toStd(info.firstPartyUrl().host().toLower());
         const auto type = info.resourceType();
+        const bool mainFrame = type == QWebEngineUrlRequestInfo::ResourceTypeMainFrame;
+        const bool subFrame = type == QWebEngineUrlRequestInfo::ResourceTypeSubFrame;
+
+        // 1. Kattalar uchun saytlar — har qanday so'rov (rasm, video, skript ham) yopiq.
+        if (kids::isAdultHost(host)) {
+            info.block(true);
+            return;
+        }
+        // 2. Reklama tarmoqlari — hamma sahifada yopiq. YouTube Kids o'z pleyerida faqat
+        //    Google bolalar uchun tekshirgan reklamani ko'rsatadi, uni buzmaslik uchun tegilmaydi.
+        if (kids::isAdHost(host) && !kids::hostAllowed(top, {"youtubekids.com"})) {
+            info.block(true);
+            return;
+        }
 
         bool allowed = false;
         {
             QReadLocker lock(&mode_->lock_);
             allowed = kids::hostAllowed(host, mode_->allowedStd_);
         }
-
-        if (type == QWebEngineUrlRequestInfo::ResourceTypeMainFrame && !allowed) {
+        // 3. Sahifaning o'zi — faqat ro'yxatdagi saytlar.
+        if (mainFrame && !allowed) {
             info.block(true);
             return;
         }
-        if (type == QWebEngineUrlRequestInfo::ResourceTypeSubFrame && !allowed
-            && !kids::helperFrameAllowed(host)) {
+        // 4. Sahifa ichidagi ramka (iframe) — ro'yxatdagi sayt yoki tekshirilgan yordamchi
+        //    (YouTube faqat /embed/ pleyeri, "men robot emasman", Kiddle natijalari).
+        if (subFrame && !allowed && !kids::helperFrameAllowed(host, path, top)) {
             info.block(true);
             return;
         }
 
-        if (type == QWebEngineUrlRequestInfo::ResourceTypeMainFrame
-            || type == QWebEngineUrlRequestInfo::ResourceTypeSubFrame
-            || type == QWebEngineUrlRequestInfo::ResourceTypeXhr) {
-            const kids::SafeSearch ss = kids::enforceSafeSearch(host, toStd(url.path()),
-                                                                toStd(url.query(QUrl::FullyEncoded)));
+        // 5. Qidiruv — har bir saytda majburiy xavfsiz rejim.
+        if (mainFrame || subFrame || type == QWebEngineUrlRequestInfo::ResourceTypeXhr) {
+            const std::string query = toStd(url.query(QUrl::FullyEncoded));
+            kids::SafeSearch ss = kids::enforceSafeSearch(host, path, query);
+            if (!ss.changed && subFrame) {
+                ss = kids::youtubeEmbedQuery(host, path, query);   // 6. YouTube pleyerida tavsiyalar yo'q
+            }
             if (ss.changed) {
                 QUrl safe(url);
                 safe.setQuery(QString::fromStdString(ss.query), QUrl::StrictMode);
@@ -85,6 +106,7 @@ public:
             }
         }
 
+        // 7. YouTube — Google tomonidagi «qat'iy cheklangan rejim».
         if (kids::needsYoutubeRestrict(host)) {
             info.setHttpHeader(QByteArrayLiteral("YouTube-Restrict"), QByteArrayLiteral("Strict"));
         }
@@ -131,6 +153,34 @@ QWebEngineProfile* KidsMode::profile()
     s->setAttribute(QWebEngineSettings::FocusOnNavigationEnabled, true);
     s->setAttribute(QWebEngineSettings::ErrorPageEnabled, false);
 
+    // YouTube pleyeri ichida video tugagach yoki to'xtaganda chiqadigan «boshqa videolar» oynalari,
+    // YouTube'ga o'tish tugmasi va sarlavha havolasi yashiriladi. Faqat /embed/ pleyerida ishlaydi.
+    QWebEngineScript hideEnd;
+    hideEnd.setName(QStringLiteral("robin-kids-youtube-embed"));
+    hideEnd.setInjectionPoint(QWebEngineScript::DocumentCreation);
+    hideEnd.setWorldId(QWebEngineScript::ApplicationWorld);
+    hideEnd.setRunsOnSubFrames(true);
+    hideEnd.setSourceCode(QStringLiteral(R"JS(
+(function () {
+  var h = location.hostname.replace(/^www\./, '');
+  if ((h !== 'youtube.com' && h !== 'youtube-nocookie.com') || location.pathname.indexOf('/embed/') !== 0) return;
+  var css = '.ytp-pause-overlay,.ytp-endscreen-content,.ytp-ce-element,.ytp-suggestion-set,' +
+            '.ytp-videowall-still,.ytp-more-videos-view,.ytp-youtube-button,.ytp-title-link,' +
+            '.ytp-impression-link,.ytp-watermark,.ytp-show-cards-title,.ytp-cards-button' +
+            '{display:none!important;visibility:hidden!important;pointer-events:none!important}';
+  function add() {
+    var root = document.head || document.documentElement;
+    if (!root) { document.addEventListener('readystatechange', add, {once: true}); return; }
+    var st = document.createElement('style');
+    st.id = 'robin-kids-style';
+    st.textContent = css;
+    root.appendChild(st);
+  }
+  add();
+})();
+)JS"));
+    profile_->scripts()->insert(hideEnd);
+
     interceptor_ = new KidsInterceptor(this);
     profile_->setUrlRequestInterceptor(interceptor_);
 
@@ -165,7 +215,16 @@ QStringList KidsMode::allowedSites() const
         }
         return out;
     }
-    return ini().value(kSites).toStringList();
+    // Saqlangan ro'yxat ham tekshiriladi: eski versiyada qo'shilgan umumiy saytlar bu yerda tushib qoladi.
+    std::vector<std::string> v;
+    for (const QString& s : ini().value(kSites).toStringList()) {
+        v.push_back(toStd(s));
+    }
+    QStringList out;
+    for (const std::string& d : kids::sanitizeSites(v)) {
+        out << QString::fromStdString(d);
+    }
+    return out;
 }
 
 void KidsMode::storeSites(const QStringList& sites)
@@ -176,12 +235,23 @@ void KidsMode::storeSites(const QStringList& sites)
     emit changed();
 }
 
-QString KidsMode::addSite(const QString& input)
+QString KidsMode::addSite(const QString& input, QString* note)
 {
-    const QString d = QString::fromStdString(kids::normalizeDomain(toStd(input.trimmed())));
-    if (d.isEmpty()) {
+    if (note) {
+        note->clear();
+    }
+    const std::string clean = kids::normalizeDomain(toStd(input.trimmed()));
+    if (clean.empty()) {
         return {};
     }
+    const kids::SiteCheck check = kids::checkSite(clean);
+    if (note) {
+        *note = QString::fromStdString(check.reason);
+    }
+    if (check.kind == kids::SiteCheck::Kind::Refused) {
+        return {};
+    }
+    const QString d = QString::fromStdString(check.domain);
     QStringList sites = allowedSites();
     if (!sites.contains(d)) {
         sites << d;

@@ -6,6 +6,7 @@
 //      "scratch.mit.edu/projects" ochiladi, "mit.edu" esa yo'q.
 //   2. Xavfsiz qidiruv: Google, Bing va DuckDuckGo so'rovlariga majburiy
 //      «xavfsiz qidiruv» belgisi qo'shiladi; YouTube'ga «cheklangan rejim» sarlavhasi.
+//      Oddiy YouTube, ijtimoiy tarmoqlar va umumiy qidiruv ro'yxatga qo'shilmaydi; reklama tarmoqlari yopiq.
 //   3. Kunlik vaqt: bugun qancha ishlatilgani, qancha qolgani, yangi kun boshlanishi.
 //
 // Hech narsa internetga yuborilmaydi: hammasi kompyuterning o'zida hisoblanadi.
@@ -25,9 +26,32 @@ std::string normalizeDomain(const std::string& input);
 // host ro'yxatdagi domenlardan biriga tengmi yoki uning subdomenimi.
 bool hostAllowed(const std::string& host, const std::vector<std::string>& allowed);
 
-// Ruxsatli sahifa ichiga joylangan yordamchi freymlar (masalan YouTube video pleyeri,
-// "men robot emasman" tekshiruvi). Ular faqat sahifa ICHIDA ochiladi — bola ularga alohida o'ta olmaydi.
-bool helperFrameAllowed(const std::string& host);
+// Bolalar ro'yxatiga qo'shib bo'lmaydigan umumiy saytlar: oddiy YouTube, ijtimoiy tarmoqlar,
+// umumiy video saytlar va umumiy qidiruv tizimlari. Ularda kattalar uchun narsalar ham bor.
+struct SiteCheck {
+    enum class Kind { Ok, Replaced, Refused };
+    Kind kind = Kind::Ok;
+    std::string domain;     // Ok: o'zi; Replaced: bolalar varianti (masalan youtubekids.com); Refused: bo'sh
+    std::string reason;     // Replaced/Refused bo'lsa — kattalarga qisqa o'zbekcha izoh
+};
+SiteCheck checkSite(const std::string& domain);
+// Saqlangan ro'yxatni tozalaydi: umumiy saytlar olib tashlanadi yoki bolalar variantiga almashadi,
+// takrorlar olib tashlanadi. Eski versiyada qo'shilgan "youtube.com" ham shu yerda tushib qoladi.
+std::vector<std::string> sanitizeSites(const std::vector<std::string>& domains);
+
+// Ruxsatli sahifa ICHIDAGI yordamchi freym (iframe) yuklanishi mumkinmi:
+//   - YouTube faqat "/embed/" pleyeri (videoning o'zi, kanal yoki tavsiyalar sahifasi emas);
+//   - "men robot emasman" tekshiruvi faqat "/recaptcha/" yo'lida;
+//   - Kiddle qidiruv natijalari (cse.google.com) faqat Kiddle sahifasi ichida.
+// firstPartyHost — yuqoridagi asosiy sahifaning hosti.
+bool helperFrameAllowed(const std::string& host, const std::string& path, const std::string& firstPartyHost);
+
+// Nomidan kattalar uchun ekani aniq ko'rinadigan sayt (porn, casino, bet ...). Bunday manzilga
+// bolalar bo'limida hech qanday so'rov yuborilmaydi va u ro'yxatga ham qo'shilmaydi.
+bool isAdultHost(const std::string& host);
+
+// Reklama tarmog'i manzili: bolalar bo'limida bunday so'rovlar umuman yuborilmaydi.
+bool isAdHost(const std::string& host);
 
 // Boshlang'ich ro'yxat: bolalar uchun mo'ljallangan taniqli saytlar.
 struct StarterSite {
@@ -53,6 +77,12 @@ SafeSearch enforceSafeSearch(const std::string& host, const std::string& path, c
 
 // YouTube'ga "YouTube-Restrict: Strict" sarlavhasi kerakmi.
 bool needsYoutubeRestrict(const std::string& host);
+
+// YouTube "/embed/" pleyeriga qo'shimcha belgilar: rel=0 (boshqa kanallarning videolari
+// tavsiya qilinmaydi), iv_load_policy=3 (video ustidagi izohlar yo'q), modestbranding=1.
+// Qaytadi: o'zgargan query yoki changed=false.
+SafeSearch youtubeEmbedQuery(const std::string& host, const std::string& path, const std::string& query);
+bool isYoutubeEmbed(const std::string& host, const std::string& path);
 
 // ---------------------------------------------------------------- 3. Kunlik vaqt
 

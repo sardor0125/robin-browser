@@ -1,4 +1,4 @@
-// «Bolalar bo'limi» qoidalari sinovlari (Qt talab qilinmaydi).
+// «Robin Kids» qoidalari sinovlari (Qt talab qilinmaydi).
 //
 // Ishlatish:
 //   robin_kids_tests <sinov_nomi>   — bitta sinov
@@ -68,11 +68,20 @@ void ruxsatli_saytlar()
     TEKSHIR(!hostAllowed("youtube.com", r));
     TEKSHIR(!hostAllowed("", r));
     TEKSHIR(!hostAllowed("code.org", {}));
-    // Yordamchi freymlar
-    TEKSHIR(helperFrameAllowed("www.youtube.com"));
-    TEKSHIR(helperFrameAllowed("www.google.com"));
-    TEKSHIR(!helperFrameAllowed("ads.example.com"));
-    TEKSHIR(!helperFrameAllowed("vimeo.com"));            // faqat pleyer, sayt emas
+    // Yordamchi freymlar: faqat aniq yo'llar
+    TEKSHIR(helperFrameAllowed("www.youtube.com", "/embed/abc123", "scratch.mit.edu"));
+    TEKSHIR(helperFrameAllowed("www.youtube-nocookie.com", "/embed/abc123", "khanacademy.org"));
+    TEKSHIR(!helperFrameAllowed("www.youtube.com", "/watch", "scratch.mit.edu"));      // video sahifasi emas
+    TEKSHIR(!helperFrameAllowed("www.youtube.com", "/", "scratch.mit.edu"));
+    TEKSHIR(!helperFrameAllowed("www.youtube.com", "/embed/", "scratch.mit.edu"));     // bo'sh embed
+    TEKSHIR(!helperFrameAllowed("m.youtube.com", "/embed/abc", "scratch.mit.edu"));
+    TEKSHIR(helperFrameAllowed("www.google.com", "/recaptcha/api2/anchor", "code.org"));
+    TEKSHIR(!helperFrameAllowed("www.google.com", "/search", "code.org"));             // qidiruv ramkada ham yo'q
+    TEKSHIR(helperFrameAllowed("cse.google.com", "/cse", "www.kiddle.co"));
+    TEKSHIR(!helperFrameAllowed("cse.google.com", "/cse", "code.org"));                // faqat Kiddle ichida
+    TEKSHIR(helperFrameAllowed("www.youtube.com", "/watch", "www.youtubekids.com"));   // YouTube Kids o'zi
+    TEKSHIR(!helperFrameAllowed("ads.example.com", "/", "code.org"));
+    TEKSHIR(!helperFrameAllowed("player.vimeo.com", "/video/1", "code.org"));
     // Boshlang'ich ro'yxat: har bir domen o'zi toza va manzili o'sha domenda
     TEKSHIR(starterSites().size() >= 6);
     for (const auto& s : starterSites()) {
@@ -83,6 +92,81 @@ void ruxsatli_saytlar()
         TEKSHIR(!s.name.empty() && !s.about.empty() && !s.glyph.empty());
     }
     TENG(starterDomains().size(), starterSites().size());
+}
+
+void umumiy_saytlar()
+{
+    // Oddiy YouTube — YouTube Kids bilan almashadi
+    SiteCheck c = checkSite("youtube.com");
+    TEKSHIR(c.kind == SiteCheck::Kind::Replaced);
+    TENG(c.domain, std::string("youtubekids.com"));
+    TEKSHIR(!c.reason.empty());
+    TEKSHIR(checkSite("m.youtube.com").kind == SiteCheck::Kind::Replaced);
+    TEKSHIR(checkSite("youtu.be").kind == SiteCheck::Kind::Replaced);
+    // Ijtimoiy tarmoq, umumiy qidiruv, kattalar saytlari — rad
+    for (const char* d : {"tiktok.com", "www.instagram.com", "m.facebook.com", "x.com", "reddit.com", "t.me",
+                          "google.com", "google.co.uz", "images.google.ru", "bing.com", "yandex.ru",
+                          "duckduckgo.com", "en.wikipedia.org", "vimeo.com", "porn-site.com", "free.casino",
+                          "best-bet.uz", "xvideos.com"}) {
+        const SiteCheck r = checkSite(d);
+        if (r.kind != SiteCheck::Kind::Refused || !r.domain.empty() || r.reason.empty()) {
+            std::cerr << "  rad etilishi kerak edi: " << d << "\n";
+            ++xatolar;
+        }
+    }
+    // Bolalar saytlari va o'xshash nomlar — joyida
+    for (const char* d : {"youtubekids.com", "scratch.mit.edu", "kiddle.co", "code.org", "alphabet.com",
+                          "sussex.ac.uk", "notgoogle.com", "betterworld.org"}) {
+        const SiteCheck r = checkSite(d);
+        if (r.kind != SiteCheck::Kind::Ok || r.domain != d) {
+            std::cerr << "  qabul qilinishi kerak edi: " << d << "\n";
+            ++xatolar;
+        }
+    }
+    // Eski ro'yxatni tozalash
+    const std::vector<std::string> eski = {"code.org", "youtube.com", "google.com", "youtubekids.com", "tiktok.com",
+                                           "kiddle.co"};
+    const std::vector<std::string> yangi = {"code.org", "youtubekids.com", "kiddle.co"};
+    TEKSHIR(sanitizeSites(eski) == yangi);
+    // Boshlang'ich ro'yxatdagi hamma sayt tekshiruvdan o'tadi
+    for (const auto& s : starterSites()) {
+        TEKSHIR(checkSite(s.domain).kind == SiteCheck::Kind::Ok);
+    }
+}
+
+void reklama_va_kattalar()
+{
+    TEKSHIR(isAdHost("googleads.g.doubleclick.net"));
+    TEKSHIR(isAdHost("pagead2.googlesyndication.com"));
+    TEKSHIR(isAdHost("syndicatedsearch.goog"));
+    TEKSHIR(isAdHost("cdn.taboola.com"));
+    TEKSHIR(!isAdHost("scratch.mit.edu"));
+    TEKSHIR(!isAdHost("www.youtube.com"));
+    TEKSHIR(!isAdHost("notdoubleclick.net"));
+    TEKSHIR(isAdultHost("www.pornhub.com"));
+    TEKSHIR(isAdultHost("cdn.xvideos-cdn.com"));
+    TEKSHIR(isAdultHost("sex.example.com"));
+    TEKSHIR(isAdultHost("my-casino.uz"));
+    TEKSHIR(!isAdultHost("sussex.ac.uk"));
+    TEKSHIR(!isAdultHost("alphabet.com"));
+    TEKSHIR(!isAdultHost("scratch.mit.edu"));
+    TEKSHIR(!isAdultHost("essex.gov.uk"));
+}
+
+void youtube_pleyer()
+{
+    SafeSearch e = youtubeEmbedQuery("www.youtube.com", "/embed/abc", "autoplay=1");
+    TEKSHIR(e.changed);
+    TENG(e.query, std::string("autoplay=1&rel=0&iv_load_policy=3&modestbranding=1"));
+    e = youtubeEmbedQuery("www.youtube.com", "/embed/abc", "rel=1&iv_load_policy=1");
+    TEKSHIR(e.changed);
+    TENG(e.query, std::string("rel=0&iv_load_policy=3&modestbranding=1"));
+    // Allaqachon to'g'ri — qayta yo'naltirish halqasi bo'lmaydi
+    TEKSHIR(!youtubeEmbedQuery("www.youtube.com", "/embed/abc", "rel=0&iv_load_policy=3&modestbranding=1").changed);
+    TEKSHIR(!youtubeEmbedQuery("www.youtube.com", "/watch", "v=abc").changed);
+    TEKSHIR(!youtubeEmbedQuery("example.com", "/embed/abc", "").changed);
+    TEKSHIR(isYoutubeEmbed("youtube-nocookie.com", "/embed/x"));
+    TEKSHIR(!isYoutubeEmbed("youtube.com", "/embedx"));
 }
 
 void xavfsiz_qidiruv()
@@ -171,6 +255,9 @@ const std::map<std::string, std::function<void()>>& sinovlar()
         {"domen_tozalash", domen_tozalash},
         {"ruxsatli_saytlar", ruxsatli_saytlar},
         {"xavfsiz_qidiruv", xavfsiz_qidiruv},
+        {"umumiy_saytlar", umumiy_saytlar},
+        {"reklama_va_kattalar", reklama_va_kattalar},
+        {"youtube_pleyer", youtube_pleyer},
         {"kunlik_vaqt", kunlik_vaqt},
     };
     return s;

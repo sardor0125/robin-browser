@@ -38,11 +38,12 @@ KidsSettings::KidsSettings(QWidget* parent)
         l->addWidget(lab);
     };
 
-    muted(tr("Bolalar uchun alohida, sodda oyna: faqat ro'yxatdagi saytlar ochiladi, qidiruv xavfsiz rejimda, "
-             "YouTube cheklangan rejimda, fayl yuklab olinmaydi. Kirish ham, chiqish ham bitta tugma."));
-    auto* open = new QPushButton(tr("Bolalar bo'limini ochish"), this);
+    muted(tr("Bolalar uchun alohida, sodda oyna. Har bir sahifa tekshiriladi: faqat ro'yxatdagi saytlar ochiladi, "
+             "ularning ichidagi begona ramkalar, reklama va kattalar saytlari yopiq, qidiruv xavfsiz rejimda, "
+             "fayl yuklab olinmaydi. Kirish ham, chiqish ham bitta tugma."));
+    auto* open = new QPushButton(tr("Robin Kids'ni ochish"), this);
     open->setObjectName(QStringLiteral("KidsOpen"));
-    open->setAccessibleName(tr("Bolalar bo'limini ochish"));
+    open->setAccessibleName(tr("Robin Kids'ni ochish"));
     l->addWidget(open);
     connect(open, &QPushButton::clicked, this, [] { KidsWindow::enter(); });
 
@@ -76,13 +77,16 @@ KidsSettings::KidsSettings(QWidget* parent)
     l->addLayout(siteBtns);
 
     auto doAdd = [this] {
-        const QString d = KidsMode::instance().addSite(input_->text());
+        QString note;
+        const QString d = KidsMode::instance().addSite(input_->text(), &note);
         if (d.isEmpty()) {
-            emit message(tr("Sayt manzili tushunarsiz. Masalan: scratch.mit.edu"));
+            emit message(note.isEmpty() ? tr("Sayt manzili tushunarsiz. Masalan: scratch.mit.edu")
+                                        : tr("Qo'shilmadi. %1.").arg(note));
             return;
         }
         input_->clear();
-        emit message(tr("«%1» bolalar ro'yxatiga qo'shildi").arg(d));
+        emit message(note.isEmpty() ? tr("«%1» Robin Kids ro'yxatiga qo'shildi").arg(d)
+                                    : tr("%1.").arg(note));
     };
     connect(add, &QPushButton::clicked, this, doAdd);
     connect(input_, &QLineEdit::returnPressed, this, doAdd);
@@ -98,7 +102,7 @@ KidsSettings::KidsSettings(QWidget* parent)
     auto* limitLab = new QLabel(tr("Kunlik vaqt:"), this);
     limit_ = new QComboBox(this);
     limit_->setObjectName(QStringLiteral("KidsLimit"));
-    limit_->setAccessibleName(tr("Bolalar bo'limi uchun kunlik vaqt"));
+    limit_->setAccessibleName(tr("Robin Kids uchun kunlik vaqt"));
     limit_->addItem(tr("Cheklanmagan"), 0);
     for (int m : {30, 60, 90, 120}) {
         limit_->addItem(QString::fromStdString(kids::remainingText(m * 60)), m);
@@ -137,7 +141,7 @@ KidsSettings::KidsSettings(QWidget* parent)
     caption(tr("Oxirgi ochilgan sahifalar:"));
     history_ = new QListWidget(this);
     history_->setObjectName(QStringLiteral("KidsHistory"));
-    history_->setAccessibleName(tr("Bolalar bo'limida oxirgi ochilgan sahifalar"));
+    history_->setAccessibleName(tr("Robin Kids'da oxirgi ochilgan sahifalar"));
     history_->setMaximumHeight(170);
     history_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     history_->setTextElideMode(Qt::ElideRight);
@@ -151,7 +155,7 @@ KidsSettings::KidsSettings(QWidget* parent)
     l->addLayout(clearRow);
     connect(clear, &QPushButton::clicked, this, [] { KidsMode::instance().clearHistory(); });
     muted(tr("Ro'yxat, vaqt va tarix faqat shu kompyuterda saqlanadi, hech qayerga yuborilmaydi. "
-             "Bolalar bo'limi oddiy Robin tarixi, xatcho'plari va kirishlaridan alohida."));
+             "Robin Kids oddiy Robin tarixi, xatcho'plari va kirishlaridan alohida."));
 
     fillSites();
     fillHistory();

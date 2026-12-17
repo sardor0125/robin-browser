@@ -89,12 +89,37 @@ Barcha sinovlar vaqtinchalik profilda ishlaydi va internetga chiqmaydi: sinov ic
 
 ---
 
-## 1d. Bolalar bo‘limi (qo‘shimcha funksiya, 2026-12-17)
+## 1d. Robin Kids (qo‘shimcha funksiya, 2026-12-17)
 
-Oddiy brauzer o‘zgarmaydi: bo‘lim faqat «…» menyusidagi «Bolalar bo‘limi» bandi (yoki Ctrl+K → «Bolalar bo‘limini ochish», Sozlamalar → «BOLALAR BO‘LIMI» → «Bolalar bo‘limini ochish») orqali ochiladi. Kirish ham, chiqish ham bitta tugma, PIN yoki parol yo‘q (sizning so‘rovingiz).
+Oddiy brauzer o‘zgarmaydi: Robin Kids faqat «…» menyusidagi «Robin Kids» bandi (yoki Ctrl+K → «Robin Kids'ni ochish», Sozlamalar → «ROBIN KIDS» → «Robin Kids'ni ochish») orqali ochiladi. Kirish ham, chiqish ham bitta tugma, PIN yoki parol yo‘q (sizning so‘rovingiz).
+
+Maqsad: Robin Kids’da faqat bolalar uchun narsalar chiqadi. Himoya bitta saytga emas, **Robin Kids’da ochiladigan har bir sahifa va undagi har bir so‘rovga** ishlaydi:
 
 | Nima | Qanday ishlaydi |
 |---|---|
+| Alohida oyna | O‘z ko‘rinishi bor (yorug‘, katta plitkalar), oddiy oynalar yashirinadi. «Robin Kids'dan chiqish» bosilsa oddiy oynalar qaytadi. X bilan yopilsa, keyingi safar Robin yana Robin Kids’dan ochiladi |
+| Faqat ro‘yxatdagi saytlar | Sahifaning o‘zi faqat ro‘yxatdagi sayt (va uning subdomeni) bo‘lsa ochiladi: YouTube Kids, Scratch, Khan Academy, Code.org, PBS Kids, NatGeo Kids, NASA Space Place, Starfall, Kiddle. Boshqa sayt — havola, skript, orqaga tugmasi yoki yangi oyna orqali ham — ochilmaydi, «Bu sahifa Robin Kids ro‘yxatida yo‘q» chiqadi |
+| Umumiy saytlar ro‘yxatga qo‘shilmaydi | Oddiy YouTube (youtube.com, youtu.be) yozilsa, o‘rniga YouTube Kids qo‘shiladi. Ijtimoiy tarmoqlar (TikTok, Instagram, Facebook, X, Telegram, Reddit va boshq.), umumiy video saytlar (Vimeo, Twitch, Rutube…), umumiy qidiruv (Google, Bing, Yandex, DuckDuckGo) va Vikipediya rad etiladi, kattalarga sababi aytiladi. Eski versiyada qo‘shilgan bo‘lsa ham ishlamaydi |
+| Sayt ichidagi ramkalar | Ruxsatli sahifa ichidagi begona ramka (iframe) yuklanmaydi. Istisno faqat: YouTube video pleyeri (`/embed/`), «men robot emasman» tekshiruvi (`/recaptcha/`), Kiddle ichidagi natijalar |
+| YouTube pleyeri | Boshqa saytdagi YouTube pleyeri «qat’iy cheklangan rejim»da, boshqa kanallar tavsiyasisiz (`rel=0`), video ustidagi izohlarsiz ochiladi. Video tugaganda yoki to‘xtaganda chiqadigan «boshqa videolar», «YouTube’da ochish» tugmasi va sarlavha havolasi yashiriladi. Oddiy YouTube sahifasiga o‘tib bo‘lmaydi |
+| Reklama | Reklama tarmoqlari (Google Ads, DoubleClick, Taboola, Criteo va 40 ga yaqin boshqasi) hamma sahifada yopiq. Istisno: YouTube Kids o‘z pleyeri (Google bolalar uchun tekshirgan reklama) |
+| Kattalar saytlari | Nomidan kattalar uchun ekani aniq ko‘rinadigan manzillarga (porn, xxx, casino, bet va h.k.) hech qanday so‘rov — rasm, video, skript ham — yuborilmaydi, ular ro‘yxatga ham qo‘shilmaydi |
+| Xavfsiz qidiruv | Bosh sahifadagi qidiruv Kiddle orqali. Google/Bing/DuckDuckGo so‘rovlariga xavfsiz qidiruv belgisi majburan qo‘shiladi (ramka ichida bo‘lsa ham) |
+| Cheklovlar | Fayl yuklab olinmaydi, kamera/mikrofon/joylashuv/bildirishnoma ruxsatlari berilmaydi, qalqib chiquvchi oynalar yo‘q. Robin Kids cookie va keshi oddiy brauzerdan alohida |
+| Kunlik vaqt | Cheklanmagan / 30 / 60 / 90 / 120 daqiqa. Yuqorida «Qoldi: …» ko‘rinadi, 5 daqiqa qolganda ogohlantiradi, tugaganda sahifa yopilib «Bugungi vaqt tugadi» chiqadi. Ertasi kuni noldan boshlanadi |
+| Kattalar sozlamasi | Sozlamalar → «ROBIN KIDS»: saytlar qo‘shish/olib tashlash, boshlang‘ich ro‘yxat, kunlik vaqt, bugungini nollash, oxirgi ochilgan sahifalar (100 tagacha, shu kompyuterda) va ularni tozalash |
+
+Kod: qoidalar `src/core/KidsRules.*` (sinov: `bolalar_*`, 7 ta), filtr va sozlamalar `src/browser/KidsMode.*`, oyna `src/ui/KidsWindow.*`, `KidsHome.*`, `KidsSettings.*`, ranglar va shakllar alohida `src/ui/KidsTheme.*`. GUI sinov: `test_kids` (10 holat). Skrinshotlar: `tests/gui/shots_kids.cpp`.
+
+**Hech bir brauzer filtri kafolat bera olmaydigan narsalar:**
+
+- Ruxsatli sayt ichida foydalanuvchilar o‘zi joylagan narsalar (masalan Scratch’dagi boshqa bolalarning loyihalari va izohlari) — ularni sayt o‘zi tekshiradi.
+- YouTube Kids ichida nima chiqishi — Google’ning o‘z tekshiruvi. Kattalar YouTube Kids sozlamalarida yosh guruhini («Kichik» yoki «O‘rta») tanlab, qidiruvni o‘chirib qo‘yishi mumkin.
+- Kattalar ro‘yxatga qo‘shgan boshqa sayt — Robin uning ichini tekshira olmaydi, faqat umumiy saytlarni va nomidan kattalar uchun ekani ko‘rinadiganlarni rad etadi.
+- PIN yo‘q (sizning so‘rovingiz), shuning uchun bola «Robin Kids'dan chiqish» tugmasini o‘zi bosishi mumkin.
+- Haqiqiy saytlar (internet yo‘q joyda sinalgan) va sizning kompyuteringiz hali tekshirilmagan.
+
+---|---|
 | Alohida oyna | O‘z ko‘rinishi bor (yorug‘, katta plitkalar), oddiy oynalar yashirinadi. «Bolalar bo‘limidan chiqish» bosilsa oddiy oynalar qaytadi. X bilan yopilsa, keyingi safar Robin yana bolalar bo‘limidan ochiladi |
 | Ruxsatli saytlar | Faqat ro‘yxatdagi saytlar (va ularning subdomenlari) ochiladi: YouTube Kids, Scratch, Khan Academy, Code.org, PBS Kids, NatGeo Kids, NASA Space Place, Starfall, Kiddle. Boshqa sayt — havola, skript, orqaga tugmasi yoki ichki ramka orqali ham — ochilmaydi, «Bu sahifa bolalar ro‘yxatida yo‘q» chiqadi. Yangi oyna ochadigan havolalar shu oynaning o‘zida ochiladi |
 | Xavfsiz qidiruv | Bosh sahifadagi qidiruv Kiddle orqali. Google/Bing/DuckDuckGo ro‘yxatga qo‘shilsa ham xavfsiz qidiruv majburan yoqiladi, YouTube cheklangan rejimda ochiladi |

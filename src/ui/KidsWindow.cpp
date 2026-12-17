@@ -186,7 +186,7 @@ KidsWindow::KidsWindow()
 {
     setAttribute(Qt::WA_DeleteOnClose);
     setObjectName(QStringLiteral("KidsRoot"));
-    setWindowTitle(tr("Robin Bolalar"));
+    setWindowTitle(tr("Robin Kids"));
     setWindowIcon(QIcon(QStringLiteral(":/robin/assets/Robin.ico")));
     setMinimumSize(760, 560);
     setStyleSheet(kt::styleSheet());
@@ -270,7 +270,7 @@ KidsWindow::KidsWindow()
 #endif
 
     connect(&KidsMode::instance(), &KidsMode::downloadBlocked, this, [this](const QString&) {
-        showToast(tr("Bolalar bo'limida fayl yuklab olinmaydi."));
+        showToast(tr("Robin Kids'da fayl yuklab olinmaydi."));
     });
     connect(&KidsMode::instance(), &KidsMode::changed, this, &KidsWindow::updateClock);
 
@@ -309,7 +309,7 @@ QWidget* KidsWindow::buildBar()
     logo->setPixmap(Icons::logo(40, devicePixelRatioF()));
     logo->setAccessibleName(tr("Robin"));
     h->addWidget(logo);
-    auto* name = new QLabel(tr("Robin Bolalar"), bar);
+    auto* name = new QLabel(tr("Robin Kids"), bar);
     name->setFont(kt::font(20, QFont::Bold));
     h->addWidget(name);
     h->addSpacing(14);
@@ -344,11 +344,11 @@ QWidget* KidsWindow::buildBar()
     time_->setFont(kt::font(14, QFont::DemiBold));
     h->addWidget(time_);
 
-    exit_ = new QPushButton(tr("Bolalar bo'limidan chiqish"), bar);
+    exit_ = new QPushButton(tr("Robin Kids'dan chiqish"), bar);
     exit_->setObjectName(QStringLiteral("KidsExit"));
     exit_->setFont(kt::font(15, QFont::DemiBold));
     exit_->setCursor(Qt::PointingHandCursor);
-    exit_->setAccessibleName(tr("Bolalar bo'limidan chiqish"));
+    exit_->setAccessibleName(tr("Robin Kids'dan chiqish"));
     exit_->setToolTip(tr("Oddiy Robin oynasiga qaytish"));
     h->addWidget(exit_);
     connect(exit_, &QPushButton::clicked, this, [] { KidsWindow::leave(); });

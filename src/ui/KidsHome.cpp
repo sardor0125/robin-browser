@@ -157,7 +157,7 @@ KidsHome::KidsHome(QWidget* parent)
     search_ = new QLineEdit(content);
     search_->setObjectName(QStringLiteral("KidsSearch"));
     search_->setPlaceholderText(tr("Nima haqida bilmoqchisan? Yoz va Enter bos"));
-    search_->setAccessibleName(tr("Bolalar uchun xavfsiz qidiruv"));
+    search_->setAccessibleName(tr("Robin Kids: xavfsiz qidiruv"));
     search_->setFont(kt::font(17));
     search_->setMaximumWidth(620);
     search_->setMinimumWidth(320);
@@ -327,7 +327,7 @@ void KidsNotice::showBlocked(const QUrl& url)
 {
     kind_ = Kind::Blocked;
     logo_->setPixmap(Icons::logo(96, devicePixelRatioF()));
-    title_->setText(tr("Bu sahifa bolalar ro'yxatida yo'q"));
+    title_->setText(tr("Bu sahifa Robin Kids ro'yxatida yo'q"));
     text_->setText(tr("Kattalardan uni ro'yxatga qo'shishni so'ra. Hozircha boshqa qiziq narsani tanla!"));
     site_->setText(url.host().isEmpty() ? QString() : url.host());
     site_->setVisible(!url.host().isEmpty());
@@ -341,7 +341,7 @@ void KidsNotice::showTimeUp()
     logo_->setPixmap(Icons::logo(96, devicePixelRatioF()));
     title_->setText(tr("Bugungi vaqt tugadi"));
     text_->setText(tr("Bugun internetda yetarlicha vaqt o'tkazding. Ko'zlaringga dam ber, ertaga yana davom etamiz!"));
-    site_->setText(tr("Kattalar vaqtni Robin sozlamalaridagi «Bolalar bo'limi» qismida o'zgartirishi mumkin."));
+    site_->setText(tr("Kattalar vaqtni Robin sozlamalaridagi «Robin Kids» qismida o'zgartirishi mumkin."));
     site_->setVisible(true);
     back_->setVisible(false);
     home_->setVisible(false);
