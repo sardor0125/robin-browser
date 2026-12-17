@@ -41,6 +41,8 @@ add_library(robin_browser STATIC
     browser/WebPage.h               browser/WebPage.cpp
     browser/WebView.h               browser/WebView.cpp
     ui/BrowserWindow.h              ui/BrowserWindow.cpp
+    ui/BrowserWindowMemory.cpp
+    ui/BrowserWindowSession.cpp
     ui/SessionKeeper.h              ui/SessionKeeper.cpp
     ui/Notice.h                     ui/Notice.cpp
     ui/CaptureController.h          ui/CaptureController.cpp

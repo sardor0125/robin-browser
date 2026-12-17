@@ -231,6 +231,26 @@ QUrl cleanUrl(const QUrl& url)
     return u;
 }
 
+bool samePage(const QUrl& loaded, const QString& target)
+{
+    const QUrl a = cleanUrl(loaded);
+    const QUrl b(target);
+    auto path = [](const QUrl& u) {
+        QString p = u.path();
+        while (p.endsWith(QLatin1Char('/'))) {
+            p.chop(1);
+        }
+        return p;
+    };
+    return a.host().compare(b.host(), Qt::CaseInsensitive) == 0 && path(a) == path(b) && a.query() == b.query();
+}
+
+bool canReopen(const QUrl& url)
+{
+    const QString sx = url.scheme().toLower();
+    return url.isValid() && (sx == QLatin1String("http") || sx == QLatin1String("https") || sx == QLatin1String("file"));
+}
+
 bool isSensitiveUrl(const QUrl& url)
 {
     const QString scheme = url.scheme().toLower();

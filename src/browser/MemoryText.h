@@ -31,6 +31,10 @@ Snippet snippet(const QString& text, const QString& userQuery, int radius = 90);
 
 QUrl cleanUrl(const QUrl& url);
 bool isSensitiveUrl(const QUrl& url);
+// Yuklangan sahifa eslab qolingan manzilning o'zimi (host katta-kichik harfsiz, oxirgi "/" farqsiz, so'rov bir xil).
+bool samePage(const QUrl& loaded, const QString& target);
+// Guruhdan qayta ochsa bo'ladigan manzil: yaroqli va faqat http, https yoki file.
+bool canReopen(const QUrl& url);
 // Sayt kaliti: host (www. siz), mahalliy fayllar uchun "file".
 QString siteKey(const QUrl& url);
 

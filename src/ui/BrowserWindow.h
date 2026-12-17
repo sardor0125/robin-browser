@@ -209,7 +209,6 @@ private:
     MemoryCapture* memory_ = nullptr;
     QTimer* placeTimer_ = nullptr;
     QHash<BrowserTab*, MemoryTarget> pendingRestore_;
-    static bool sameMemoryPage(const QUrl& loaded, const QString& target);
     int memoryDelayMs_ = 1500;
 
     bool webFullScreen_ = false;

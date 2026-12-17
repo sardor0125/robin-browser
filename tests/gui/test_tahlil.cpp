@@ -28,6 +28,7 @@
 #include "MemoryCapture.h"
 #include "MemoryPanel.h"
 #include "MemoryStore.h"
+#include "MemoryText.h"
 #include "Notice.h"
 #include "SiteStyleStore.h"
 #include "Storage.h"
@@ -810,6 +811,59 @@ private slots:
         QVERIFY(lbl);
         QCOMPARE(lbl->text(), buildinfo::label());
         QVERIFY(lbl->accessibleName().contains(buildinfo::version()));
+    }
+
+    // J06: BrowserWindow bo'laklarga ajratildi (xotira amallari, varaq yopish va seans).
+    // Ajratilgan qoidalar va xatti-harakat o'zgarmaganini qulflaymiz.
+    void j06_ajratilganQismlar()
+    {
+        // Xotira qoidalari endi memtext:: da.
+        QVERIFY(memtext::samePage(QUrl(QStringLiteral("https://Example.com/a/b/#qism")), QStringLiteral("https://example.com/a/b")));
+        QVERIFY(memtext::samePage(QUrl(QStringLiteral("https://example.com/a?x=1")), QStringLiteral("https://example.com/a/?x=1")));
+        QVERIFY(!memtext::samePage(QUrl(QStringLiteral("https://example.com/a?x=1")), QStringLiteral("https://example.com/a?x=2")));
+        QVERIFY(!memtext::samePage(QUrl(QStringLiteral("https://example.org/a")), QStringLiteral("https://example.com/a")));
+        QVERIFY(memtext::canReopen(QUrl(QStringLiteral("https://example.com/"))));
+        QVERIFY(memtext::canReopen(QUrl(QStringLiteral("HTTP://example.com/"))));
+        QVERIFY(memtext::canReopen(QUrl::fromLocalFile(QStringLiteral("/tmp/a.html"))));
+        QVERIFY(!memtext::canReopen(QUrl(QStringLiteral("javascript:alert(1)"))));
+        QVERIFY(!memtext::canReopen(QUrl(QStringLiteral("data:text/html,salom"))));
+        QVERIFY(!memtext::canReopen(QUrl()));
+
+        // Seans: holat olinadi va boshqa oynada xuddi shunday tiklanadi (mahkamlanganlar boshida).
+        BrowserWindow w(false);
+        w.resize(1000, 700);
+        w.show();
+        BrowserTab* a = w.addTab(page(QStringLiteral("nav_a.html")));
+        BrowserTab* b = w.addTab(page(QStringLiteral("nav_b.html")));
+        QVERIFY(loaded(a, QStringLiteral("Sahifa A")));
+        QVERIFY(loaded(b, QStringLiteral("Sahifa B")));
+        b->setPinned(true);
+        w.setCurrent(w.indexOfTab(a));
+        const WindowState st = w.sessionState();
+        QCOMPARE(int(st.tabs.size()), w.tabCount());
+        QCOMPARE(st.current, w.indexOfTab(a));
+
+        BrowserWindow w2(false);
+        w2.resize(1000, 700);
+        w2.show();
+        w2.restoreSession(st);
+        QCOMPARE(w2.tabCount(), w.tabCount());   // bo'sh yangi varaq o'rniga tiklandi
+        QVERIFY(w2.tabAt(0)->isPinned());
+        QVERIFY(test::waitFor([&] { return w2.currentTab() && w2.currentTab()->url().toString().contains(QStringLiteral("nav_a")); }, 8000));
+
+        // Varaqni yopish: yozilmagan varaq so'ralmasdan yopiladi, keyin qaytariladi.
+        int soraldi = 0;
+        BrowserWindow::setConfirmHook([&](const QString&, const QString&) {
+            ++soraldi;
+            return false;
+        });
+        const int n = w2.tabCount();
+        QVERIFY(w2.requestCloseTabs({w2.currentTab()}));
+        QCOMPARE(soraldi, 0);
+        QCOMPARE(w2.tabCount(), n - 1);
+        w2.reopenClosedTab();
+        QCOMPARE(w2.tabCount(), n);
+        BrowserWindow::setConfirmHook({});
     }
 
     void h08_rangKasrliMasshtab()
