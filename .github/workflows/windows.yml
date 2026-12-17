@@ -87,13 +87,18 @@ jobs:
           Start-Sleep -Seconds 30
           $alive = -not $p.HasExited
           $web = @(Get-Process QtWebEngineProcess -ErrorAction SilentlyContinue).Count
-          Write-Host "Robin ishlayapti: $alive; QtWebEngineProcess soni: $web"
+          $title = (Get-Process -Id $p.Id -ErrorAction SilentlyContinue).MainWindowTitle
+          Write-Host "Robin ishlayapti: $alive; QtWebEngineProcess soni: $web; oyna sarlavhasi: $title"
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
           $g = [System.Drawing.Graphics]::FromImage($bmp)
           $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $bmp.Save("smoke.png")
+          # Skrinshotni logga ham yozamiz (artefakt yuklab bo'lmasa ham ko'rish uchun)
+          Write-Host "SMOKE_PNG_BEGIN"
+          Write-Host ([Convert]::ToBase64String([IO.File]::ReadAllBytes("smoke.png")))
+          Write-Host "SMOKE_PNG_END"
           if ($alive) { Stop-Process -Id $p.Id -Force } else { Write-Host "ExitCode: $($p.ExitCode)" }
           Get-Process QtWebEngineProcess -ErrorAction SilentlyContinue | Stop-Process -Force
           if (-not $alive) { throw "Robin.exe darhol yopildi" }
@@ -103,7 +108,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Robin-Windows-x64
-          path: Robin-Windows-x64.zip
+          path: dist/
           retention-days: 30
 
       - name: Skrinshot va loglar
