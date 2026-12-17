@@ -8,6 +8,8 @@
 #include "BrowserTab.h"
 #include "LivePicker.h"
 #include "BrowserWindow.h"
+#include "DictDialog.h"
+#include "DictionaryStore.h"
 #include "LiveDialog.h"
 #include "LiveStore.h"
 #include "MemoryStore.h"
@@ -26,6 +28,7 @@
 #include <QLayout>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -329,6 +332,88 @@ int main(int argc, char* argv[])
     }};
     steps << Step{600, [&] { scrollSettingsTo(win, QStringLiteral("SAYTNI MOSLASH")); }};
     steps << Step{500, [&] { shot(win, QStringLiteral("B4_sozlamalar")); }};
+    // B/5 — Tildan mustaqil o'qish (shaxsiy lug'at, tarjimasiz).
+    steps << Step{0, [&] {
+        DictionaryStore& ds = DictionaryStore::instance();
+        ds.clearAll();
+        auto put = [&ds](const QString& w, const QString& note, const QString& ctx, int level, const QString& src) {
+            DictEntry e;
+            e.word = w;
+            e.note = note;
+            e.context = ctx;
+            e.lang = QStringLiteral("en");
+            e.level = level;
+            e.source = src;
+            ds.save(e);
+        };
+        put(QStringLiteral("serendipity"), QStringLiteral("tasodifan yoqimli narsa topib olish"),
+            QStringLiteral("Some call it serendipity, the happy accident of finding what you were not looking for."), 0,
+            page(QStringLiteral("lugat.html")).toString());
+        put(QStringLiteral("library"), QStringLiteral("kutubxona"), QStringLiteral("I spent the morning in the library."), 2,
+            page(QStringLiteral("lugat.html")).toString());
+        put(QStringLiteral("ubiquitous"), QStringLiteral("hamma joyda uchraydigan"),
+            QStringLiteral("Smartphones are ubiquitous today."), 1, QStringLiteral("https://maqolalar.test/texnologiya"));
+        put(QStringLiteral("meticulous"), QStringLiteral("o'ta sinchkov, har bir mayda narsaga e'tiborli"), QString(), 1, QString());
+        win->addTab(page(QStringLiteral("lugat.html")));
+    }};
+    steps << Step{2500, [&] { win->openPanel(QStringLiteral("dictionary")); }};
+    steps << Step{1500, [&] { shot(win, QStringLiteral("B5_lugat_paneli")); }};
+    steps << Step{0, [&] {
+        if (BrowserTab* t = win->currentTab(); t && t->view()) {
+            t->view()->page()->runJavaScript(QStringLiteral(
+                "(function(){var e=document.getElementById('ibora');var r=document.createRange();"
+                "r.selectNodeContents(e);var s=getSelection();s.removeAllRanges();s.addRange(r);})()"));
+        }
+    }};
+    steps << Step{500, [&] { win->addToDictionary(); }};
+    steps << Step{900, [&] {
+        for (DictDialog* d : win->findChildren<DictDialog*>()) {
+            if (auto* n = d->findChild<QPlainTextEdit*>(QStringLiteral("DictNote"))) {
+                n->setPlainText(QStringLiteral("biror narsani odatiy deb bilib, qadriga yetmaslik"));
+            }
+        }
+        centerDialog(QStringLiteral("DictDialog"));
+    }};
+    steps << Step{500, [&] { shot(win, QStringLiteral("B5_qoshish_oynasi")); }};
+    steps << Step{0, [&] {
+        for (DictDialog* d : win->findChildren<DictDialog*>()) {
+            if (d->isVisible()) {
+                if (auto* b = d->findChild<QPushButton*>(QStringLiteral("Primary"))) {
+                    b->click();
+                }
+            }
+        }
+    }};
+    steps << Step{1200, [&] { shot(win, QStringLiteral("B5_saqlangandan_keyin")); }};
+    steps << Step{0, [&] { win->addTab(page(QStringLiteral("kirish.html"))); }};
+    steps << Step{2500, [&] {
+        if (BrowserTab* t = win->currentTab(); t && t->view()) {
+            t->view()->page()->runJavaScript(QStringLiteral(
+                "(function(){var e=document.querySelector('h1');var r=document.createRange();"
+                "r.selectNodeContents(e);var s=getSelection();s.removeAllRanges();s.addRange(r);})()"));
+        }
+    }};
+    steps << Step{500, [&] { win->addToDictionary(); }};
+    steps << Step{900, [&] { shot(win, QStringLiteral("B5_rad_etish")); }};
+    steps << Step{0, [&] {
+        const QByteArray csv =
+            "soz,izoh,daraja,kontekst,til,manba\n"
+            "resilient,chidamli,yangi,She is resilient.,en,https://maqolalar.test/a\n"
+            "take for granted,odatiy deb bilmoq,organyapman,,en,\n"
+            ",bo'sh so'z,yangi,,,\n"
+            "candid,ochiq,zo'r,,en,\n"
+            "serendipity,takror,yangi,,en,\n";
+        auto* d = new DictImportDialog(DictionaryStore::instance().parseCsv(csv), QStringLiteral("mening-lugatim.csv"), win);
+        d->open();
+    }};
+    steps << Step{700, [&] { centerDialog(QStringLiteral("DictImportDialog")); }};
+    steps << Step{500, [&] { shot(win, QStringLiteral("B5_import_korish")); }};
+    steps << Step{0, [&] {
+        closeDialogs(QStringLiteral("DictImportDialog"));
+        win->openPanel(QStringLiteral("settings"));
+    }};
+    steps << Step{600, [&] { scrollSettingsTo(win, QStringLiteral("TILDAN MUSTAQIL O'QISH")); }};
+    steps << Step{500, [&] { shot(win, QStringLiteral("B5_sozlamalar")); }};
     steps << Step{300, [&] { app.quit(); }};
 
     auto runner = std::make_shared<std::function<void(int)>>();

@@ -90,6 +90,10 @@ public:
     // Jonli bosh sahifa: joriy sahifada qiymat tanlash rejimini boshlaydi (keyin qo'shish oynasi).
     void startLivePick();
     void startSiteEdit();
+    // Belgilangan so'zni lug'atga qo'shish (hint — kontekst menyusidagi belgilash).
+    void addToDictionary(const QString& hint = {});
+    // Lug'at paneli ochiq bo'lsa — joriy sahifadagi lug'at so'zlarini qayta hisoblash.
+    void refreshDictMatches();
     void finishSiteEdit();          // saqlanmagan o'zgarish bo'lsa — so'raydi
     SiteEditor* siteEditor() const;
     SiteEditBar* siteEditBar() const { return editBar_; }
@@ -107,6 +111,7 @@ protected:
     void showEvent(QShowEvent* e) override;
 
 private:
+    int dictScanSeq_ = 0;
     void buildUi();
     void buildActions();
     void connectTab(BrowserTab* tab);

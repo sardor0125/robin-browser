@@ -12,7 +12,7 @@ namespace robin {
 
 namespace {
 
-constexpr int kSchemaVersion = 3;
+constexpr int kSchemaVersion = 4;
 
 QSqlDatabase db(const QString& name)
 {
@@ -146,7 +146,26 @@ bool Storage::migrate()
         d.commit();
         v = 3;
     }
-    // Keyingi versiyalar shu yerga qo'shiladi: if (v < 4) { ... PRAGMA user_version = 4 }
+    if (v < 4) {
+        // 4: «Tildan mustaqil o'qish» — shaxsiy lug'at (DictionaryStore).
+        d.transaction();
+        const bool ok =
+            exec(QStringLiteral("CREATE TABLE IF NOT EXISTS dictionary ("
+                                " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                                " word TEXT NOT NULL, word_key TEXT NOT NULL UNIQUE,"
+                                " note TEXT NOT NULL DEFAULT '', context TEXT NOT NULL DEFAULT '',"
+                                " lang TEXT NOT NULL DEFAULT '', level INTEGER NOT NULL DEFAULT 0,"
+                                " source TEXT NOT NULL DEFAULT '',"
+                                " added_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0)"))
+            && exec(QStringLiteral("PRAGMA user_version = 4"));
+        if (!ok) {
+            d.rollback();
+            return false;
+        }
+        d.commit();
+        v = 4;
+    }
+    // Keyingi versiyalar shu yerga qo'shiladi: if (v < 5) { ... PRAGMA user_version = 5 }
     return v == kSchemaVersion;
 }
 

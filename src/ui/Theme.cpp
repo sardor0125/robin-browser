@@ -268,6 +268,17 @@ QFrame#MemoryCard:hover { background: %sirt3%; }
 QFrame#MemoryCard:focus { border: 2px solid %urgu%; }
 QFrame#MemorySite { background: %sirt%; border: 1px solid %chegara%; border-radius: 12px; }
 QLabel#Muted, QLabel#SectionLabel { color: %yordamchi%; }
+QFrame#DictPlaceholder { background: transparent; border: 1px dashed %chegara%; border-radius: 12px; }
+QLabel#DictPlaceholderTitle { font-weight: 600; }
+QLabel#DictContextText { color: %yordamchi%; }
+QPushButton#DictChip { background: %urguYumshoq%; border: 1px solid %urguChegara%; border-radius: 13px; padding: 3px 10px; color: %matn%; }
+QPushButton#DictChip[level="1"] { background: %iliqYumshoq%; border: 1px solid %iliqChegara%; }
+QPushButton#DictChip[level="2"] { background: %yashilYumshoq%; border: 1px solid %yashilChegara%; }
+QPushButton#DictChip:hover { border: 1px solid %matn%; }
+QPushButton#DictChip:focus { border: 2px solid %urgu%; }
+QLabel#DictLevelBadge { background: %urguYumshoq%; border: 1px solid %urguChegara%; border-radius: 9px; padding: 1px 8px; font-size: 12px; color: %matn%; }
+QLabel#DictLevelBadge[level="1"] { background: %iliqYumshoq%; border: 1px solid %iliqChegara%; }
+QLabel#DictLevelBadge[level="2"] { background: %yashilYumshoq%; border: 1px solid %yashilChegara%; }
 QLabel#SectionLabel { font-size: 12px; font-weight: 600; letter-spacing: 0.4px; }
 QFrame#EditBar { background: %sirt2%; border: none; border-bottom: 1px solid %chegara%; border-top: 2px solid %urgu%; }
 QPushButton#MenuButton::menu-indicator { image: none; width: 0; }
@@ -339,6 +350,10 @@ QProgressBar::chunk { background: %urgu%; border-radius: 3px; }
     s.replace(QLatin1String("%yordamchi%"), p.yordamchiMatn.name());
     s.replace(QLatin1String("%ochiq%"), p.ochiqMatn.name());
     s.replace(QLatin1String("%urguYumshoq%"), urguYumshoq.name());
+    s.replace(QLatin1String("%iliqYumshoq%"), mix(p.iliq, p.asosiySirt, d ? 0.80 : 0.86).name());
+    s.replace(QLatin1String("%iliqChegara%"), mix(p.iliq, p.asosiySirt, d ? 0.55 : 0.6).name());
+    s.replace(QLatin1String("%yashilYumshoq%"), mix(p.muvaffaqiyat, p.asosiySirt, d ? 0.80 : 0.86).name());
+    s.replace(QLatin1String("%yashilChegara%"), mix(p.muvaffaqiyat, p.asosiySirt, d ? 0.55 : 0.6).name());
     s.replace(QLatin1String("%urguChegara%"), urguChegara.name());
     s.replace(QLatin1String("%urgu%"), urgu.name());
     s.replace(QLatin1String("%faolHover%"), faol.lighter(112).name());

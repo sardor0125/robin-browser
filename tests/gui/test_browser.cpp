@@ -14,6 +14,7 @@
 #include "Panels.h"
 #include "ProfileManager.h"
 #include "Sidebar.h"
+#include <QScrollArea>
 #include "Theme.h"
 #include "Toolbar.h"
 #include "MemoryCapture.h"
@@ -25,6 +26,9 @@
 #include "LivePicker.h"
 #include "LiveStore.h"
 #include "SiteDialogs.h"
+#include "DictDialog.h"
+#include "DictionaryPanel.h"
+#include "DictionaryStore.h"
 #include "SiteEditBar.h"
 #include "SiteEditor.h"
 #include "SiteStyleStore.h"
@@ -48,6 +52,8 @@
 #include <QNetworkProxy>
 #include <QPainter>
 #include <QPdfWriter>
+#include <QPlainTextEdit>
+#include <QRadioButton>
 #include <QSignalSpy>
 #include <QComboBox>
 #include <QCheckBox>
@@ -272,6 +278,29 @@ QString style(BrowserTab* t, const QString& id, const QString& prop)
 {
     return js(t, QStringLiteral("(function(){var e=document.getElementById('%1');"
                                 "return e?getComputedStyle(e)['%2']:'yo\\'q';})()").arg(id, prop)).toString();
+}
+
+
+// Lug'at sinovlari: sahifada elementning matnini belgilash (faqat oddiy matn uchun).
+void selectText(BrowserTab* t, const QString& id)
+{
+    js(t, QStringLiteral("(function(){var e=document.getElementById('%1');var r=document.createRange();"
+                         "r.selectNodeContents(e);var s=getSelection();s.removeAllRanges();s.addRange(r);})()")
+              .arg(id));
+}
+
+DictDialog* waitDictDialog(BrowserWindow& w)
+{
+    DictDialog* d = nullptr;
+    test::waitFor([&] {
+        for (DictDialog* x : w.findChildren<DictDialog*>()) {
+            if (x->isVisible()) {
+                d = x;
+            }
+        }
+        return d != nullptr;
+    });
+    return d;
 }
 
 SiteEditor* openEditor(BrowserWindow& w, BrowserTab* t)
@@ -1476,6 +1505,294 @@ private slots:
     }
 
     // Sozlamalar: moslangan saytlar ro'yxati va soni.
+    // ---- Tildan mustaqil o'qish (lug'at) ----
+
+    // Belgilangan so'z → qo'shish oynasi (kontekst, til, manba) → saqlash; takror qo'shilsa
+    // tahrir oynasi ochiladi va yangi yozuv yaratilmaydi.
+    void lugatgaQoshishVaTahrir()
+    {
+        DictionaryStore& ds = DictionaryStore::instance();
+        ds.clearAll();
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("lugat.html?x=1#y")));
+        QVERIFY(loaded(t, QStringLiteral("Lug'at sinovi")));
+        // Hech narsa belgilanmagan.
+        js(t, QStringLiteral("getSelection().removeAllRanges()"));
+        w.addToDictionary();
+        QVERIFY(test::waitFor([&] { return w.findChild<Toast*>()->text().contains(QStringLiteral("belgilang")); }));
+        selectText(t, QStringLiteral("ibora"));
+        w.addToDictionary();
+        DictDialog* d = waitDictDialog(w);
+        QVERIFY(d);
+        auto* word = d->findChild<QLineEdit*>(QStringLiteral("DictWord"));
+        auto* ctx = d->findChild<QPlainTextEdit*>(QStringLiteral("DictContext"));
+        QCOMPARE(word->text(), QStringLiteral("take for granted"));
+        QVERIFY2(ctx->toPlainText().startsWith(QStringLiteral("She also liked the phrase take for granted")), qPrintable(ctx->toPlainText()));
+        d->findChild<QPlainTextEdit*>(QStringLiteral("DictNote"))->setPlainText(QStringLiteral("biror narsani odatiy deb bilish"));
+        d->findChild<QRadioButton*>(QStringLiteral("DictLevel1"))->setChecked(true);
+        d->findChild<QPushButton*>(QStringLiteral("Primary"))->click();
+        QVERIFY(test::waitFor([&] { return ds.count() == 1; }));
+        const DictEntry e = *ds.find(QStringLiteral("Take for granted"));
+        QCOMPARE(e.note, QStringLiteral("biror narsani odatiy deb bilish"));
+        QCOMPARE(e.level, 1);
+        QCOMPARE(e.lang, QStringLiteral("en"));
+        QCOMPARE(e.source, QStringLiteral("http://ensiklopediya.test/lugat.html"));   // so'rov va # olib tashlangan
+        QVERIFY(test::waitFor([&] { return w.findChild<Toast*>()->text().contains(QStringLiteral("qo'shildi")); }));
+        // Yana o'sha so'z — tahrir rejimi, takror yozuv yo'q.
+        QVERIFY(test::waitFor([&] { return !w.findChild<DictDialog*>(); }));
+        selectText(t, QStringLiteral("ibora"));
+        w.addToDictionary();
+        d = waitDictDialog(w);
+        QVERIFY(d);
+        QCOMPARE(d->findChild<QPlainTextEdit*>(QStringLiteral("DictNote"))->toPlainText(), QStringLiteral("biror narsani odatiy deb bilish"));
+        d->findChild<QRadioButton*>(QStringLiteral("DictLevel2"))->setChecked(true);
+        d->findChild<QPushButton*>(QStringLiteral("Primary"))->click();
+        QVERIFY(test::waitFor([&] { return ds.find(QStringLiteral("take for granted"))->level == 2; }));
+        QCOMPARE(ds.count(), 1);
+        // Bo'sh so'z bilan saqlab bo'lmaydi — xato oynaning o'zida ko'rinadi.
+        QVERIFY(test::waitFor([&] { return !w.findChild<DictDialog*>(); }));
+        selectText(t, QStringLiteral("ibora"));
+        w.addToDictionary();
+        d = waitDictDialog(w);
+        QVERIFY(d);
+        d->findChild<QLineEdit*>(QStringLiteral("DictWord"))->setText(QStringLiteral("   "));
+        QVERIFY(!d->findChild<QPushButton*>(QStringLiteral("Primary"))->isEnabled());
+        d->reject();
+        QCOMPARE(ds.count(), 1);
+        ds.clearAll();
+    }
+
+    // Maxfiy oyna, kirish sahifasi, ichki sahifa va kiritish maydoni — so'z olinmaydi.
+    void lugatRadEtiladi()
+    {
+        DictionaryStore& ds = DictionaryStore::instance();
+        ds.clearAll();
+        BrowserWindow m(true);
+        m.show();
+        BrowserTab* pt = m.addTab(page(QStringLiteral("lugat.html")));
+        QVERIFY(loaded(pt, QStringLiteral("Lug'at sinovi")));
+        selectText(pt, QStringLiteral("ibora"));
+        m.addToDictionary();
+        QVERIFY(test::waitFor([&] { return m.findChild<Toast*>()->text().contains(QStringLiteral("Maxfiy")); }));
+        QVERIFY(!m.findChild<DictDialog*>());
+
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* k = w.addTab(page(QStringLiteral("kirish.html")));
+        QVERIFY(loaded(k, QStringLiteral("Kirish")));
+        w.addToDictionary(QStringLiteral("parol"));
+        QVERIFY(test::waitFor([&] { return w.findChild<Toast*>()->text().contains(QStringLiteral("Kirish")); }));
+        BrowserTab* t = w.addTab(page(QStringLiteral("lugat.html")));
+        QVERIFY(loaded(t, QStringLiteral("Lug'at sinovi")));
+        // Matn maydonidagi belgilash.
+        js(t, QStringLiteral("var f=document.getElementById('maydon');f.focus();f.select();"));
+        w.addToDictionary(QStringLiteral("ubiquitous"));
+        QVERIFY(test::waitFor([&] { return w.findChild<Toast*>()->text().contains(QStringLiteral("maydon")); }));
+        // Tahrirlanadigan blok.
+        js(t, QStringLiteral("document.getElementById('maydon').blur();"));
+        selectText(t, QStringLiteral("tahrir"));
+        js(t, QStringLiteral("document.getElementById('tahrir').focus();"));
+        w.addToDictionary();
+        QVERIFY(test::waitFor([&] { return w.findChild<Toast*>()->text().contains(QStringLiteral("maydon")); }));
+        QVERIFY(!w.findChild<DictDialog*>());
+        // Juda uzun belgilash.
+        js(t, QStringLiteral("document.getElementById('tahrir').blur();"));
+        selectText(t, QStringLiteral("birinchi"));
+        w.addToDictionary();
+        QVERIFY(test::waitFor([&] { return w.findChild<Toast*>()->text().contains(QStringLiteral("so'z")); }));
+        QVERIFY(!w.findChild<DictDialog*>());
+        QCOMPARE(ds.count(), 0);
+        // Yangi varaq.
+        w.addTab();
+        w.addToDictionary(QStringLiteral("salom"));
+        QVERIFY(test::waitFor([&] { return w.findChild<Toast*>()->text().contains(QStringLiteral("sahifani oching")); }));
+        QCOMPARE(ds.count(), 0);
+    }
+
+    // Lug'at paneli: sahifada uchragan so'zlar (maydon, yashirin va tahrirlanadigan matn hisobga
+    // olinmaydi), bosilsa sahifadan qidiriladi; qidiruv/daraja filtri; o'chirish va qaytarish.
+    void lugatPaneliSahifadagiSozlar()
+    {
+        DictionaryStore& ds = DictionaryStore::instance();
+        ds.clearAll();
+        auto add = [&](const QString& word, int level) {
+            DictEntry e;
+            e.word = word;
+            e.level = level;
+            e.note = word + QStringLiteral(" izohi");
+            QString err;
+            QVERIFY2(ds.save(e, &err) > 0, qPrintable(err));
+        };
+        add(QStringLiteral("serendipity"), 0);
+        add(QStringLiteral("take for granted"), 1);
+        add(QStringLiteral("ubiquitous"), 2);    // faqat maydon ichida
+        add(QStringLiteral("ephemeral"), 0);     // faqat yashirin blokda
+        add(QStringLiteral("meticulous"), 0);    // faqat tahrirlanadigan blokda
+        add(QStringLiteral("library"), 2);
+        BrowserWindow w(false);
+        w.resize(1100, 760);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("lugat.html")));
+        QVERIFY(loaded(t, QStringLiteral("Lug'at sinovi")));
+        w.openPanel(QStringLiteral("dictionary"));
+        DictionaryPage* dp = w.findChild<DictionaryPage*>();
+        QVERIFY(dp && dp->isVisible());
+        QVERIFY(test::waitFor([&] { return dp->chipCount() == 3; }));
+        QStringList chips;
+        for (QPushButton* b : dp->findChildren<QPushButton*>(QStringLiteral("DictChip"))) {
+            chips << b->text();
+        }
+        QVERIFY2(chips.contains(QStringLiteral("serendipity ×3")), qPrintable(chips.join('|')));
+        QVERIFY(chips.contains(QStringLiteral("take for granted ×2")));
+        QVERIFY(chips.contains(QStringLiteral("library")));
+        QVERIFY(dp->findChild<QLabel*>(QStringLiteral("DictPageText"))->text().contains(QStringLiteral("3 ta so'z")));
+        QCOMPARE(dp->cardCount(), 6);
+        // Bosilsa — sahifadan qidiriladi.
+        for (QPushButton* b : dp->findChildren<QPushButton*>(QStringLiteral("DictChip"))) {
+            if (b->text().startsWith(QStringLiteral("serendipity"))) {
+                b->click();
+            }
+        }
+        QVERIFY(test::waitFor([&] { return w.findChild<FindBar*>()->isVisible(); }));
+        QLabel* found = nullptr;
+        for (QLabel* lb : w.findChild<FindBar*>()->findChildren<QLabel*>()) {
+            if (lb->text().contains(QLatin1Char('/'))) {
+                found = lb;
+            }
+        }
+        QVERIFY(test::waitFor([&] {
+            for (QLabel* lb : w.findChild<FindBar*>()->findChildren<QLabel*>()) {
+                if (lb->text().endsWith(QStringLiteral("/3"))) {
+                    return true;
+                }
+            }
+            return false;
+        }));
+        Q_UNUSED(found);
+        // Qidiruv va daraja filtri.
+        auto* search = dp->findChild<QLineEdit*>(QStringLiteral("DictSearch"));
+        search->setText(QStringLiteral("granted"));
+        QVERIFY(test::waitFor([&] { return dp->cardCount() == 1; }));
+        search->clear();
+        QVERIFY(test::waitFor([&] { return dp->cardCount() == 6; }));
+        auto* lv = dp->findChild<QComboBox*>(QStringLiteral("DictLevelFilter"));
+        lv->setCurrentIndex(lv->findData(2));
+        QVERIFY(test::waitFor([&] { return dp->cardCount() == 2; }));
+        lv->setCurrentIndex(0);
+        QVERIFY(test::waitFor([&] { return dp->cardCount() == 6; }));
+        // O'chirish → «Qaytarish».
+        const DictEntry lib = *ds.find(QStringLiteral("library"));
+        QVERIFY(ds.remove(lib.id));
+        emit w.findChild<SidePanel*>()->dictionaryRemoved(lib);
+        QVERIFY(test::waitFor([&] { return dp->chipCount() == 2; }));
+        Toast* toast = w.findChild<Toast*>();
+        QVERIFY(toast->text().contains(QStringLiteral("library")));
+        QPushButton* undo = nullptr;
+        for (QPushButton* pb : toast->findChildren<QPushButton*>()) {
+            if (pb->text() == QStringLiteral("Qaytarish")) {
+                undo = pb;
+            }
+        }
+        QVERIFY(undo);
+        undo->click();
+        QVERIFY(test::waitFor([&] { return ds.find(QStringLiteral("library")).has_value(); }));
+        QVERIFY(test::waitFor([&] { return dp->chipCount() == 3; }));
+        // Boshqa sahifaga o'tilsa — natija yangilanadi.
+        t->load(page(QStringLiteral("page2.html")));
+        QVERIFY(test::waitFor([&] { return dp->chipCount() == 0 && !t->isLoading(); }));
+        // Tarjima: hozircha yo'q — aniq aytilgan.
+        QVERIFY(dp->findChild<QLabel*>(QStringLiteral("DictPlaceholderTitle"))->text().contains(QStringLiteral("o'chiq")));
+        ds.clearAll();
+    }
+
+    // CSV: eksport → import (formula himoyasi, takrorlar, xato qatorlar), Sozlamalardagi bo'lim.
+    void lugatCsvVaSozlamalar()
+    {
+        DictionaryStore& ds = DictionaryStore::instance();
+        ds.clearAll();
+        DictEntry a;
+        a.word = QStringLiteral("SUM(A1)");
+        a.note = QStringLiteral("=HYPERLINK(1), vergul va \"qo'shtirnoq\" bilan\nikkinchi qator");
+        a.context = QStringLiteral("Birinchi qator\nikkinchi qator");
+        a.level = 1;
+        QVERIFY(ds.save(a) > 0);
+        DictEntry b;
+        b.word = QStringLiteral("o‘rganmoq");   // ‘ — boshqa apostrof
+        QVERIFY(ds.save(b) > 0);
+        const QByteArray csv = ds.exportCsv();
+        QVERIFY(csv.startsWith("\xEF\xBB\xBF"));
+        QVERIFY(csv.contains("'=HYPERLINK"));   // Excel formulasi sifatida ishga tushmaydi
+        // Xuddi shu faylni qayta import — hammasi lug'atda bor.
+        DictImport same = ds.parseCsv(csv);
+        QVERIFY2(same.fatal.isEmpty(), qPrintable(same.fatal));
+        QCOMPARE(same.entries.size(), 0);
+        QCOMPARE(same.existing, 2);
+        ds.clearAll();
+        DictImport imp = ds.parseCsv(csv);
+        QCOMPARE(imp.entries.size(), 2);
+        QCOMPARE(ds.applyImport(imp), 2);
+        const DictEntry back = *ds.find(QStringLiteral("sum(a1)"));
+        QCOMPARE(back.note, a.note);
+        QCOMPARE(back.context, QStringLiteral("Birinchi qator ikkinchi qator"));   // kontekst bir qatorga yig'iladi
+        QCOMPARE(back.level, 1);
+        QVERIFY(ds.find(QStringLiteral("o'rganmoq")).has_value());
+        // Xato qatorlar va noto'g'ri fayl.
+        const QByteArray bad = "soz,izoh,daraja\nyaxshi,ok,yangi\n,bo'sh so'z,yangi\nnoma'lum,x,zo'r\nyaxshi,takror,yangi\n";
+        DictImport bi = ds.parseCsv(bad);
+        QCOMPARE(bi.entries.size(), 1);
+        QVERIFY2(bi.errors.size() == 3, qPrintable(bi.errors.join('|')));
+        QVERIFY(!ds.parseCsv("salom dunyo").fatal.isEmpty());
+        QVERIFY(!ds.parseCsv("soz,izoh,daraja\n\"yopilmagan,x,yangi\n").fatal.isEmpty());
+        // Import oldidan ko'rish oynasi.
+        {
+            DictImportDialog dlg(bi, QStringLiteral("lugat.csv"));
+            QVERIFY(dlg.findChild<QLabel*>(QStringLiteral("DictImportHead"))->text().contains(QStringLiteral("1 ta yangi")));
+            QCOMPARE(dlg.findChild<QListWidget*>(QStringLiteral("DictImportErrors"))->count(), 3);
+            QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("Primary"))->isEnabled());
+            DictImportDialog bosh(ds.parseCsv("x"), QStringLiteral("x.csv"));
+            QVERIFY(!bosh.findChild<QPushButton*>(QStringLiteral("Primary"))->isEnabled());
+        }
+        // Sozlamalar bo'limi.
+        BrowserWindow w(false);
+        w.resize(1100, 760);
+        w.show();
+        w.openPanel(QStringLiteral("settings"));
+        auto* count = w.findChild<QLabel*>(QStringLiteral("DictCount"));
+        QVERIFY(count);
+        QVERIFY2(count->text().contains(QStringLiteral("2 ta so'z")), qPrintable(count->text()));
+        QVERIFY(w.findChild<QPushButton*>(QStringLiteral("DictExport"))->isEnabled());
+        ds.clearAll();
+        QVERIFY(test::waitFor([&] { return count->text().contains(QStringLiteral("bo'sh")); }));
+        QVERIFY(!w.findChild<QPushButton*>(QStringLiteral("DictExport"))->isEnabled());
+    }
+
+    // Ochiq yon panel yangi varaqdan keyin ham sahifa ustida qoladi, faol varaq esa ro'yxatda to'liq ko'rinadi.
+    void panelVaFaolVaraqKorinadi()
+    {
+        BrowserWindow w(false);
+        w.resize(1100, 600);
+        w.show();
+        w.openPanel(QStringLiteral("history"));
+        for (int i = 0; i < 14; ++i) {
+            w.addTab(page(QStringLiteral("nav_a.html")));
+        }
+        QTest::qWait(300);
+        SidePanel* p = w.sidePanel();
+        QVERIFY(p->isVisible());
+        QWidget* host = p->parentWidget();
+        QWidget* at = host->childAt(p->geometry().center());
+        QVERIFY2(at && (at == p || p->isAncestorOf(at)), "panel sahifa ostida qoldi");
+        auto* scroll = w.findChild<QScrollArea*>(QStringLiteral("TabScroll"));
+        auto* list = w.findChild<TabList*>();
+        QVERIFY(scroll && list);
+        const QRect row = list->rowRect(w.currentIndex());
+        const QRect inView(list->mapTo(scroll->viewport(), row.topLeft()), row.size());
+        QVERIFY2(scroll->viewport()->rect().contains(inView),
+                 qPrintable(QStringLiteral("faol varaq qatori ko'rinmaydi: %1..%2, oyna %3")
+                                .arg(inView.top()).arg(inView.bottom()).arg(scroll->viewport()->height())));
+    }
+
     void saytniMoslashSozlamalarda()
     {
         SiteStyleStore& st = SiteStyleStore::instance();

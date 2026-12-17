@@ -10,6 +10,8 @@ set(CMAKE_AUTORCC ON)
 # Brauzer mantiqi va interfeys — bitta statik kutubxona (sinovlar ham shuni ishlatadi)
 add_library(robin_browser STATIC
     browser/BrowserTab.h            browser/BrowserTab.cpp
+    browser/DictScript.h            browser/DictScript.cpp
+    browser/DictionaryStore.h       browser/DictionaryStore.cpp
     browser/DownloadManager.h       browser/DownloadManager.cpp
     browser/FocusController.h       browser/FocusController.cpp
     browser/MemoryCapture.h         browser/MemoryCapture.cpp
@@ -34,7 +36,10 @@ add_library(robin_browser STATIC
     browser/WebView.h               browser/WebView.cpp
     ui/BrowserWindow.h              ui/BrowserWindow.cpp
     ui/CommandPalette.h             ui/CommandPalette.cpp
+    ui/DictDialog.h                 ui/DictDialog.cpp
+    ui/DictionaryPanel.h            ui/DictionaryPanel.cpp
     ui/ErrorView.h                  ui/ErrorView.cpp
+    ui/FlowLayout.h
     ui/FocusPopup.h                 ui/FocusPopup.cpp
     ui/Icons.h                      ui/Icons.cpp
     ui/MemoryPanel.h                ui/MemoryPanel.cpp

@@ -450,6 +450,7 @@ Sidebar::Sidebar(bool maxfiy, QWidget* parent)
     } navs[] = {
         {"history", QT_TR_NOOP("Tarix"), "Ctrl+H"},
         {"memory", QT_TR_NOOP("Xotira"), "Ctrl+Shift+M"},
+        {"dictionary", QT_TR_NOOP("Lug'at"), "Ctrl+Shift+U"},
         {"bookmarks", QT_TR_NOOP("Xatcho'plar"), "Ctrl+Shift+O"},
         {"downloads", QT_TR_NOOP("Yuklamalar"), "Ctrl+J"},
         {"settings", QT_TR_NOOP("Sozlamalar"), ""},
@@ -481,7 +482,7 @@ void Sidebar::restyle()
     logo_->setPixmap(Icons::logo(32, devicePixelRatioF()));
     collapse_->setIcon(Icons::get(collapsed_ ? Ic::SidebarExpand : Ic::SidebarCollapse, pal.yordamchiMatn, pal.matn));
     newTab_->setIcon(Icons::get(Ic::Plus, pal.matn));
-    const Ic icons[] = {Ic::History, Ic::Memory, Ic::Bookmark, Ic::Download, Ic::Settings};
+    const Ic icons[] = {Ic::History, Ic::Memory, Ic::Dictionary, Ic::Bookmark, Ic::Download, Ic::Settings};
     for (int i = 0; i < nav_.size(); ++i) {
         nav_[i].second->setIcon(Icons::get(icons[i], pal.yordamchiMatn, pal.matn));
     }
@@ -572,8 +573,12 @@ void Sidebar::setActivePanel(const QString& panel)
 void Sidebar::ensureVisible(int index)
 {
     if (index >= 0 && index < list_->rowCount()) {
+        if (QWidget* holder = scroll_->widget(); holder && holder->layout()) {
+            holder->layout()->activate();   // yangi qator qo'shilgan bo'lsa, balandlik hozir yangilansin
+        }
         const QRect r = list_->rowRect(index);
-        scroll_->ensureVisible(r.center().x(), r.center().y(), 0, r.height());
+        const QPoint c = list_->mapTo(scroll_->widget(), r.center());   // qator koordinatasi — ro'yxat ichida
+        scroll_->ensureVisible(c.x(), c.y(), 0, r.height() / 2 + 6);
     }
 }
 

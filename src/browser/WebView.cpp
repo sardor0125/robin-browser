@@ -1,5 +1,7 @@
 #include "WebView.h"
 
+#include "DictionaryStore.h"
+
 #include <QAction>
 #include <QChildEvent>
 #include <QContextMenuEvent>
@@ -96,6 +98,21 @@ void WebView::contextMenuEvent(QContextMenuEvent* e)
                 emit self->siteEditRequested();
             }
         });
+        // Belgilangan so'zni shaxsiy lug'atga qo'shish. Kiritish maydonidagi matn olinmaydi.
+        const QWebEngineContextMenuRequest* req = lastContextMenuRequest();
+        const QString sel = req ? req->selectedText().simplified() : QString();
+        if (req && !req->isContentEditable() && !sel.isEmpty()) {
+            const QString shown = sel.size() > 32 ? sel.left(31) + QChar(0x2026) : sel;
+            const bool known = DictionaryStore::instance().find(DictionaryStore::cleanWord(sel)).has_value();
+            QAction* dict = menu->addAction(known ? tr("Lug'atda bor: «%1» — ko'rish…").arg(shown)
+                                                  : tr("Lug'atga qo'shish: «%1»…").arg(shown));
+            dict->setObjectName(QStringLiteral("DictAddAction"));
+            connect(dict, &QAction::triggered, this, [self, sel] {
+                if (self) {
+                    emit self->dictAddRequested(sel);
+                }
+            });
+        }
     }
     menu->setAttribute(Qt::WA_DeleteOnClose, true);
     menu->popup(e->globalPos());

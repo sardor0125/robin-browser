@@ -95,6 +95,8 @@ QString body(Ic nom)
     case Ic::File: return QStringLiteral(R"(<path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4"/>)");
     case Ic::Memory:
         return QStringLiteral(R"(<path d="M3.8 5.6c3-1.1 5.6-.8 8.2 1.1 2.6-1.9 5.2-2.2 8.2-1.1v13.6c-3-1.1-5.6-.8-8.2 1.1-2.6-1.9-5.2-2.2-8.2-1.1z"/><path d="M12 6.7v13.6"/>)");
+    case Ic::Dictionary:
+        return QStringLiteral(R"(<path d="M3.5 18 8 6h1.2l4.5 12"/><path d="M5.2 14h6.6"/><path d="M16 9.5h4.5M16 13.5h4.5M16 17.5h4.5"/>)");
     case Ic::Puzzle:
         return QStringLiteral(R"(<path d="M5 8.5h3.2a2.2 2.2 0 1 1 4.4 0H16v3.4a2.2 2.2 0 1 1 0 4.4V19.5H5z"/>)");
     }

@@ -8,6 +8,7 @@
 #include "SleepPolicy.h"
 #include "LiveRules.h"
 #include "SiteRules.h"
+#include "DictRules.h"
 #include "HistorySync.h"
 #include "MiniJson.h"
 
@@ -613,6 +614,77 @@ void jonli_chegara_va_oraliq()
 }
 
 
+void lugat_qoidalari()
+{
+    using namespace robin::dict;
+    // So'zni tozalash: chetidagi tinish va qo'shtirnoqlar, apostroflar.
+    TENG(cleanWord("  «o\xE2\x80\x98qish»,  "), std::string("o'qish"));
+    TENG(cleanWord("(Erithacus rubecula)."), std::string("Erithacus rubecula"));
+    TENG(cleanWord("don't"), std::string("don't"));
+    TENG(cleanWord("C++"), std::string("C++"));
+    TENG(cleanWord("C#"), std::string("C#"));
+    TENG(cleanWord("\xE2\x80\x9CHello\xE2\x80\x9D \xE2\x80\x94"), std::string("Hello"));
+    TENG(cleanWord("  bir\n\tikki   uch "), std::string("bir ikki uch"));
+    TENG(cleanWord("...!!!"), std::string());
+    TENG(cleanWord("f(x)"), std::string("f(x)"));
+    TENG(cleanWord("=SUM(A1)."), std::string("SUM(A1)"));
+    TENG(cleanWord("((a(b)))"), std::string("a(b)"));
+    TENG(cleanWord("arr[i]"), std::string("arr[i]"));
+    TENG(normalizeApostrophes("o\xCA\xBBzbek ma\xCA\xBCno"), std::string("o'zbek ma'no"));
+    // Izoh: qatorlar saqlanadi, ortiqcha bo'sh qatorlar va bo'shliqlar yig'iladi, uzunlik cheklanadi.
+    TENG(cleanNote("  bir   ikki \r\n\r\n\r\n  uch\n\t"), std::string("bir ikki\n\nuch"));
+    TENG(cleanNote("\n\nfaqat\n"), std::string("faqat"));
+    TENG(cleanNote(std::string(600, 'a')).size(), kMaxNoteChars);
+    TENG(cleanNote("abc\ndefgh", 6), std::string("abc\nde"));
+    TENG(wordCount("bir ikki uch"), std::size_t(3));
+    TENG(charCount("o\xE2\x80\x98q"), std::size_t(3));
+    TENG(charCount("\xD0\xBA\xD0\xB8\xD1\x82\xD0\xBE\xD0\xB1"), std::size_t(5));   // kitob (kirill)
+    // Cheklovlar
+    TEKSHIR(wordProblem("robin").empty());
+    TEKSHIR(wordProblem("bir ikki uch tort besh olti").empty());
+    TEKSHIR(!wordProblem("bir ikki uch tort besh olti yetti").empty());
+    TEKSHIR(!wordProblem("").empty());
+    TEKSHIR(!wordProblem(std::string(81, 'a')).empty());
+    TEKSHIR(wordProblem(std::string(80, 'a')).empty());
+    // Daraja
+    TEKSHIR(parseLevel("yangi") == Level::New);
+    TEKSHIR(parseLevel("organyapman") == Level::Learning);
+    TEKSHIR(parseLevel("bilaman") == Level::Known);
+    TEKSHIR(!parseLevel("Bilaman").has_value());
+    TENG(std::string(levelKey(Level::Learning)), std::string("organyapman"));
+    // Til belgisi
+    TENG(cleanLang("en"), std::string("en"));
+    TENG(cleanLang("uz-Latn"), std::string("uz-Latn"));
+    TENG(cleanLang("e"), std::string());
+    TENG(cleanLang("en\"><script"), std::string());
+    // CSV: qo'shtirnoq, vergul, qator uzilishi va formula himoyasi
+    TENG(csvField("oddiy"), std::string("oddiy"));
+    TENG(csvField("a,b"), std::string("\"a,b\""));
+    TENG(csvField("u \"dedi\""), std::string("\"u \"\"dedi\"\"\""));
+    TENG(csvField("=HYPERLINK(1)"), std::string("'=HYPERLINK(1)"));
+    TENG(csvField("+1,2"), std::string("\"'+1,2\""));
+    TENG(csvField("-5"), std::string("'-5"));
+    TENG(uncsvField("'=HYPERLINK(1)"), std::string("=HYPERLINK(1)"));
+    TENG(uncsvField("'oddiy"), std::string("'oddiy"));
+    const std::string line = csvLine({"so'z", "izoh, vergul bilan", "ikki\nqator", "=1+1"});
+    TENG(line, std::string("so'z,\"izoh, vergul bilan\",\"ikki\nqator\",'=1+1\r\n"));
+    const auto rows = parseCsv("\xEF\xBB\xBF" "a,b\r\n" + line + "\n\"oxiri\",\"\"\"q\"\"\"");
+    TEKSHIR(rows.has_value());
+    if (rows) {
+        TENG(rows->size(), std::size_t(3));
+        TENG((*rows)[0].size(), std::size_t(2));
+        TENG((*rows)[0][0], std::string("a"));
+        TENG((*rows)[1].size(), std::size_t(4));
+        TENG((*rows)[1][1], std::string("izoh, vergul bilan"));
+        TENG((*rows)[1][2], std::string("ikki\nqator"));
+        TENG(uncsvField((*rows)[1][3]), std::string("=1+1"));
+        TENG((*rows)[2][1], std::string("\"q\""));
+    }
+    TEKSHIR(!parseCsv("a,\"yopilmagan\nqator").has_value());
+    const auto empty = parseCsv("");
+    TEKSHIR(empty.has_value() && empty->empty());
+}
+
 void sayt_qoidalari()
 {
     using namespace robin::site;
@@ -680,6 +752,7 @@ const std::map<std::string, std::function<void()>>& sinovlar()
         {"jonli_son_ajratish", jonli_son_ajratish},
         {"jonli_chegara_va_oraliq", jonli_chegara_va_oraliq},
         {"sayt_qoidalari", sayt_qoidalari},
+        {"lugat_qoidalari", lugat_qoidalari},
     };
     return s;
 }

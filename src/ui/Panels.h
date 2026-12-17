@@ -22,8 +22,10 @@ class QVBoxLayout;
 
 namespace robin {
 
+class DictionaryPage;
 class DownloadManager;
 class MemoryPage;
+struct DictEntry;
 struct Bookmark;
 
 class HistoryPage : public QWidget {
@@ -91,8 +93,9 @@ public:
     SidePanel(bool maxfiy, DownloadManager* dm, QWidget* parent = nullptr);
 
     QString current() const { return current_; }
-    void showPage(const QString& key);   // history / memory / bookmarks / downloads / settings
+    void showPage(const QString& key);   // history / memory / dictionary / bookmarks / downloads / settings
     MemoryPage* memoryPage() const { return memory_; }
+    DictionaryPage* dictionaryPage() const { return dictionary_; }
     void closePanel();
     void reposition();
 
@@ -106,6 +109,9 @@ signals:
     void restoreGroup(const robin::MemoryGroup& group);
     void memoryAction(const QString& action);   // rememberSite / forgetSite / rememberPage
     void memoryShown();
+    void dictionaryShown();
+    void findInPage(const QString& text);
+    void dictionaryRemoved(const robin::DictEntry& entry);
 
 protected:
     bool eventFilter(QObject* obj, QEvent* e) override;
@@ -117,6 +123,7 @@ private:
     QStackedWidget* stack_;
     HistoryPage* history_;
     MemoryPage* memory_;
+    DictionaryPage* dictionary_;
     BookmarksPage* bookmarks_;
     DownloadsPage* downloads_;
     SettingsPage* settings_;

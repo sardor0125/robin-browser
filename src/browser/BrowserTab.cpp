@@ -203,6 +203,7 @@ void BrowserTab::createView()
     connect(view_, &WebView::forwardRequested, this, &BrowserTab::forward);
     connect(view_, &WebView::liveAddRequested, this, &BrowserTab::liveAddRequested);
     connect(view_, &WebView::siteEditRequested, this, &BrowserTab::siteEditRequested);
+    connect(view_, &WebView::dictAddRequested, this, &BrowserTab::dictAddRequested);
 }
 
 WebPage* BrowserTab::ensurePage()

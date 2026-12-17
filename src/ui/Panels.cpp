@@ -6,6 +6,10 @@
 #include "DownloadManager.h"
 #include "Icons.h"
 #include "LiveStore.h"
+#include "DictDialog.h"
+#include "DictRules.h"
+#include "DictionaryPanel.h"
+#include "DictionaryStore.h"
 #include "MemoryPanel.h"
 #include "MemoryStore.h"
 #include "ProfileManager.h"
@@ -1014,6 +1018,84 @@ SettingsPage::SettingsPage(bool maxfiy, QWidget* parent)
              "o'zgartiradi. Kirish, to'lov, parol, rozilik va ruxsat oynalariga tegib bo'lmaydi. Import faylida "
              "faqat qoidalar bo'ladi — skript hech qachon ishga tushirilmaydi."));
 
+    // Tildan mustaqil o'qish (lug'at)
+    section(tr("TILDAN MUSTAQIL O'QISH"));
+    auto* dictCount = new QLabel(holder);
+    dictCount->setObjectName(QStringLiteral("DictCount"));
+    dictCount->setWordWrap(true);
+    l->addWidget(dictCount);
+    auto* dictRow = new QHBoxLayout();
+    auto* dictExport = new QPushButton(tr("Eksport (CSV)…"), holder);
+    dictExport->setObjectName(QStringLiteral("DictExport"));
+    dictExport->setToolTip(tr("Lug'atni CSV faylga saqlash — Excel'da ochiladi"));
+    auto* dictImport = new QPushButton(tr("Import (CSV)…"), holder);
+    dictImport->setObjectName(QStringLiteral("DictImport"));
+    dictImport->setToolTip(tr("CSV fayldan so'zlar olish — avval nima qo'shilishi ko'rsatiladi"));
+    dictRow->addWidget(dictExport, 1);
+    dictRow->addWidget(dictImport, 1);
+    l->addLayout(dictRow);
+    auto* dictClear = new QPushButton(tr("Lug'atni butunlay o'chirish"), holder);
+    dictClear->setObjectName(QStringLiteral("Danger"));
+    l->addWidget(dictClear);
+    auto refreshDict = [dictCount, dictExport, dictClear] {
+        DictionaryStore& ds = DictionaryStore::instance();
+        const int n = ds.count();
+        dictCount->setText(n == 0 ? QObject::tr("Lug'at bo'sh.")
+                                  : QObject::tr("Lug'atda %1 ta so'z: yangi %2, o'rganyapman %3, bilaman %4.")
+                                        .arg(n).arg(ds.count(0)).arg(ds.count(1)).arg(ds.count(2)));
+        dictExport->setEnabled(n > 0);
+        dictClear->setEnabled(n > 0);
+    };
+    refreshDict();
+    connect(&DictionaryStore::instance(), &DictionaryStore::changed, dictCount, refreshDict);
+    connect(dictExport, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getSaveFileName(
+            this, tr("Lug'atni saqlash"), QDir::home().filePath(QStringLiteral("robin-lugat.csv")),
+            tr("CSV fayl (*.csv)"));
+        if (path.isEmpty()) {
+            return;
+        }
+        QFile f(path);
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(DictionaryStore::instance().exportCsv()) < 0) {
+            QMessageBox::warning(this, tr("Eksport"), tr("Faylni yozib bo'lmadi: %1").arg(f.errorString()));
+            return;
+        }
+        emit message(tr("Lug'at saqlandi: %1").arg(QFileInfo(path).fileName()));
+    });
+    connect(dictImport, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(this, tr("Lug'atni ochish"), QDir::homePath(),
+                                                          tr("CSV fayl (*.csv *.txt)"));
+        if (path.isEmpty()) {
+            return;
+        }
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) {
+            QMessageBox::warning(this, tr("Import"), tr("Faylni ochib bo'lmadi: %1").arg(f.errorString()));
+            return;
+        }
+        const DictImport imp = DictionaryStore::instance().parseCsv(f.read(dict::kMaxImportBytes + 1));
+        DictImportDialog dlg(imp, QFileInfo(path).fileName(), this);
+        if (dlg.exec() == QDialog::Accepted && imp.usable()) {
+            const int added = DictionaryStore::instance().applyImport(imp);
+            emit message(tr("Lug'atga %1 ta so'z qo'shildi").arg(added));
+        }
+    });
+    connect(dictClear, &QPushButton::clicked, this, [this] {
+        if (confirm(this, tr("Lug'atni o'chirish"),
+                    tr("Lug'atdagi barcha %1 ta so'z, izoh va misollar o'chiriladi. Buni qaytarib bo'lmaydi — "
+                       "kerak bo'lsa avval eksport qiling.").arg(DictionaryStore::instance().count()),
+                    tr("O'chirish"))) {
+            DictionaryStore::instance().clearAll();
+            emit message(tr("Lug'at o'chirildi"));
+        }
+    });
+    muted(tr("Sahifada so'zni belgilang, o'ng tugma → «Lug'atga qo'shish» (Ctrl+Shift+Y). O'zingizning izohingiz, "
+             "darajangiz va so'z uchragan gap saqlanadi. Lug'at panelida ochiq sahifada uchragan so'zlaringiz "
+             "ko'rinadi. Hammasi shu kompyuterda; kiritish maydonlari, maxfiy oyna va to'lov/kirish sahifalaridan "
+             "so'z olinmaydi."));
+    muted(tr("Tarjima va ikki tilli subtitr hozircha o'chiq: ular tarjima xizmati yoki modelni talab qiladi. "
+             "Hech bir matn tashqariga yuborilmaydi."));
+
     // Ruxsatlar va maxfiylik
     section(tr("RUXSATLAR VA MAXFIYLIK"));
     muted(tr("Joylashuv, kamera, mikrofon va bildirishnomalar: sayt so'raganda har safar sizdan so'raladi. "
@@ -1081,11 +1163,13 @@ SidePanel::SidePanel(bool maxfiy, DownloadManager* dm, QWidget* parent)
     stack_ = new QStackedWidget(this);
     history_ = new HistoryPage(maxfiy, stack_);
     memory_ = new MemoryPage(maxfiy, stack_);
+    dictionary_ = new DictionaryPage(maxfiy, stack_);
     bookmarks_ = new BookmarksPage(stack_);
     downloads_ = new DownloadsPage(dm, stack_);
     settings_ = new SettingsPage(maxfiy, stack_);
     stack_->addWidget(history_);
     stack_->addWidget(memory_);
+    stack_->addWidget(dictionary_);
     stack_->addWidget(bookmarks_);
     stack_->addWidget(downloads_);
     stack_->addWidget(settings_);
@@ -1099,6 +1183,10 @@ SidePanel::SidePanel(bool maxfiy, DownloadManager* dm, QWidget* parent)
     connect(memory_, &MemoryPage::rememberSite, this, [this] { emit memoryAction(QStringLiteral("rememberSite")); });
     connect(memory_, &MemoryPage::forgetSite, this, [this] { emit memoryAction(QStringLiteral("forgetSite")); });
     connect(memory_, &MemoryPage::rememberPage, this, [this] { emit memoryAction(QStringLiteral("rememberPage")); });
+    connect(dictionary_, &DictionaryPage::message, this, &SidePanel::message);
+    connect(dictionary_, &DictionaryPage::findInPage, this, &SidePanel::findInPage);
+    connect(dictionary_, &DictionaryPage::openUrl, this, [this](const QUrl& u) { emit openUrl(u, true); });
+    connect(dictionary_, &DictionaryPage::removed, this, &SidePanel::dictionaryRemoved);
     connect(&Theme::instance(), &Theme::changed, this, [this] {
         close_->setIcon(Icons::get(Ic::Close, Theme::instance().palette().matn));
         if (!current_.isEmpty()) {
@@ -1123,6 +1211,12 @@ void SidePanel::showPage(const QString& key)
         emit memoryShown();
         memory_->reload();
         memory_->focusSearch();
+    } else if (key == QLatin1String("dictionary")) {
+        title_->setText(tr("Lug'at"));
+        stack_->setCurrentWidget(dictionary_);
+        dictionary_->reload();
+        emit dictionaryShown();
+        dictionary_->focusSearch();
     } else if (key == QLatin1String("bookmarks")) {
         title_->setText(tr("Xatcho'plar"));
         stack_->setCurrentWidget(bookmarks_);

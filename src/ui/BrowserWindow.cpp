@@ -4,6 +4,10 @@
 #include "DownloadManager.h"
 #include "FocusController.h"
 #include "FocusPopup.h"
+#include "DictDialog.h"
+#include "DictScript.h"
+#include "DictionaryPanel.h"
+#include "DictionaryStore.h"
 #include "Icons.h"
 #include "LiveDialog.h"
 #include "LivePicker.h"
@@ -36,6 +40,8 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QInputDialog>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -53,6 +59,7 @@
 #include <QWebEngineFullScreenRequest>
 #include <QWebEngineNewWindowRequest>
 #include <QWebEngineProfile>
+#include <QWebEngineScript>
 #include <QWidgetAction>
 #include <QWindow>
 
@@ -305,6 +312,28 @@ void BrowserWindow::buildUi()
         BrowserTab* t = currentTab();
         panel_->memoryPage()->setCurrentUrl(t && !t->isNewTab() ? t->url() : QUrl());
     });
+    connect(panel_, &SidePanel::dictionaryShown, this, &BrowserWindow::refreshDictMatches);
+    connect(panel_, &SidePanel::findInPage, this, [this](const QString& w) {
+        BrowserTab* t = currentTab();
+        if (!t || !t->page() || t->isNewTab()) {
+            return;
+        }
+        findBar_->open(w);
+        layoutOverlays();
+        find(w, false, false);
+    });
+    connect(panel_, &SidePanel::dictionaryRemoved, this, [this](const DictEntry& e) {
+        toast_->show(tr("«%1» lug'atdan o'chirildi").arg(e.word), tr("Qaytarish"), [e] {
+            DictEntry back = e;
+            back.id = 0;
+            DictionaryStore::instance().save(back);
+        }, 7000);
+    });
+    connect(&DictionaryStore::instance(), &DictionaryStore::changed, this, [this] {
+        if (panel_->current() == QLatin1String("dictionary") && panel_->isVisible()) {
+            QTimer::singleShot(0, this, &BrowserWindow::refreshDictMatches);
+        }
+    });
     connect(panel_, &SidePanel::openMemory, this, [this](const MemoryTarget& tg, bool newTab) { openMemoryTarget(tg, newTab); });
     connect(panel_, &SidePanel::restoreGroup, this, &BrowserWindow::restoreMemoryGroup);
     connect(panel_, &SidePanel::memoryAction, this, &BrowserWindow::memoryAction);
@@ -421,6 +450,8 @@ void BrowserWindow::buildActions()
     add({QKeySequence(QStringLiteral("Ctrl+H"))}, [this] { openPanel(QStringLiteral("history")); });
     add({QKeySequence(QStringLiteral("Ctrl+Shift+M"))}, [this] { openPanel(QStringLiteral("memory")); });
     add({QKeySequence(QStringLiteral("Ctrl+J"))}, [this] { openPanel(QStringLiteral("downloads")); });
+    add({QKeySequence(QStringLiteral("Ctrl+Shift+U"))}, [this] { openPanel(QStringLiteral("dictionary")); });
+    add({QKeySequence(QStringLiteral("Ctrl+Shift+Y"))}, [this] { addToDictionary(); });
     add({QKeySequence(QStringLiteral("Ctrl+Shift+O"))}, [this] { openPanel(QStringLiteral("bookmarks")); });
     add({QKeySequence(QStringLiteral("Ctrl+F")), QKeySequence(QStringLiteral("F3"))}, [this] {
         if (auto* t = currentTab(); t && t->page() && !t->isNewTab()) {
@@ -504,7 +535,17 @@ void BrowserWindow::connectTab(BrowserTab* tab)
             startSiteEdit();
         }
     });
-    connect(tab, &BrowserTab::loadSucceeded, this, [this, tab](const QUrl& u) { onMemoryLoad(tab, u); });
+    connect(tab, &BrowserTab::dictAddRequested, this, [this, tab](const QString& sel) {
+        if (tab == currentTab()) {
+            addToDictionary(sel);
+        }
+    });
+    connect(tab, &BrowserTab::loadSucceeded, this, [this, tab](const QUrl& u) {
+        onMemoryLoad(tab, u);
+        if (tab == currentTab() && panel_->current() == QLatin1String("dictionary") && panel_->isVisible()) {
+            refreshDictMatches();
+        }
+    });
     connect(tab, &QObject::destroyed, this, [this, tab] { pendingRestore_.remove(tab); });
     connect(tab, &BrowserTab::permissionChanged, this, [this, tab] {
         if (tab == currentTab()) {
@@ -668,13 +709,23 @@ void BrowserWindow::setCurrent(int index)
     if (siteEditor_) {
         // Moslash paneli faqat o'z varag'ida ko'rinadi; qaytilganda tahrir davom etadi.
         editBar_->setVisible(siteEditor_->tab() == t);
-        layoutOverlays();
     }
+    // Yangi varaq sahifasi ochiq panel, qidiruv va xabarlarni yopib qo'ymasin.
+    layoutOverlays();
     loading_->setProgress(t->progress(), t->isLoading());
+    if (panel_->current() == QLatin1String("dictionary") && panel_->isVisible()) {
+        refreshDictMatches();
+    }
     refreshTabs();
     refreshChrome();
     onPermission();
     sidebar_->ensureVisible(index);
+    // Yangi qator geometriyasi keyingi aylanishda tayyor bo'ladi — faol varaq ro'yxatda to'liq ko'rinsin.
+    QTimer::singleShot(0, this, [this, index] {
+        if (index == current_) {
+            sidebar_->ensureVisible(index);
+        }
+    });
     if (!toolbar_->addressEdit()->hasFocus()) {
         t->focusContent();
     }
@@ -1054,6 +1105,8 @@ void BrowserWindow::showMoreMenu()
                 [this] { openPanel(QStringLiteral("history")); });
     m.addAction(Icons::get(Ic::Memory, pal.matn), tr("Xotira"), QKeySequence(QStringLiteral("Ctrl+Shift+M")), this,
                 [this] { openPanel(QStringLiteral("memory")); });
+    m.addAction(Icons::get(Ic::Dictionary, pal.matn), tr("Lug'at"), QKeySequence(QStringLiteral("Ctrl+Shift+U")), this,
+                [this] { openPanel(QStringLiteral("dictionary")); });
     if (!maxfiy_) {
         QAction* live = m.addAction(Icons::get(Ic::Plus, pal.matn), tr("Bosh sahifaga qo'shish…"), this, [this] { startLivePick(); });
         BrowserTab* ct = currentTab();
@@ -1253,6 +1306,12 @@ QList<PaletteItem> BrowserWindow::paletteItems()
         action(Ic::Plus, tr("Bosh sahifaga qo'shish (qiymatni kuzatish)"), QString(), [this] { startLivePick(); });
         action(Ic::Edit, tr("Saytni moslash (yashirish, rang, eslatma)"), QString(), [this] { startSiteEdit(); });
     }
+    action(Ic::Dictionary, tr("Lug'at (shaxsiy so'zlar va izohlar)"), QStringLiteral("Ctrl+Shift+U"),
+           [this] { openPanel(QStringLiteral("dictionary")); });
+    if (!maxfiy_) {
+        action(Ic::Dictionary, tr("Belgilangan so'zni lug'atga qo'shish"), QStringLiteral("Ctrl+Shift+Y"),
+               [this] { addToDictionary(); });
+    }
     action(Ic::Bookmark, tr("Xatcho'plar"), QStringLiteral("Ctrl+Shift+O"), [this] { openPanel(QStringLiteral("bookmarks")); });
     action(Ic::Download, tr("Yuklamalar"), QStringLiteral("Ctrl+J"), [this] { openPanel(QStringLiteral("downloads")); });
     action(Ic::Settings, tr("Sozlamalar"), QString(), [this] { openPanel(QStringLiteral("settings")); });
@@ -1303,6 +1362,116 @@ void BrowserWindow::toggleFocusMode()
                      (new FocusPopup(focus_, u, this))->popupUnder(toolbar_->focusInMenu() ? toolbar_->moreButton()
                                                                                            : toolbar_->focusButton());
                  });
+}
+
+void BrowserWindow::addToDictionary(const QString& hint)
+{
+    BrowserTab* t = currentTab();
+    if (!t || !t->page() || t->isNewTab()) {
+        toast_->show(tr("So'z qo'shish uchun sahifani oching va so'zni belgilang."));
+        return;
+    }
+    if (maxfiy_) {
+        toast_->show(tr("Maxfiy oynada lug'atga so'z qo'shilmaydi — bu oynadan hech narsa saqlanmaydi."));
+        return;
+    }
+    const QUrl url = t->url();
+    const QString scheme = url.scheme().toLower();
+    if (scheme != QLatin1String("http") && scheme != QLatin1String("https")) {
+        toast_->show(tr("Lug'atga faqat internet sahifalaridan so'z qo'shiladi."));
+        return;
+    }
+    if (memtext::isSensitiveUrl(url)) {
+        toast_->show(tr("Kirish, parol yoki to'lov sahifasidan lug'atga so'z olinmaydi."));
+        return;
+    }
+    QPointer<BrowserTab> guard(t);
+    t->page()->runJavaScript(dictscript::selection(), QWebEngineScript::ApplicationWorld, [this, guard, url, hint](const QVariant& v) {
+        if (!guard || guard != currentTab() || guard->url() != url) {
+            return;
+        }
+        const QJsonObject o = QJsonDocument::fromJson(v.toString().toUtf8()).object();
+        if (o.value(QStringLiteral("why")).toString() == QLatin1String("password")) {
+            toast_->show(tr("Kirish, parol yoki to'lov sahifasidan lug'atga so'z olinmaydi."));
+            return;
+        }
+        if (o.value(QStringLiteral("why")).toString() == QLatin1String("field")) {
+            toast_->show(tr("Kiritish maydonidagi matn lug'atga olinmaydi."));
+            return;
+        }
+        QString text = o.value(QStringLiteral("ok")).toBool() ? o.value(QStringLiteral("text")).toString() : QString();
+        QString context = o.value(QStringLiteral("context")).toString();
+        if (text.trimmed().isEmpty()) {
+            text = hint;
+            context.clear();
+        }
+        if (text.trimmed().isEmpty()) {
+            toast_->show(tr("Avval sahifada so'z yoki iborani belgilang, keyin qaytadan urinib ko'ring."));
+            return;
+        }
+        const QString word = DictionaryStore::cleanWord(text);
+        const QString problem = DictionaryStore::wordProblem(word);
+        if (!problem.isEmpty()) {
+            toast_->show(problem);
+            return;
+        }
+        DictEntry e;
+        if (const auto had = DictionaryStore::instance().find(word)) {
+            e = *had;
+            if (e.context.isEmpty()) {
+                e.context = context;
+            }
+        } else {
+            e.word = word;
+            e.context = context;
+            e.lang = o.value(QStringLiteral("lang")).toString();
+            e.source = DictionaryStore::sourceOf(url);
+        }
+        auto* dlg = new DictDialog(e, this);
+        dlg->setAttribute(Qt::WA_DeleteOnClose);
+        const bool editing = e.id != 0;
+        connect(dlg, &QDialog::accepted, this, [this, dlg, editing] {
+            const QString w = dlg->entry().word;
+            toast_->show(editing ? tr("«%1» yangilandi").arg(w) : tr("«%1» lug'atga qo'shildi").arg(w), tr("Lug'at"),
+                         [this] { openPanel(QStringLiteral("dictionary")); });
+        });
+        dlg->open();
+    });
+}
+
+void BrowserWindow::refreshDictMatches()
+{
+    DictionaryPage* dp = panel_->dictionaryPage();
+    BrowserTab* t = currentTab();
+    const int seq = ++dictScanSeq_;
+    if (!t || !t->page() || t->isNewTab()) {
+        dp->setPageMatches({}, false);
+        return;
+    }
+    const QUrl url = t->url();
+    const QString scheme = url.scheme().toLower();
+    if (scheme != QLatin1String("http") && scheme != QLatin1String("https") && scheme != QLatin1String("file")) {
+        dp->setPageMatches({}, false, tr("Bu sahifa lug'at bo'yicha tekshirilmaydi."));
+        return;
+    }
+    if (memtext::isSensitiveUrl(url)) {
+        dp->setPageMatches({}, false, tr("Kirish yoki to'lov sahifasi — lug'at bo'yicha tekshirilmaydi."));
+        return;
+    }
+    if (DictionaryStore::instance().count() == 0) {
+        dp->setPageMatches({}, false, tr("Lug'atingiz hali bo'sh — so'z qo'shganingizdan keyin bu yerda sahifada "
+                                         "uchraganlari ko'rinadi."));
+        return;
+    }
+    QPointer<BrowserTab> guard(t);
+    t->page()->runJavaScript(dictscript::pageText(), QWebEngineScript::ApplicationWorld,
+                             [this, guard, seq](const QVariant& v) {
+                                 if (!guard || seq != dictScanSeq_) {
+                                     return;
+                                 }
+                                 const QList<DictMatch> m = DictionaryStore::instance().matchText(v.toString(), 60);
+                                 panel_->dictionaryPage()->setPageMatches(m, true);
+                             });
 }
 
 void BrowserWindow::showToast(const QString& text)

@@ -136,6 +136,7 @@ signals:
     void tabSwitchRequested(int index);
     void liveAddRequested();
     void siteEditRequested();
+    void dictAddRequested(const QString& selected);
 
 private:
     void createView();
