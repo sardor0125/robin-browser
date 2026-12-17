@@ -291,6 +291,10 @@ QWidget* CaptureDialog::buildTablePage()
     csv->setObjectName(QStringLiteral("CaptureSaveCsv"));
     auto* xlsx = new QPushButton(tr("Excel saqlash…"), bar);
     xlsx->setObjectName(QStringLiteral("CaptureSaveXlsx"));
+    // H06: hisob-kitob uchun Excel fayli aniqroq — CSV'da matn kataklari himoya uchun «'» bilan boshlanishi mumkin.
+    csv->setToolTip(tr("Oddiy matnli jadval. «=», «+», «@» bilan boshlangan kataklar oldiga himoya uchun «'» qo'yiladi. "
+                       "Sonlar ustida hisob-kitob qilmoqchi bo'lsangiz, «Excel saqlash» qulayroq."));
+    xlsx->setToolTip(tr("Excel fayli: sonlar son, 007 va uzun raqamlar matn bo'lib aynan saqlanadi — hisob-kitob uchun tavsiya."));
     h->addWidget(csv);
     h->addWidget(xlsx);
     v->addWidget(bar);

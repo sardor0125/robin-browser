@@ -79,9 +79,11 @@ public:
     // Sahifa matnida lug'atdagi qaysi so'zlar uchraydi (ko'p uchraganlari birinchi).
     QList<DictMatch> matchText(const QString& text, int limit = 50) const;
 
-    QByteArray exportCsv() const;
+    // Bo'sh natija — lug'atni o'qib bo'lmadi (error'da sabab); eski zaxira fayl ustiga yozilmasin (H04).
+    QByteArray exportCsv(QString* error = nullptr) const;
     DictImport parseCsv(const QByteArray& data) const;
-    int applyImport(const DictImport& imp);   // qaytadi: qo'shilganlar soni
+    // Qaytadi: qo'shilganlar soni; -1 — tranzaksiya yakunlanmadi, hech narsa qo'shilmadi (H04).
+    int applyImport(const DictImport& imp);
 
 signals:
     void changed();

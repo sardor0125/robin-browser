@@ -557,6 +557,7 @@ QLabel#ReviewContext, QLabel#ReviewCounter, QLabel#ReviewSummary { color: %yorda
 QLabel#ReviewContext { font-size: 14px; }
 QLabel#ReviewSummary { font-size: 14px; }
 QLabel#ReviewNote[empty="true"] { color: %yordamchi%; font-size: 14px; }
+QLabel#ReviewError { color: %xato%; font-size: 13px; }
 QLabel#DictContextText { color: %yordamchi%; }
 QPushButton#DictChip { background: %urguYumshoq%; border: 1px solid %urguChegara%; border-radius: 13px; padding: 3px 10px; color: %matn%; }
 QPushButton#DictChip[level="1"] { background: %iliqYumshoq%; border: 1px solid %iliqChegara%; }

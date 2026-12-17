@@ -1,5 +1,7 @@
 #include "SettingsPage.h"
 
+#include "SafeFile.h"
+
 #include <QPointer>
 
 #include "Notice.h"
@@ -718,9 +720,16 @@ void SettingsPage::buildSiteStyle()
         if (path.isEmpty()) {
             return;
         }
-        QFile f(path);
-        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(SiteStyleStore::instance().exportPackage()) < 0) {
-            QMessageBox::warning(this, tr("Eksport"), tr("Faylni yozib bo'lmadi: %1").arg(f.errorString()));
+        const QByteArray data = SiteStyleStore::instance().exportPackage();
+        QString err;
+        if (data.isEmpty()) {
+            QMessageBox::warning(this, tr("Eksport"),
+                                 tr("Moslamalarni o'qib bo'lmadi — fayl yozilmadi, oldingi fayl o'zgarmadi."));
+            return;
+        }
+        if (!saveFileAtomically(path, data, &err)) {
+            QMessageBox::warning(this, tr("Eksport"),
+                                 tr("Faylni yozib bo'lmadi: %1. Oldingi fayl (bo'lsa) o'zgarmadi.").arg(err));
             return;
         }
         emit message(tr("Moslamalar saqlandi: %1").arg(QFileInfo(path).fileName()));
@@ -830,9 +839,15 @@ void SettingsPage::buildDictionary()
         if (path.isEmpty()) {
             return;
         }
-        QFile f(path);
-        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(DictionaryStore::instance().exportCsv()) < 0) {
-            QMessageBox::warning(this, tr("Eksport"), tr("Faylni yozib bo'lmadi: %1").arg(f.errorString()));
+        QString err;
+        const QByteArray data = DictionaryStore::instance().exportCsv(&err);
+        if (data.isEmpty()) {
+            QMessageBox::warning(this, tr("Eksport"), tr("%1 Fayl yozilmadi, oldingi fayl o'zgarmadi.").arg(err));
+            return;
+        }
+        if (!saveFileAtomically(path, data, &err)) {
+            QMessageBox::warning(this, tr("Eksport"),
+                                 tr("Faylni yozib bo'lmadi: %1. Oldingi fayl (bo'lsa) o'zgarmadi.").arg(err));
             return;
         }
         emit message(tr("Lug'at saqlandi: %1").arg(QFileInfo(path).fileName()));
@@ -852,6 +867,11 @@ void SettingsPage::buildDictionary()
         DictImportDialog dlg(data, QFileInfo(path).fileName(), this);
         if (dlg.exec() == QDialog::Accepted && data.usable()) {
             const int added = DictionaryStore::instance().applyImport(data);
+            if (added < 0) {
+                notice::failed(this, tr("Import bajarilmadi — hech narsa qo'shilmadi."),
+                               tr("Lug'at bazasiga yozib bo'lmadi (fayl band yoki disk to'lgan bo'lishi mumkin)."));
+                return;
+            }
             emit message(tr("Lug'atga %1 ta so'z qo'shildi").arg(added));
         }
     });

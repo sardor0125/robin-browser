@@ -2,6 +2,8 @@
 // Har sinov nomi tahlildagi band raqami bilan boshlanadi. Internetga chiqilmaydi.
 #include "AppInit.h"
 #include "DesignPicker.h"
+#include "SafeFile.h"
+#include "DictReview.h"
 #include "DictScript.h"
 #include "DictionaryPanel.h"
 #include "DictionaryStore.h"
@@ -42,6 +44,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QFile>
 #include <QFrame>
 #include <QJsonDocument>
@@ -1407,6 +1410,133 @@ private slots:
         dp.setPageMatches(m, true);
         QVERIFY(!pt->text().contains(QStringLiteral("faqat boshidagi")));
         ds.clearAll();
+    }
+
+
+    // H02: takrorlashda javob saqlanmasa karta joyida qoladi, hisob oshmaydi; yakuniy son bazaga mos.
+    void h02_takrorlashSaqlanmasa()
+    {
+        DictionaryStore& ds = DictionaryStore::instance();
+        ds.clearAll();
+        QList<qint64> ids;
+        for (const QString& w : {QStringLiteral("birinchi"), QStringLiteral("ikkinchi"), QStringLiteral("uchinchi")}) {
+            DictEntry e;
+            e.word = w;
+            e.level = 0;
+            ids << ds.save(e);
+            QTest::qWait(1100);   // navbat updated_at bo'yicha — tartib aniq bo'lsin
+        }
+        DictReviewDialog d;
+        d.show();
+        QCOMPARE(d.total(), 3);
+        auto* word = d.findChild<QLabel*>(QStringLiteral("ReviewWord"));
+        auto* err = d.findChild<QLabel*>(QStringLiteral("ReviewError"));
+        auto* skip = d.findChild<QPushButton*>(QStringLiteral("ReviewSkip"));
+        QVERIFY(word && err && skip);
+        QCOMPARE(word->text(), QStringLiteral("birinchi"));
+        d.reveal();
+        d.answer(true);
+        QCOMPARE(d.position(), 1);
+        QCOMPARE(word->text(), QStringLiteral("ikkinchi"));
+        // Ikkinchi so'z boshqa joyda o'chirildi — daraja yozilmaydi.
+        QVERIFY(ds.remove(ids.at(1)));
+        d.reveal();
+        d.answer(true);
+        QCOMPARE(d.position(), 1);               // karta joyida
+        QVERIFY(err->isVisible() && err->text().contains(QStringLiteral("saqlanmadi")));
+        QVERIFY(skip->isVisible());
+        d.answer(true);                          // qayta urinish — yana saqlanmaydi
+        QCOMPARE(d.position(), 1);
+        skip->click();
+        QCOMPARE(d.position(), 2);
+        QVERIFY(!err->isVisible() && !skip->isVisible());
+        d.reveal();
+        d.answer(true);
+        auto* summary = d.findChild<QLabel*>(QStringLiteral("ReviewSummary"));
+        QVERIFY(summary && summary->isVisible());
+        // Bazada «o'rganyapman»ga o'tgan so'zlar soni = «esladingiz» soni.
+        const int learned = ds.count(1);
+        QCOMPARE(learned, 2);
+        QVERIFY2(summary->text().contains(QStringLiteral("2 ta so'zdan 2 tasini")), qPrintable(summary->text()));
+        QVERIFY(summary->text().contains(QStringLiteral("1 ta so'zning javobi saqlanmadi")));
+        ds.clearAll();
+    }
+
+    // H03: lug'at CSV'si asl apostrofni, formula belgilarini va oddiy matnni aynan qaytaradi; eski fayllar ham o'qiladi.
+    void h03_lugatCsvAslApostrof()
+    {
+        DictionaryStore& ds = DictionaryStore::instance();
+        ds.clearAll();
+        const QStringList notes = {QStringLiteral("'+998 raqami"), QStringLiteral("'@book"), QStringLiteral("+998 90"),
+                                   QStringLiteral("=SUM(A1)"), QStringLiteral("-15.4"), QStringLiteral("'oddiy, vergul"),
+                                   QStringLiteral("ko'z, \"qo'shtirnoq\"\nikkinchi qator")};
+        for (int i = 0; i < notes.size(); ++i) {
+            DictEntry e;
+            e.word = QStringLiteral("csvsoz%1").arg(i);
+            e.note = notes.at(i);
+            e.context = QStringLiteral("'") + notes.at(i);
+            QVERIFY(ds.save(e) > 0);
+        }
+        QString err;
+        const QByteArray csv = ds.exportCsv(&err);
+        QVERIFY2(!csv.isEmpty(), qPrintable(err));
+        QVERIFY(csv.contains("robin-format-2"));
+        ds.clearAll();
+        const DictImport imp = ds.parseCsv(csv);
+        QVERIFY2(imp.errors.isEmpty(), qPrintable(imp.errors.join(QLatin1Char('\n'))));
+        QCOMPARE(imp.entries.size(), notes.size());
+        QCOMPARE(ds.applyImport(imp), notes.size());
+        QCOMPARE(ds.count(), notes.size());   // hisobot = bazadagi yozuvlar soni (H04)
+        for (int i = 0; i < notes.size(); ++i) {
+            const auto e = ds.find(QStringLiteral("csvsoz%1").arg(i));
+            QVERIFY(e.has_value());
+            QCOMPARE(e->note, notes.at(i));
+            // Misol (kontekst) bir qatorga yig'iladi — bu saqlashdagi odatiy qoida, CSV emas.
+            QCOMPARE(e->context, QString(QStringLiteral("'") + notes.at(i)).replace(QLatin1Char('\n'), QLatin1Char(' ')));
+        }
+        // Eski (formatsiz) fayl: «'oddiy» o'zgarmaydi, «'+998» dan himoya olinadi.
+        ds.clearAll();
+        const QByteArray old = "\xEF\xBB\xBFsoz,izoh,daraja,kontekst,til,manba,qoshilgan\r\neski,'oddiy,yangi,'+998,,,\r\n";
+        const DictImport oi = ds.parseCsv(old);
+        QCOMPARE(oi.entries.size(), 1);
+        QCOMPARE(oi.entries.at(0).note, QStringLiteral("'oddiy"));
+        QCOMPARE(oi.entries.at(0).context, QStringLiteral("+998"));
+        ds.clearAll();
+    }
+
+    // H04: zaxira fayli xavfsiz yoziladi — yozib bo'lmasa eski fayl o'zgarmaydi.
+    void h04_zaxiraXavfsizYoziladi()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("robin-lugat.csv"));
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("ESKI ZAXIRA");
+        }
+        QString err;
+        QVERIFY(saveFileAtomically(path, QByteArray("yangi mazmun"), &err));
+        QFile r(path);
+        QVERIFY(r.open(QIODevice::ReadOnly));
+        QCOMPARE(r.readAll(), QByteArray("yangi mazmun"));
+        r.close();
+        // Mavjud bo'lmagan papka — xato va sabab.
+        QVERIFY(!saveFileAtomically(dir.filePath(QStringLiteral("yoq/fayl.csv")), QByteArray("x"), &err));
+        QVERIFY(!err.isEmpty());
+        // Faqat o'qish uchun fayl (Windows CI'da tekshiriladi; root uchun Linux'da hamma narsa yoziladi).
+        QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::ReadUser);
+        if (!QFileInfo(path).isWritable()) {
+            QVERIFY(!saveFileAtomically(path, QByteArray("buzilgan"), &err));
+            QVERIFY(r.open(QIODevice::ReadOnly));
+            QCOMPARE(r.readAll(), QByteArray("yangi mazmun"));
+            r.close();
+        }
+        QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        // Bo'sh lug'at ham sarlavhali to'liq fayl beradi (bo'sh natija faqat xatoda).
+        DictionaryStore::instance().clearAll();
+        QVERIFY(!DictionaryStore::instance().exportCsv().isEmpty());
+        QVERIFY(!SiteStyleStore::instance().exportPackage().isEmpty());
     }
 
 };

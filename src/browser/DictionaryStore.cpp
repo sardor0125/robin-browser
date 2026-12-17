@@ -23,6 +23,8 @@ namespace {
 const QStringList kHeader = {QStringLiteral("soz"),   QStringLiteral("izoh"),    QStringLiteral("daraja"),
                              QStringLiteral("kontekst"), QStringLiteral("til"), QStringLiteral("manba"),
                              QStringLiteral("qoshilgan")};
+// 8-ustun sarlavhasi: «'» himoyasi qaytariluvchi (H03). Bu belgisiz fayl — eski 1-format.
+const QString kFormat2 = QStringLiteral("robin-format-2");
 
 QSqlDatabase conn()
 {
@@ -458,24 +460,32 @@ QList<DictMatch> DictionaryStore::matchText(const QString& text, int limit) cons
     return out;
 }
 
-QByteArray DictionaryStore::exportCsv() const
+QByteArray DictionaryStore::exportCsv(QString* error) const
 {
+    if (!ready()) {
+        if (error) {
+            *error = tr("Lug'at bazasi ochilmagan.");
+        }
+        return {};
+    }
     std::string csv = "\xEF\xBB\xBF";
     std::vector<std::string> head;
     for (const QString& h : kHeader) {
         head.push_back(std8(h));
     }
+    head.push_back(std8(kFormat2));
     csv += dict::csvLine(head);
-    if (ready()) {
-        QSqlQuery q(conn());
-        if (q.exec(QStringLiteral("SELECT %1 FROM dictionary ORDER BY added_at, id").arg(QLatin1String(kColumns)))) {
-            while (q.next()) {
-                const DictEntry e = fromQuery(q);
-                csv += dict::csvLine({std8(e.word), std8(e.note), dict::levelKey(dict::Level(e.level)), std8(e.context),
-                                      std8(e.lang), std8(e.source),
-                                      std8(e.added.toUTC().toString(Qt::ISODate))});
-            }
+    QSqlQuery q(conn());
+    if (!q.exec(QStringLiteral("SELECT %1 FROM dictionary ORDER BY added_at, id").arg(QLatin1String(kColumns)))) {
+        if (error) {
+            *error = tr("Lug'atni o'qib bo'lmadi: %1").arg(q.lastError().text());
         }
+        return {};
+    }
+    while (q.next()) {
+        const DictEntry e = fromQuery(q);
+        csv += dict::csvLine({std8(e.word), std8(e.note), dict::levelKey(dict::Level(e.level)), std8(e.context),
+                              std8(e.lang), std8(e.source), std8(e.added.toUTC().toString(Qt::ISODate))});
     }
     return QByteArray::fromStdString(csv);
 }
@@ -508,10 +518,11 @@ DictImport DictionaryStore::parseCsv(const QByteArray& data) const
         imp.fatal = tr("Faylda %1 dan ortiq qator bor.").arg(dict::kMaxImportRows);
         return imp;
     }
+    const bool format2 = head.size() >= 8 && head.at(7) == kFormat2;
     QSet<QString> seen;
     for (std::size_t r = 1; r < rows->size(); ++r) {
         const auto& row = (*rows)[r];
-        auto cell = [&](int i) { return i < int(row.size()) ? qs(dict::uncsvField(row[std::size_t(i)])) : QString(); };
+        auto cell = [&](int i) { return i < int(row.size()) ? qs(dict::uncsvField(row[std::size_t(i)], format2)) : QString(); };
         const int line = int(r) + 1;
         DictEntry e;
         e.word = cleanWord(cell(0));
@@ -561,13 +572,16 @@ DictImport DictionaryStore::parseCsv(const QByteArray& data) const
 int DictionaryStore::applyImport(const DictImport& imp)
 {
     if (!imp.usable() || !ready()) {
-        return 0;
+        return imp.usable() ? -1 : 0;
     }
     int added = 0;
+    bool committed = false;
     {
         const QSignalBlocker block(this);   // har so'z uchun emas, oxirida bitta changed()
         QSqlDatabase d = conn();
-        d.transaction();
+        if (!d.transaction()) {
+            return -1;
+        }
         for (const DictEntry& e : imp.entries) {
             if (find(e.word)) {
                 continue;
@@ -578,7 +592,13 @@ int DictionaryStore::applyImport(const DictImport& imp)
                 ++added;
             }
         }
-        d.commit();
+        committed = d.commit();
+        if (!committed) {
+            d.rollback();
+        }
+    }
+    if (!committed) {
+        return -1;   // hisobot bazadagi holatga mos bo'lsin: hech narsa qo'shilmadi
     }
     if (added > 0) {
         emit changed();

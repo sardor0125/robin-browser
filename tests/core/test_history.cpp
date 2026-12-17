@@ -672,6 +672,9 @@ void hudud_qoidalari()
     TEKSHIR(csv.find("'=SUM(A1)") != std::string::npos);
     TEKSHIR(csv.find("\"a,b\"") != std::string::npos);
     TENG(tableTsv(f), std::string("=SUM(A1)\ta,b\r\n1\tx y\r\n"));
+    // H06: CSV'da -15.4 ham son bo'lib qoladi (XLSX bilan bir xil hisob), 007 va uzun ID matn sifatida aynan.
+    const std::string sonlar = tableCsv({{"-15.4", "20.4", "007", "1234567890123456789", "-007"}});
+    TENG(sonlar, std::string("\xEF\xBB\xBF-15.4,20.4,007,1234567890123456789,'-007\r\n"));
     // Yordamchilar
     TENG(crc32("123456789"), std::uint32_t(0xCBF43926u));
     TENG(columnName(0), std::string("A"));
@@ -770,9 +773,36 @@ void lugat_qoidalari()
     TENG(csvField("u \"dedi\""), std::string("\"u \"\"dedi\"\"\""));
     TENG(csvField("=HYPERLINK(1)"), std::string("'=HYPERLINK(1)"));
     TENG(csvField("+1,2"), std::string("\"'+1,2\""));
-    TENG(csvField("-5"), std::string("'-5"));
+    // H06: aniq manfiy son son bo'lib qoladi; bosh nol, uzun ID va boshqa «-» matnlar himoyalanadi.
+    TENG(csvField("-5"), std::string("-5"));
+    TENG(csvField("-15.4"), std::string("-15.4"));
+    TENG(csvField("-0.5"), std::string("-0.5"));
+    TENG(csvField("-007"), std::string("'-007"));
+    TENG(csvField("-1234567890123456"), std::string("'-1234567890123456"));
+    TENG(csvField("-15,4"), std::string("\"'-15,4\""));
+    TENG(csvField("-1e5"), std::string("'-1e5"));
+    TENG(csvField("-"), std::string("'-"));
+    TENG(csvField("- ro'yxat"), std::string("'- ro'yxat"));
+    TENG(csvField("+998901234567"), std::string("'+998901234567"));
+    // H03: asl «'» bilan boshlangan qiymat qaytariluvchi saqlanadi.
+    TENG(csvField("'+998"), std::string("''+998"));
+    TENG(csvField("'@book"), std::string("''@book"));
+    TENG(csvField("'oddiy"), std::string("''oddiy"));
     TENG(uncsvField("'=HYPERLINK(1)"), std::string("=HYPERLINK(1)"));
-    TENG(uncsvField("'oddiy"), std::string("'oddiy"));
+    TENG(uncsvField("''+998"), std::string("'+998"));
+    TENG(uncsvField("-15.4"), std::string("-15.4"));
+    for (const std::string& asl : {std::string("'+998"), std::string("'@book"), std::string("'oddiy"), std::string("''ikki"),
+                                   std::string("+998"), std::string("@book"), std::string("=1+1"), std::string("-15.4"),
+                                   std::string("-007"), std::string("'"), std::string("o'zbek"), std::string("\tTAB")}) {
+        const auto back = parseCsv(csvLine({asl}));
+        TEKSHIR(back.has_value() && back->size() == 1 && (*back)[0].size() == 1);
+        if (back && !back->empty() && !(*back)[0].empty()) {
+            TENG(uncsvField((*back)[0][0]), asl);
+        }
+    }
+    // Eski (1-format) fayllar: faqat formula belgisi oldidagi «'» olinadi.
+    TENG(uncsvField("'oddiy", false), std::string("'oddiy"));
+    TENG(uncsvField("'+998", false), std::string("+998"));
     const std::string line = csvLine({"so'z", "izoh, vergul bilan", "ikki\nqator", "=1+1"});
     TENG(line, std::string("so'z,\"izoh, vergul bilan\",\"ikki\nqator\",'=1+1\r\n"));
     const auto rows = parseCsv("\xEF\xBB\xBF" "a,b\r\n" + line + "\n\"oxiri\",\"\"\"q\"\"\"");

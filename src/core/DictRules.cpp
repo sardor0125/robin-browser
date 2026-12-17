@@ -265,10 +265,51 @@ std::string cleanLang(const std::string& s)
     return s;
 }
 
+namespace {
+// «-15.4», «-3», «-0.5»: jadval dasturi son deb o'qiydigan aniq manfiy son (H06).
+// Bosh nol («-007»), 15 dan ortiq raqam, ko'rsatkich (1e5) va vergulli shakllar — son emas, himoyalanadi.
+bool plainNegativeNumber(const std::string& v)
+{
+    if (v.size() < 2 || v[0] != '-') {
+        return false;
+    }
+    std::size_t i = 1;
+    std::size_t digits = 0;
+    const std::size_t intStart = i;
+    while (i < v.size() && v[i] >= '0' && v[i] <= '9') {
+        ++i;
+        ++digits;
+    }
+    const std::size_t intLen = i - intStart;
+    if (intLen == 0 || (intLen > 1 && v[intStart] == '0')) {
+        return false;
+    }
+    if (i < v.size()) {
+        if (v[i] != '.') {
+            return false;
+        }
+        ++i;
+        const std::size_t frac = i;
+        while (i < v.size() && v[i] >= '0' && v[i] <= '9') {
+            ++i;
+            ++digits;
+        }
+        if (i == frac || i != v.size()) {
+            return false;
+        }
+    }
+    return digits <= 15;
+}
+} // namespace
+
 std::string csvField(const std::string& value)
 {
     std::string v = value;
-    if (!v.empty() && (v[0] == '=' || v[0] == '+' || v[0] == '-' || v[0] == '@' || v[0] == '\t' || v[0] == '\r')) {
+    // Formula himoyasi: «= + - @ TAB CR» bilan boshlangan qiymat oldiga «'» qo'yiladi. Asl «'» bilan
+    // boshlangan qiymatga ham bitta «'» qo'shiladi — shunda import har doim faqat bitta «'» ni oladi
+    // va asl matn belgima-belgi qaytadi (H03). Aniq manfiy son himoyalanmaydi (H06).
+    if (!v.empty() && (v[0] == '=' || v[0] == '+' || v[0] == '@' || v[0] == '\t' || v[0] == '\r' || v[0] == '\''
+                       || (v[0] == '-' && !plainNegativeNumber(v)))) {
         v.insert(v.begin(), '\'');
     }
     const bool quote = v.find_first_of(",\"\r\n") != std::string::npos || (!v.empty() && (v.front() == ' ' || v.back() == ' '));
@@ -367,8 +408,12 @@ std::optional<std::vector<std::vector<std::string>>> parseCsv(const std::string&
     return rows;
 }
 
-std::string uncsvField(const std::string& value)
+std::string uncsvField(const std::string& value, bool reversible)
 {
+    if (reversible) {
+        return !value.empty() && value[0] == '\'' ? value.substr(1) : value;
+    }
+    // Eski (1-format) fayllar: «'» faqat formula belgisi oldida qo'yilgan.
     if (value.size() >= 2 && value[0] == '\'') {
         const char c = value[1];
         if (c == '=' || c == '+' || c == '-' || c == '@' || c == '\t' || c == '\r') {

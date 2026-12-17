@@ -123,6 +123,18 @@ DictReviewDialog::DictReviewDialog(QWidget* parent) : QDialog(parent)
         buttons->addWidget(b, 1);
     }
     cp->addLayout(buttons);
+    // H02: javob saqlanmasa karta joyida qoladi — qayta bosish yoki o'tkazib yuborish mumkin.
+    error_ = new QLabel(cardPage);
+    error_->setObjectName(QStringLiteral("ReviewError"));
+    error_->setAlignment(Qt::AlignCenter);
+    error_->setWordWrap(true);
+    error_->setVisible(false);
+    cp->addWidget(error_);
+    skip_ = new QPushButton(tr("O'tkazib yuborish"), cardPage);
+    skip_->setObjectName(QStringLiteral("ReviewSkip"));
+    skip_->setAutoDefault(false);
+    skip_->setVisible(false);
+    cp->addWidget(skip_, 0, Qt::AlignHCenter);
     auto* keys = new QLabel(tr("Bo'sh joy — izohni ko'rsatish  ·  1 — hali eslay olmadim  ·  2 — esladim"), cardPage);
     keys->setObjectName(QStringLiteral("Muted"));
     keys->setAlignment(Qt::AlignCenter);
@@ -161,6 +173,7 @@ DictReviewDialog::DictReviewDialog(QWidget* parent) : QDialog(parent)
     connect(show_, &QPushButton::clicked, this, &DictReviewDialog::reveal);
     connect(again_, &QPushButton::clicked, this, [this] { answer(false); });
     connect(knew_, &QPushButton::clicked, this, [this] { answer(true); });
+    connect(skip_, &QPushButton::clicked, this, &DictReviewDialog::skip);
     connect(more_, &QPushButton::clicked, this, &DictReviewDialog::start);
     connect(close, &QPushButton::clicked, this, &QDialog::accept);
 
@@ -173,6 +186,7 @@ void DictReviewDialog::start()
     pos_ = 0;
     remembered_ = 0;
     nowKnown_ = 0;
+    skipped_ = 0;
     progress_->setRange(0, std::max(1, int(queue_.size())));
     if (queue_.isEmpty()) {
         showSummary();
@@ -204,6 +218,8 @@ void DictReviewDialog::showCurrent()
     show_->setVisible(true);
     again_->setVisible(false);
     knew_->setVisible(false);
+    error_->setVisible(false);
+    skip_->setVisible(false);
     show_->setFocus();
 }
 
@@ -228,15 +244,35 @@ void DictReviewDialog::answer(bool remembered)
     }
     const DictEntry& e = queue_.at(pos_);
     DictionaryStore& ds = DictionaryStore::instance();
+    // Daraja yozilgandagina hisoblanadi (H02): aks holda yakuniy son bazaga mos kelmay qolardi.
+    const int level = remembered ? std::min(2, e.level + 1) : e.level;   // «hali eslay olmadim» — navbat oxiriga
+    if (!ds.setLevel(e.id, level)) {
+        error_->setText(tr("Javob saqlanmadi (so'z lug'atdan o'chirilgan yoki fayl band bo'lishi mumkin). "
+                           "Qayta bosib ko'ring yoki bu so'zni o'tkazib yuboring."));
+        error_->setVisible(true);
+        skip_->setVisible(true);
+        return;
+    }
     if (remembered) {
         ++remembered_;
-        if (e.level + 1 >= 2) {
+        if (level >= 2) {
             ++nowKnown_;
         }
-        ds.setLevel(e.id, std::min(2, e.level + 1));
-    } else {
-        ds.setLevel(e.id, e.level);   // daraja o'zgarmaydi — navbat oxiriga o'tadi
     }
+    advance();
+}
+
+void DictReviewDialog::skip()
+{
+    if (pos_ >= queue_.size()) {
+        return;
+    }
+    ++skipped_;
+    advance();
+}
+
+void DictReviewDialog::advance()
+{
     ++pos_;
     if (pos_ >= queue_.size()) {
         showSummary();
@@ -261,9 +297,12 @@ void DictReviewDialog::showSummary()
     counter_->setText(tr("%1 / %1").arg(queue_.size()));
     progress_->setValue(progress_->maximum());
     summaryTitle_->setText(tr("Takrorlash tugadi"));
-    QString text = tr("%1 ta so'zdan %2 tasini esladingiz.").arg(queue_.size()).arg(remembered_);
+    QString text = tr("%1 ta so'zdan %2 tasini esladingiz.").arg(queue_.size() - skipped_).arg(remembered_);
     if (nowKnown_ > 0) {
         text += QLatin1Char(' ') + tr("%1 ta so'z «Bilaman»ga o'tdi — endi sahifada belgilanmaydi.").arg(nowKnown_);
+    }
+    if (skipped_ > 0) {
+        text += QLatin1Char(' ') + tr("%1 ta so'zning javobi saqlanmadi — ular keyingi takrorlashda yana chiqadi.").arg(skipped_);
     }
     summaryText_->setText(text);
     more_->setVisible(!DictionaryStore::instance().reviewQueue(1).isEmpty());

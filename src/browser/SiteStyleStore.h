@@ -81,7 +81,7 @@ public:
     qint64 addTemplate(const QString& kind, const QString& text);   // takror bo'lsa — mavjudining id'si
     bool removeTemplate(qint64 id);
 
-    QByteArray exportPackage() const;
+    QByteArray exportPackage() const;   // bo'sh — ombor ochilmagan
     static SiteImport parsePackage(const QByteArray& data);
     // Import: mavjud qoidalarga qo'shiladi (takrorlari tashlanadi), sayt boshiga 100 tagacha.
     // bitta tranzaksiyada yoziladi; sonlar faqat muvaffaqiyatli yakundan keyin to'g'ri.

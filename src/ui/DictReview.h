@@ -37,11 +37,14 @@ private:
     void start();
     void showCurrent();
     void showSummary();
+    void advance();
+    void skip();
 
     QList<DictEntry> queue_;
     int pos_ = 0;
     int remembered_ = 0;
     int nowKnown_ = 0;
+    int skipped_ = 0;
     bool revealed_ = false;
 
     QStackedWidget* stack_ = nullptr;
@@ -55,6 +58,8 @@ private:
     QPushButton* show_ = nullptr;
     QPushButton* again_ = nullptr;
     QPushButton* knew_ = nullptr;
+    QPushButton* skip_ = nullptr;
+    QLabel* error_ = nullptr;
     QLabel* summaryTitle_ = nullptr;
     QLabel* summaryText_ = nullptr;
     QPushButton* more_ = nullptr;

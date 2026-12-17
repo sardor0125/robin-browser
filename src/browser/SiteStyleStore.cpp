@@ -404,6 +404,9 @@ bool SiteStyleStore::removeTemplate(qint64 id)
 
 QByteArray SiteStyleStore::exportPackage() const
 {
+    if (!ready()) {
+        return {};   // ombor ochilmagan — bo'sh paket eski zaxira ustiga yozilmasin (H04)
+    }
     QJsonObject root;
     root.insert(QStringLiteral("format"), kFormat);
     root.insert(QStringLiteral("version"), site::kFormatVersion);

@@ -29,6 +29,7 @@ add_library(robin_browser STATIC
     browser/OcrEngine.h             browser/OcrEngine.cpp
     browser/ProcessStats.h          browser/ProcessStats.cpp
     browser/ProfileManager.h        browser/ProfileManager.cpp
+    browser/SafeFile.h              browser/SafeFile.cpp
     browser/SessionStore.h          browser/SessionStore.cpp
     browser/SiteEditor.h            browser/SiteEditor.cpp
     browser/SiteScript.h            browser/SiteScript.cpp

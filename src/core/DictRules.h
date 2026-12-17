@@ -49,7 +49,8 @@ std::string csvLine(const std::vector<std::string>& fields);
 // CSV'ni qatorlarga ajratish (RFC 4180: qo'shtirnoq ichida vergul, «""», qator uzilishi).
 // Boshidagi UTF-8 BOM tashlanadi. Xato bo'lsa (yopilmagan qo'shtirnoq) — nullopt.
 std::optional<std::vector<std::vector<std::string>>> parseCsv(const std::string& data);
-// Importda: eksportda qo'yilgan formula himoyasi «'» ni olib tashlash.
-std::string uncsvField(const std::string& value);
+// Importda: eksportda qo'yilgan himoya «'» ni olib tashlash. reversible (2-format, csvField yozgani):
+// boshidagi bitta «'» doim olinadi; aks holda (eski 1-format) faqat formula belgisi oldidagisi.
+std::string uncsvField(const std::string& value, bool reversible = true);
 
 } // namespace robin::dict
