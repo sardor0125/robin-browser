@@ -112,6 +112,14 @@ void LiveChecker::checkNow(qint64 id)
     QTimer::singleShot(0, this, &LiveChecker::runNext);
 }
 
+void LiveChecker::enqueueAutoForTest(const QList<qint64>& ids)
+{
+    for (qint64 id : ids) {
+        enqueue(id, false);
+    }
+    runNext();
+}
+
 void LiveChecker::enqueue(qint64 id, bool front)
 {
     if (batch_.contains(id)) {

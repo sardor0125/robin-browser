@@ -51,6 +51,9 @@
 #include <algorithm>
 #include <QApplication>
 #include <QWheelEvent>
+#include <QPainter>
+#include <QPdfWriter>
+#include <QTimer>
 #include <QAbstractItemView>
 #include <QComboBox>
 #include "SettingsKit.h"
@@ -868,6 +871,211 @@ private slots:
 
     // D04: haqiqiy oynada uxlatish — veb-muharrirga (contenteditable) yozilgan varaq uyg'oq qoladi,
     // bo'sh faol bo'lmagan varaq uxlaydi, uyg'onganda orqaga ham, oldinga ham yo'l saqlanadi.
+    // D03: oddiy va maxfiy oynada bittadan tugamagan yuklama. Har bir oyna yopilishida faqat o'z
+    // yuklamasi haqida so'raladi; maxfiy oyna yopilsa oddiy yuklama davom etadi.
+    void d03_yuklamaOynaYopilishi()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString eskiPapka = Settings::instance().downloadDir();
+        Settings::instance().setDownloadDir(dir.path());
+        DownloadManager* oddiyDl = ProfileManager::instance().downloads(false);
+        oddiyDl->cancelActive();
+        oddiyDl->removeFinished();
+
+        auto* wN = new BrowserWindow(false);
+        wN->show();
+        BrowserTab* tN = wN->addTab(page(QStringLiteral("nav_a.html")));
+        QVERIFY(loaded(tN, QStringLiteral("Sahifa A")));
+        auto* wP = new BrowserWindow(true);
+        wP->show();
+        BrowserTab* tP = wP->addTab(page(QStringLiteral("nav_b.html")));
+        QVERIFY(loaded(tP, QStringLiteral("Sahifa B")));
+        QPointer<DownloadManager> maxfiyDl = ProfileManager::instance().downloads(true);
+        tN->page()->download(page(QStringLiteral("sekin.bin")));
+        tP->page()->download(page(QStringLiteral("sekin.bin")));
+        QVERIFY(test::waitFor([&] { return oddiyDl->activeCount() == 1 && maxfiyDl && maxfiyDl->activeCount() == 1; }, 8000));
+
+        QStringList matnlar;
+        bool javob = false;
+        BrowserWindow::setConfirmHook([&](const QString&, const QString& text) {
+            matnlar << text;
+            return javob;
+        });
+        // Maxfiy oyna: bekor — oyna va yuklama qoladi.
+        QVERIFY(!wP->close());
+        QCOMPARE(matnlar.size(), 1);
+        QVERIFY2(matnlar.first().contains(QStringLiteral("maxfiy")), qPrintable(matnlar.first()));
+        QVERIFY(wP->isVisible());
+        QCOMPARE(maxfiyDl->activeCount(), 1);
+        // Rozi — maxfiy oyna yopiladi, maxfiy yuklama to'xtaydi, oddiy yuklama davom etadi.
+        javob = true;
+        QVERIFY(wP->close());
+        QCOMPARE(matnlar.size(), 2);
+        QVERIFY(waitGone([&] { return !ProfileManager::instance().hasPrivate() && !maxfiyDl; }));
+        QCOMPARE(oddiyDl->activeCount(), 1);
+        // Oddiy oyna: o'z yuklamasi haqida so'raydi (maxfiy so'zisiz); bekor — qoladi.
+        javob = false;
+        QVERIFY(!wN->close());
+        QCOMPARE(matnlar.size(), 3);
+        QVERIFY2(!matnlar.last().contains(QStringLiteral("maxfiy")), qPrintable(matnlar.last()));
+        QCOMPARE(oddiyDl->activeCount(), 1);
+        // Yuklama to'xtatilgach — so'ramasdan yopiladi.
+        oddiyDl->cancelActive();
+        QVERIFY(test::waitFor([&] { return oddiyDl->activeCount() == 0; }, 5000));
+        QVERIFY(wN->close());
+        QVERIFY2(matnlar.size() == 3, qPrintable(matnlar.join(QStringLiteral(" | "))));
+        BrowserWindow::setConfirmHook({});
+        oddiyDl->removeFinished();
+        Settings::instance().setDownloadDir(eskiPapka);
+    }
+
+    // E02: uch xil manzildagi avtomatik tekshiruv navbatda. Birinchisi ketayotganda pauza bosilsa,
+    // qolganlari boshlanmaydi; qo'lda «Hozir yangilash» pauzada ham ishlaydi.
+    void e02_pauzadaNavbatToxtaydi()
+    {
+        LiveStore& ls = LiveStore::instance();
+        ls.clear();
+        const QByteArray html = "<!doctype html><meta charset=utf-8><title>Narx</title><span id=v>100</span>";
+        QList<qint64> ids;
+        for (const char* nom : {"/e02a.html", "/e02b.html", "/e02c.html"}) {
+            g_server->addFile(QString::fromLatin1(nom), html);
+            LiveItem it;
+            it.title = QStringLiteral("Narx");
+            it.url = page(QString::fromLatin1(nom + 1)).toString();
+            it.selector = QStringLiteral(R"({"path":"#v","tag":"span","label":""})");
+            it.kind = LiveKind::Son;
+            it.value = QStringLiteral("100");
+            it.status = LiveStatus::Ok;
+            it.nextAt = QDateTime::currentDateTime().addSecs(3600);
+            ids << ls.add(it);
+            QVERIFY(ids.last() > 0);
+        }
+        auto hits = [](const char* nom) { return g_server->hits(QString::fromLatin1(nom)); };
+        const int a0 = hits("/e02a.html"), b0 = hits("/e02b.html"), c0 = hits("/e02c.html");
+        LiveChecker& lc = LiveChecker::instance();
+        lc.setSettleMs(200);
+        QSignalSpy checked(&lc, &LiveChecker::checked);
+        Settings::instance().setLivePaused(false);
+        lc.enqueueAutoForTest(ids);
+        QVERIFY(lc.busy());
+        Settings::instance().setLivePaused(true);
+        // Ketayotgan birinchisi tugaydi.
+        QVERIFY(test::waitFor([&] { return !checked.isEmpty(); }, 60000));
+        QCOMPARE(checked.first().at(0).toLongLong(), ids.at(0));
+        QTest::qWait(1500);
+        QCOMPARE(checked.size(), 1);
+        QVERIFY(!lc.busy());
+        QCOMPARE(hits("/e02a.html") - a0, 1);
+        QCOMPARE(hits("/e02b.html") - b0, 0);
+        QCOMPARE(hits("/e02c.html") - c0, 0);
+        // Qo'lda so'ralgani pauzada ham bajariladi, boshqasi qo'shilib ketmaydi.
+        lc.checkNow(ids.at(2));
+        QVERIFY(test::waitFor([&] { return checked.size() >= 2; }, 60000));
+        QCOMPARE(checked.last().at(0).toLongLong(), ids.at(2));
+        QTest::qWait(500);
+        QCOMPARE(hits("/e02b.html") - b0, 0);
+        QCOMPARE(hits("/e02c.html") - c0, 1);
+        Settings::instance().setLivePaused(false);
+        ls.clear();
+        for (const char* nom : {"/e02a.html", "/e02b.html", "/e02c.html"}) {
+            g_server->removeFile(QString::fromLatin1(nom));
+        }
+    }
+
+    // F05: PDF matni orqa oqimda olinadi. 1 betli fayl to'liq, 501 betlida qaysi betgacha saqlangani
+    // aytiladi, rasmdan iborat PDF va buzilgan fayl tushunarli xabar beradi.
+    void f05_pdfFondaVaChegara()
+    {
+        MemoryStore& m = MemoryStore::instance();
+        if (!m.isOpen()) {
+            QVERIFY(m.open());
+        }
+        Settings::instance().setMemoryEnabled(true);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        auto pdf = [&](const QString& name, int pages, bool text) {
+            const QString path = dir.filePath(name);
+            QPdfWriter w(path);
+            QPainter p(&w);
+            for (int i = 0; i < pages; ++i) {
+                if (i > 0) {
+                    w.newPage();
+                }
+                if (text) {
+                    p.drawText(QPointF(200, 400), QStringLiteral("bet %1 olmalar haqida").arg(i + 1));
+                } else {
+                    p.fillRect(QRectF(100, 100, 2000, 2000), Qt::darkGreen);
+                }
+            }
+            p.end();
+            return path;
+        };
+        QElapsedTimer tayyorlash;
+        tayyorlash.start();
+        const QString bir = pdf(QStringLiteral("bir.pdf"), 1, true);
+        const QString katta = pdf(QStringLiteral("katta.pdf"), 501, true);
+        const QString rasm = pdf(QStringLiteral("rasm.pdf"), 2, false);
+        const QString buzuq = dir.filePath(QStringLiteral("buzuq.pdf"));
+        {
+            QFile f(buzuq);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("%PDF-1.4\nbuzilgan");
+        }
+        qInfo("F05: PDFlar %lld ms da tayyorlandi", qint64(tayyorlash.elapsed()));
+
+        MemoryCapture mc;
+        struct Javob {
+            bool keldi = false;
+            int n = 0;
+            QString xato;
+        };
+        auto ishla = [&](const QString& path) {
+            auto j = std::make_shared<Javob>();
+            mc.indexPdfForTest(path, [j](int n, const QString& e) {
+                j->keldi = true;
+                j->n = n;
+                j->xato = e;
+            });
+            // Natija darhol emas — ish orqa oqimda; shu paytda oyna hodisalari ishlayveradi.
+            const bool darhol = j->keldi;
+            int tik = 0;
+            QTimer t;
+            QObject::connect(&t, &QTimer::timeout, [&] { ++tik; });
+            t.start(5);
+            test::waitFor([&] { return j->keldi; }, 120000);
+            t.stop();
+            qInfo("F05: %s — %d parcha, tik %d, xabar: %s", qPrintable(QFileInfo(path).fileName()), j->n, tik,
+                  qPrintable(j->xato));
+            return std::make_tuple(darhol, *j);
+        };
+        {
+            auto [darhol, j] = ishla(bir);
+            QVERIFY(!darhol && j.keldi);
+            QVERIFY(j.n > 0);
+            QVERIFY2(j.xato.isEmpty(), qPrintable(j.xato));
+        }
+        {
+            auto [darhol, j] = ishla(katta);
+            QVERIFY(!darhol && j.keldi);
+            QVERIFY(j.n > 0);
+            QVERIFY2(j.xato.contains(QStringLiteral("500")) && j.xato.contains(QStringLiteral("501")), qPrintable(j.xato));
+        }
+        {
+            auto [darhol, j] = ishla(rasm);
+            QVERIFY(!darhol && j.keldi);
+            QCOMPARE(j.n, 0);
+            QVERIFY2(j.xato.contains(QStringLiteral("matn topilmadi")), qPrintable(j.xato));
+        }
+        {
+            auto [darhol, j] = ishla(buzuq);
+            QVERIFY(!darhol && j.keldi);
+            QCOMPARE(j.n, 0);
+            QVERIFY2(j.xato.contains(QStringLiteral("ochib bo'lmadi")), qPrintable(j.xato));
+        }
+        QVERIFY(!m.search(QStringLiteral("olmalar")).isEmpty());
+    }
+
     void d04_uxlatishHaqiqiyHolat()
     {
         BrowserWindow w(false);

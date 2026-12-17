@@ -51,6 +51,9 @@ public:
     // found=false — eski joy topilmadi (matn o'zgargan).
     void restore(BrowserTab* tab, const MemoryTarget& target, std::function<void(bool found)> done = {});
 
+    // Sinovlar uchun: mahalliy PDF faylni xuddi ochilgandek (ruxsat so'ramasdan) eslab qolish.
+    void indexPdfForTest(const QString& path, Done done);
+
 private:
     void capturePdf(QPointer<BrowserTab> tab, const QUrl& url, const QString& title, quint64 gen, bool force, Done done);
     void indexPdfFile(const QString& path, const QString& url, const QString& title, quint64 gen, bool force,

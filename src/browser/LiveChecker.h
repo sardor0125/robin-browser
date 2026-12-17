@@ -47,6 +47,8 @@ public:
     // Sinovlar uchun: sahifa yuklangach kutish va profil.
     void setSettleMs(int ms) { settleMs_ = ms; }
     void setProfile(QWebEngineProfile* p) { profile_ = p; }
+    // Sinovlar uchun: vaqti kelgan (avtomatik) tekshiruvlarni navbatga qo'yib, ishni boshlash.
+    void enqueueAutoForTest(const QList<qint64>& ids);
 
 signals:
     void checked(qint64 id, bool ok);

@@ -1058,7 +1058,7 @@ void SettingsPage::buildLive()
     auto* pause = makeToggle(card, s.livePaused(), "LivePaused");
     connect(pause, &QCheckBox::toggled, this, [](bool on) { Settings::instance().setLivePaused(on); });
     syncOnChange(pause, [pause] { setToggle(pause, Settings::instance().livePaused()); });
-    card->addToggle(tr("Tekshiruvni to'xtatib turish"), tr("Kartalar oxirgi qiymatini vaqti bilan ko'rsatib turadi."), pause);
+    card->addToggle(tr("Tekshiruvni to'xtatib turish"), tr("Hozir ketayotgan bitta tekshiruv tugaydi, yangilari boshlanmaydi. «Hozir yangilash» baribir ishlaydi."), pause);
     auto* notify = makeToggle(card, s.liveSystemNotify(), "LiveSystemNotify");
     connect(notify, &QCheckBox::toggled, this, [](bool on) { Settings::instance().setLiveSystemNotify(on); });
     syncOnChange(notify, [notify] { setToggle(notify, Settings::instance().liveSystemNotify()); });

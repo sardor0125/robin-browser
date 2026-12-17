@@ -443,6 +443,13 @@ void MemoryCapture::indexPdfFile(const QString& path, const QString& url, const 
     worker->start();
 }
 
+void MemoryCapture::indexPdfForTest(const QString& path, Done done)
+{
+    const QUrl url = QUrl::fromLocalFile(path);
+    indexPdfFile(path, memtext::cleanUrl(url).toString(), url.fileName(), MemoryStore::instance().generation(), true,
+                 done, nullptr);
+}
+
 void MemoryCapture::savePlace(BrowserTab* tab, std::function<void()> done)
 {
     if (!tab || !tab->page() || tab->isDormant() || tab->isPrivate() || !Settings::instance().memoryEnabled()) {
