@@ -239,6 +239,7 @@ void Toolbar::setNavState(bool canBack, bool canForward, bool loading)
 
 void Toolbar::setAddress(const QUrl& url, SiteState state)
 {
+    const bool stateChanged = state != siteState_;
     url_ = url;
     siteState_ = state;
     switch (state) {
@@ -261,7 +262,9 @@ void Toolbar::setAddress(const QUrl& url, SiteState state)
     if (!edit_->hasFocus()) {
         showDisplayText();
     }
-    restyle();
+    if (stateChanged) {
+        restyle();
+    }
 }
 
 void Toolbar::showDisplayText()
@@ -272,6 +275,9 @@ void Toolbar::showDisplayText()
 
 void Toolbar::setBookmarked(bool on)
 {
+    if (on == bookmarked_) {
+        return;
+    }
     bookmarked_ = on;
     star_->setToolTip(on ? tr("Xatcho'pni tahrirlash (Ctrl+D)") : tr("Xatcho'pga qo'shish (Ctrl+D)"));
     star_->setAccessibleName(on ? tr("Xatcho'pni tahrirlash") : tr("Xatcho'pga qo'shish"));
@@ -293,6 +299,10 @@ void Toolbar::setZoom(double factor)
 
 void Toolbar::setFocusState(FocusState s)
 {
+    if (s == focusState_ && focusStateSet_) {
+        return;
+    }
+    focusStateSet_ = true;
     focusState_ = s;
     focus_->setProperty("active", s == FocusState::Yoqilgan);
     switch (s) {

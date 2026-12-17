@@ -71,6 +71,7 @@ private:
     void buildActions();
     void connectTab(BrowserTab* tab);
     void refreshTabs();
+    void scheduleRefresh(bool chrome);
     void refreshChrome();
     void layoutOverlays();
     void showTabMenu(int index, const QPoint& globalPos);
@@ -89,6 +90,8 @@ private:
     void saveSessionIfLast();
 
     bool maxfiy_;
+    bool refreshPending_ = false;
+    bool refreshChromePending_ = false;
     bool compact_ = false;
     QList<BrowserTab*> tabs_;
     int current_ = -1;

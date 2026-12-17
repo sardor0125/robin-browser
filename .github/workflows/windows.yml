@@ -49,24 +49,47 @@ jobs:
         shell: cmd
         run: ctest --test-dir build -R "^test_" --output-on-failure --timeout 300
 
-      - name: Paket yig'ish (windeployqt + MSVC runtime)
+      - name: Paket yig'ish (windeployqt + MSVC runtime, keraksiz fayllarsiz)
         shell: pwsh
         run: |
-          $dist = "dist\Robin"
-          New-Item -ItemType Directory -Force $dist | Out-Null
-          Copy-Item build\src\Robin.exe $dist
-          & windeployqt --release --no-compiler-runtime --no-system-d3d-compiler --no-opengl-sw $dist\Robin.exe
+          # Tuzilish: Robin\Robin.exe (kichik ishga tushirgich) + Robin\dastur\ (asl dastur va barcha DLL'lar).
+          $root = "dist\Robin"
+          $app = "$root\dastur"
+          Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force $app | Out-Null
+          Copy-Item build\src\Robin.exe $app
+          Copy-Item build\launcher\Robin.exe $root
+          & windeployqt --release --no-compiler-runtime --no-system-d3d-compiler --no-opengl-sw `
+              --skip-plugin-types generic,networkinformation,qmltooling `
+              $app\Robin.exe
           if ($LASTEXITCODE -ne 0) { throw "windeployqt xato" }
           $crt = Get-ChildItem "$env:VCToolsRedistDir\x64" -Directory -Filter "Microsoft.VC*.CRT" | Select-Object -First 1
           if (-not $crt) { throw "MSVC runtime topilmadi" }
-          Copy-Item "$($crt.FullName)\*.dll" $dist
-          Copy-Item README_UZ.md $dist -ErrorAction SilentlyContinue
-          @"
-          Robin Browser $(git describe --always)
+          Copy-Item "$($crt.FullName)\*.dll" $app
 
-          Ishga tushirish: Robin.exe ni ikki marta bosing. Hech narsa o'rnatish shart emas.
-          Windows "Windows protected your PC" desa: "More info" -> "Run anyway".
-          "@ | Set-Content -Encoding utf8 "$dist\OQING.txt"
+          # --- Robin ishlatmaydigan narsalarni olib tashlaymiz ---
+          # Qt'ning o'z tarjimalari (.qm): Robin o'z matnlarini ichida saqlaydi.
+          Get-ChildItem "$app\translations" -Filter *.qm -ErrorAction SilentlyContinue | Remove-Item -Force
+          # Chromium tillari: faqat inglizcha (zaxira), ruscha va (bo'lsa) o'zbekcha.
+          Get-ChildItem "$app\translations\qtwebengine_locales" -Filter *.pak -ErrorAction SilentlyContinue |
+              Where-Object { $_.Name -notin @("en-US.pak", "ru.pak", "uz.pak") } | Remove-Item -Force
+          # Ma'lumotlar bazasi: faqat SQLite.
+          Get-ChildItem "$app\sqldrivers" -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne "qsqlite.dll" } | Remove-Item -Force
+          # TLS: faqat Windows'ning o'z tizimi (schannel).
+          Get-ChildItem "$app\tls" -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne "qschannelbackend.dll" } | Remove-Item -Force
+          # Rasm formatlari: ikonka, sayt belgisi va oddiy rasmlar uchun keraklilari.
+          Get-ChildItem "$app\imageformats" -ErrorAction SilentlyContinue |
+              Where-Object { $_.Name -notin @("qgif.dll", "qico.dll", "qjpeg.dll", "qsvg.dll", "qwebp.dll") } | Remove-Item -Force
+          # Debug belgilar va boshqa qoldiqlar
+          Get-ChildItem $app -Recurse -Include *.pdb, *.ilk, *.lib, *.exp -ErrorAction SilentlyContinue | Remove-Item -Force
+
+          Write-Host "===== Paket tarkibi ====="
+          Get-ChildItem $root | Format-Table Name, Length -AutoSize | Out-String | Write-Host
+          Get-ChildItem $app -Recurse -File | ForEach-Object {
+            "{0,10:N0}  {1}" -f ($_.Length/1KB), $_.FullName.Substring((Resolve-Path $app).Path.Length + 1)
+          } | Write-Host
+          $total = (Get-ChildItem $root -Recurse -File | Measure-Object Length -Sum).Sum
+          Write-Host ("Jami: {0:N1} MB, {1} ta fayl" -f ($total/1MB), (Get-ChildItem $root -Recurse -File).Count)
           Compress-Archive -Path dist\Robin -DestinationPath Robin-Windows-x64.zip -Force
           Get-Item Robin-Windows-x64.zip | Format-List Name,Length
 
@@ -83,8 +106,12 @@ jobs:
           Remove-Item Env:QT_PLUGIN_PATH -ErrorAction SilentlyContinue
           Remove-Item Env:QML2_IMPORT_PATH -ErrorAction SilentlyContinue
           $env:ROBIN_PROFILE_DIR = $prof
-          $p = Start-Process -FilePath "$t\Robin\Robin.exe" -ArgumentList "https://example.com" -PassThru
+          # Ustidagi Robin.exe (ishga tushirgich) dastur\Robin.exe ni ochib, o'zi yopiladi.
+          $l = Start-Process -FilePath "$t\Robin\Robin.exe" -ArgumentList "https://example.com" -PassThru
           Start-Sleep -Seconds 30
+          Write-Host "Ishga tushirgich tugadimi: $($l.HasExited), kodi: $($l.ExitCode)"
+          $p = Get-Process Robin -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*\dastur\Robin.exe" } | Select-Object -First 1
+          if (-not $p) { throw "dastur\Robin.exe ishga tushmadi" }
           $alive = -not $p.HasExited
           $web = @(Get-Process QtWebEngineProcess -ErrorAction SilentlyContinue).Count
           $title = (Get-Process -Id $p.Id -ErrorAction SilentlyContinue).MainWindowTitle
@@ -100,6 +127,7 @@ jobs:
           Write-Host ([Convert]::ToBase64String([IO.File]::ReadAllBytes("smoke.png")))
           Write-Host "SMOKE_PNG_END"
           if ($alive) { Stop-Process -Id $p.Id -Force } else { Write-Host "ExitCode: $($p.ExitCode)" }
+          if ($title -notlike "Example Domain*") { throw "Sayt ochilmadi (sarlavha: $title)" }
           Get-Process QtWebEngineProcess -ErrorAction SilentlyContinue | Stop-Process -Force
           if (-not $alive) { throw "Robin.exe darhol yopildi" }
           if ($web -lt 1) { throw "WebEngine jarayoni ishga tushmadi" }
@@ -125,7 +153,7 @@ jobs:
               Remove-Item -Recurse -Force $prof -ErrorAction SilentlyContinue
               $env:ROBIN_PROFILE_DIR = $prof
               $out = Join-Path (Resolve-Path perf) "$app-$round.json"
-              $p = Start-Process -FilePath "build\tests\perf\$app.exe" -ArgumentList (@("--out", $out) + $urls) -PassThrough
+              $p = Start-Process -FilePath "build\tests\perf\$app.exe" -ArgumentList (@("--out", $out) + $urls) -PassThru
               if (-not $p.WaitForExit(240000)) { Stop-Process -Id $p.Id -Force; Write-Host "$app vaqt tugadi" }
               Get-Process QtWebEngineProcess -ErrorAction SilentlyContinue | Stop-Process -Force
               Write-Host "===== PERF $app round $round ====="
@@ -139,7 +167,12 @@ jobs:
             Remove-Item -Recurse -Force $prof -ErrorAction SilentlyContinue
             $env:ROBIN_PROFILE_DIR = $prof
             $sw = [Diagnostics.Stopwatch]::StartNew()
-            $p = Start-Process -FilePath "$t\Robin\Robin.exe" -ArgumentList "https://example.com" -PassThrough
+            $l = Start-Process -FilePath "$t\Robin\Robin.exe" -ArgumentList "https://example.com" -PassThru
+            $p = $null
+            while (-not $p -and $sw.ElapsedMilliseconds -lt 20000) {
+              $p = Get-Process Robin -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*\dastur\Robin.exe" } | Select-Object -First 1
+              if (-not $p) { Start-Sleep -Milliseconds 10 }
+            }
             $win = -1; $loaded = -1
             while ($sw.ElapsedMilliseconds -lt 60000) {
               Start-Sleep -Milliseconds 20

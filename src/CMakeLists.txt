@@ -71,3 +71,13 @@ if(TARGET Qt6::lupdate)
         RESOURCE_PREFIX /robin/i18n
         LUPDATE_OPTIONS -no-obsolete)
 endif()
+
+# Windows ishga tushirgichi: paket ustidagi kichik Robin.exe («dastur\Robin.exe» ni ochadi).
+# Qt'ga bog'liq emas, MSVC runtime ichiga statik ulangan — yonida DLL kerak emas.
+if(WIN32 AND MSVC)
+    add_executable(RobinLauncher WIN32 launcher/launcher.cpp ${CMAKE_CURRENT_BINARY_DIR}/robin.rc)
+    set_target_properties(RobinLauncher PROPERTIES
+        OUTPUT_NAME Robin
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/launcher
+        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()

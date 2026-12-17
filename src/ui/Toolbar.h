@@ -96,6 +96,7 @@ private:
     QUrl url_;
     SiteState siteState_ = SiteState::Ichki;
     FocusState focusState_ = FocusState::QoidaYoq;
+    bool focusStateSet_ = false;
     bool loading_ = false;
     bool bookmarked_ = false;
     bool maximized_ = false;
