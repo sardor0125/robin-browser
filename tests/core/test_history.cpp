@@ -833,6 +833,46 @@ void sayt_qoidalari()
     TEKSHIR(cleanText("<script>alert(1)</script>") == "<script>alert(1)</script>");   // matn sifatida qoladi
 }
 
+// B02: dvigatel tarixi to'lib eng eski yozuvni tashladi: [A,B2] → [B2,C].
+void tarix_tolganda()
+{
+    HistoryModel m;
+    HistorySync s(m);
+    s.qabul({1, 0, "A"}, nullptr);
+    s.qabul({2, 1, "B2"}, nullptr);
+    TARIX(m, "A", "B2");
+    s.ishora(NavHint::Yangi);
+    s.qabul({2, 1, "C"}, [] { return std::vector<std::string>{"B2", "C"}; });
+    TARIX(m, "B2", "C");
+    TENG(*m.joriyIndeks(), std::size_t{1});
+    // Oddiy qayta yuklash yangi yozuv yaratmaydi.
+    s.ishora(NavHint::QaytaYuklash);
+    TENG(static_cast<int>(s.qabul({2, 1, "C"}, [] { return std::vector<std::string>{"B2", "C"}; })),
+         static_cast<int>(SyncNatija::OzgarishYoq));
+    TARIX(m, "B2", "C");
+    // Yangi navigatsiyada redirect (qo'shni o'zgarmagan) — tez yo'l: almashtiriladi.
+    s.ishora(NavHint::Yangi);
+    TENG(static_cast<int>(s.qabul({2, 1, "C2"}, [] { return std::vector<std::string>{"B2", "C2"}; })),
+         static_cast<int>(SyncNatija::Almashtirildi));
+    TARIX(m, "B2", "C2");
+}
+
+// B03: oldinga o'tilgan B sahifasi B2 ga yo'naltirdi — bitta signal yetarli.
+void oldinga_redirect()
+{
+    HistoryModel m;
+    HistorySync s(m);
+    s.qabul({1, 0, "A"}, nullptr);
+    s.qabul({2, 1, "B"}, nullptr);
+    s.kutish(0);
+    s.qabul({2, 0, "A"}, nullptr);
+    s.kutish(1);
+    s.qabul({2, 1, "B2"}, nullptr);
+    TARIX(m, "A", "B2");
+    TENG(*m.joriyIndeks(), std::size_t{1});
+    TENG(m.oldingilar(1).front().url, std::string("A"));
+}
+
 const std::map<std::string, std::function<void()>>& sinovlar()
 {
     static const std::map<std::string, std::function<void()>> s = {
@@ -861,6 +901,8 @@ const std::map<std::string, std::function<void()>>& sinovlar()
         {"sayt_qoidalari", sayt_qoidalari},
         {"lugat_qoidalari", lugat_qoidalari},
         {"hudud_qoidalari", hudud_qoidalari},
+        {"tarix_tolganda", tarix_tolganda},
+        {"oldinga_redirect", oldinga_redirect},
     };
     return s;
 }

@@ -103,6 +103,15 @@ void BrowserWindow::setConfirmHook(std::function<bool(const QString&, const QStr
     confirmHook() = std::move(hook);
 }
 
+bool BrowserWindow::hookedConfirm(const QString& title, const QString& text, bool* answer)
+{
+    if (!confirmHook()) {
+        return false;
+    }
+    *answer = confirmHook()(title, text);
+    return true;
+}
+
 bool BrowserWindow::confirm(const QString& title, const QString& text, const QString& yes)
 {
     if (confirmHook()) {
@@ -1941,7 +1950,8 @@ void BrowserWindow::onPermission()
         permission_->hide();
         return;
     }
-    permission_->ask(r->origin.host().isEmpty() ? r->origin.toString() : r->origin.host(), r->what);
+    permission_->ask(r->origin.host().isEmpty() ? r->origin.toString() : r->origin.host(), r->what,
+                     t->pendingPermissionCount() - 1);
     layoutOverlays();
 }
 

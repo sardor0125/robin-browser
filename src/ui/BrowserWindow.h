@@ -63,6 +63,9 @@ public:
     int unsavedTabCount(const QList<BrowserTab*>& tabs, int timeoutMs = 1500) const;
     // Sinovlar uchun: tasdiqlash oynasi o'rniga shu funksiya javob beradi (bo'sh — oddiy oyna).
     static void setConfirmHook(std::function<bool(const QString& title, const QString& text)> hook);
+    // Sinov ilgagi o'rnatilgan bo'lsa, javobni *answer ga yozib true qaytaradi (boshqa
+    // oynalardagi tasdiq dialoglari ham shu orqali sinovda avtomatik javob oladi).
+    static bool hookedConfirm(const QString& title, const QString& text, bool* answer);
     // Foydalanuvchidan «ha/yo'q» so'rash (sinovlarda — hook orqali).
     bool confirm(const QString& title, const QString& text, const QString& yes);
     void setCurrent(int index);

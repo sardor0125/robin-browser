@@ -17,7 +17,7 @@ set(ROBIN_CORE_EXTRA
     yangi_vs_oldinga kutilgan_otish spa_tarixi qayta_tiklash takroriy_signal
     varaqlar_mustaqil iterator_umri siljish_va_qoshnilar sarlavha_va_tiklash
     uxlatish_qoidasi jonli_son_ajratish jonli_chegara_va_oraliq
-    sayt_qoidalari lugat_qoidalari hudud_qoidalari)
+    sayt_qoidalari lugat_qoidalari hudud_qoidalari tarix_tolganda oldinga_redirect)
 foreach(nom IN LISTS ROBIN_CORE_EXTRA)
     add_test(NAME tarix_${nom} COMMAND robin_core_tests ${nom})
     set_tests_properties(tarix_${nom} PROPERTIES LABELS "core;offline")

@@ -105,9 +105,18 @@ SiteStyleController* ProfileManager::siteStyle(bool maxfiy)
     return c;
 }
 
-void ProfileManager::clearCache()
+bool ProfileManager::clearCache()
 {
-    profile(false)->clearHttpCache();
+    QWebEngineProfile* p = profile(false);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+    connect(p, &QWebEngineProfile::clearHttpCacheCompleted, this, &ProfileManager::cacheCleared,
+            Qt::SingleShotConnection);
+    p->clearHttpCache();
+    return true;
+#else
+    p->clearHttpCache();
+    return false;
+#endif
 }
 
 void ProfileManager::clearCookies()

@@ -18,6 +18,7 @@
 #include <QWebEngineFullScreenRequest>
 #include <QWidget>
 
+#include <deque>
 #include <functional>
 #include <optional>
 
@@ -118,8 +119,16 @@ public:
     void restore(const TabState& st, bool lazy);
 
     // Joriy so'rov (oyna ruxsat panelida ko'rsatadi).
-    const PermissionRequest* pendingPermission() const { return permission_ ? &*permission_ : nullptr; }
+    // A08: hozirgi hujjatning javob kutayotgan ruxsat so'rovlari navbati. Birinchisi
+    // ko'rsatiladi; javob berilgach keyingisi chiqadi. Sahifa almashsa hammasi rad etiladi.
+    const PermissionRequest* pendingPermission() const { return permissions_.empty() ? nullptr : &permissions_.front(); }
+    int pendingPermissionCount() const { return static_cast<int>(permissions_.size()); }
     void answerPermission(bool grant);
+    // Navbatdagi barcha so'rovlarni rad etadi (sahifa almashganda, uxlashda, yopilishda).
+    void denyAllPermissions();
+    static constexpr int kMaxPendingPermissions = 4;
+    // So'rovni navbatga qo'yadi (sahifa signallaridan; sinovlar ham shu orqali).
+    void setPermission(PermissionRequest req);
 
 signals:
     void changed();
@@ -148,7 +157,6 @@ private:
     void onLoading(const QWebEngineLoadingInfo& info);
     void onSynced(SyncNatija r, quint64 id);
     void saveFavicon(const QIcon& icon);
-    void setPermission(PermissionRequest req);
     void startCapture(const QUrl& origin);
     void installEditTracker(QWebEnginePage* p);
 
@@ -180,7 +188,7 @@ private:
     qint64 lastVisitId_ = 0;
     quint64 lastVisitEntry_ = 0;
     QSet<quint64> postEntries_;   // forma natijasi bo'lgan yozuvlar
-    std::optional<PermissionRequest> permission_;
+    std::deque<PermissionRequest> permissions_;
     std::function<QList<Suggestion>()> tabProvider_;
 };
 

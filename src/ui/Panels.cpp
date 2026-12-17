@@ -131,6 +131,9 @@ QString sizeText(qint64 b)
 
 bool confirm(QWidget* parent, const QString& title, const QString& text, const QString& yes)
 {
+    if (bool javob = false; BrowserWindow::hookedConfirm(title, text, &javob)) {
+        return javob;
+    }
     QMessageBox mb(QMessageBox::Question, title, text, QMessageBox::NoButton, parent);
     QPushButton* y = mb.addButton(yes, QMessageBox::AcceptRole);
     QPushButton* n = mb.addButton(QObject::tr("Bekor qilish"), QMessageBox::RejectRole);

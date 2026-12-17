@@ -15,6 +15,7 @@
 #include "SessionKeeper.h"
 #include "SessionStore.h"
 #include "Settings.h"
+#include "SettingsPage.h"
 #include "TestPages.h"
 
 #include <QApplication>
@@ -270,6 +271,89 @@ private slots:
         QVERIFY(w->requestCloseTabs({f}));
         QCOMPARE(w->indexOfTab(f), -1);
         QVERIFY(w->close());
+    }
+
+    // A07: maxfiy oynaning sozlamalarida oddiy profilni tozalovchi tugmalar yo'q;
+    // oddiy oynada tugmalar va tasdiq matni qaysi profil ekanini aytadi.
+    void a07_tozalashProfiliAniq()
+    {
+        SettingsPage maxfiy(true);
+        QVERIFY(!maxfiy.findChild<QPushButton*>(QStringLiteral("ClearHistory")));
+        QVERIFY(!maxfiy.findChild<QPushButton*>(QStringLiteral("ClearCache")));
+        QVERIFY(!maxfiy.findChild<QPushButton*>(QStringLiteral("ClearCookies")));
+        bool izoh = false;
+        for (QLabel* l : maxfiy.findChildren<QLabel*>()) {
+            izoh = izoh || l->text().contains(QStringLiteral("oddiy oynadagi Sozlamalar"));
+        }
+        QVERIFY(izoh);
+
+        SettingsPage oddiy(false);
+        auto* hist = oddiy.findChild<QPushButton*>(QStringLiteral("ClearHistory"));
+        QVERIFY(hist);
+        QVERIFY(hist->accessibleName().contains(QStringLiteral("Oddiy profil")));
+        QString sarlavha;
+        BrowserWindow::setConfirmHook([&](const QString& t, const QString&) {
+            sarlavha = t;
+            return false;   // bekor — hech narsa o'chmaydi
+        });
+        hist->click();
+        QVERIFY(sarlavha.contains(QStringLiteral("Oddiy profil")));
+    }
+
+    // A08: ikkinchi ruxsat so'rovi birinchisini rad etmaydi — navbatda turadi; javobdan
+    // keyin keyingisi chiqadi; sahifa almashsa qolganlari rad etiladi.
+    void a08_ruxsatlarNavbatda()
+    {
+        auto* w = new BrowserWindow(false);
+        w->resize(1100, 760);
+        w->show();
+        BrowserTab* t = w->addTab(page(QStringLiteral("nav_a.html")));
+        QVERIFY(loaded(t, QStringLiteral("Sahifa A")));
+        QStringList log;
+        auto req = [&](const QString& host, const QString& what) {
+            const QUrl origin(QStringLiteral("http://%1").arg(host));
+            return PermissionRequest{origin, what, [&log, what] { log << QStringLiteral("ha:") + what; },
+                                     [&log, what] { log << QStringLiteral("yoq:") + what; }};
+        };
+        t->setPermission(req(QStringLiteral("a.test"), QStringLiteral("kamera")));
+        t->setPermission(req(QStringLiteral("a.test"), QStringLiteral("joylashuv")));
+        QVERIFY(log.isEmpty());   // birinchisi o'zi rad etilmadi
+        QCOMPARE(t->pendingPermissionCount(), 2);
+        QCOMPARE(t->pendingPermission()->what, QStringLiteral("kamera"));
+        auto* bar = w->findChild<QFrame*>(QStringLiteral("PermissionBar"));
+        QVERIFY(bar && bar->isVisible());
+        auto* label = bar->findChild<QLabel*>();
+        QVERIFY(label->text().contains(QStringLiteral("kamera uchun ruxsat")));
+        QVERIFY(label->text().contains(QStringLiteral("yana 1 ta")));
+
+        // Shu manba shu ruxsatni qayta so'rasa — navbat uzaymaydi.
+        t->setPermission(req(QStringLiteral("a.test"), QStringLiteral("joylashuv")));
+        QCOMPARE(t->pendingPermissionCount(), 2);
+        QCOMPARE(log, QStringList{QStringLiteral("yoq:joylashuv")});
+        log.clear();
+
+        t->answerPermission(true);
+        QCOMPARE(log, QStringList{QStringLiteral("ha:kamera")});
+        QCOMPARE(t->pendingPermission()->what, QStringLiteral("joylashuv"));
+        QVERIFY(bar->isVisible());
+        QVERIFY(!label->text().contains(QStringLiteral("yana")));
+
+        // Navbat chegarasidan oshgani darhol rad etiladi.
+        for (int i = 0; i < BrowserTab::kMaxPendingPermissions + 1; ++i) {
+            t->setPermission(req(QStringLiteral("b%1.test").arg(i), QStringLiteral("mikrofon")));
+        }
+        QCOMPARE(t->pendingPermissionCount(), BrowserTab::kMaxPendingPermissions);
+        QCOMPARE(log.count(QStringLiteral("yoq:mikrofon")), 2);
+        log.clear();
+
+        // Sahifa almashdi — eski hujjatning barcha so'rovlari rad etiladi.
+        t->load(page(QStringLiteral("nav_b.html")));
+        QVERIFY(loaded(t, QStringLiteral("Sahifa B")));
+        QCOMPARE(t->pendingPermissionCount(), 0);
+        QCOMPARE(log.size(), BrowserTab::kMaxPendingPermissions);
+        QVERIFY(log.contains(QStringLiteral("yoq:joylashuv")));
+        QVERIFY(!bar->isVisible());
+        w->close();
     }
 
     // C08: tezkor havolalar bitta tranzaksiyada; xatoda eski ro'yxat qoladi, signal chiqmaydi.

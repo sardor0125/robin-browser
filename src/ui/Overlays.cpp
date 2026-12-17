@@ -278,9 +278,14 @@ PermissionBar::PermissionBar(QWidget* parent)
     hide();
 }
 
-void PermissionBar::ask(const QString& host, const QString& what)
+void PermissionBar::ask(const QString& host, const QString& what, int waiting)
 {
-    text_->setText(tr("<b>%1</b> sayti %2 dan foydalanishni so'rayapti.").arg(host.toHtmlEscaped(), what.toHtmlEscaped()));
+    QString t = tr("<b>%1</b> sayti %2 uchun ruxsat so'rayapti.").arg(host.toHtmlEscaped(), what.toHtmlEscaped());
+    if (waiting > 0) {
+        t += QStringLiteral(" <span style=\"opacity:.7\">")
+            + tr("Navbatda yana %1 ta so'rov bor.").arg(waiting) + QStringLiteral("</span>");
+    }
+    text_->setText(t);
     show();
     raise();
     deny_->setFocus();

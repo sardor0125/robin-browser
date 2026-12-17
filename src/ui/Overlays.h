@@ -85,7 +85,8 @@ class PermissionBar : public QFrame {
     Q_OBJECT
 public:
     explicit PermissionBar(QWidget* parent = nullptr);
-    void ask(const QString& host, const QString& what);
+    // waiting — shu so'rovdan keyin navbatda turgan so'rovlar soni (A08).
+    void ask(const QString& host, const QString& what, int waiting = 0);
 
 signals:
     void answered(bool grant);

@@ -65,6 +65,17 @@ SyncNatija HistorySync::qabul(const EngineSnapshot& s,
         // Faqat URL o'zgargan bo'lsa (redirect yoki replaceState) joriyni almashtiramiz.
         const Entry* hozir = model_.hozir();
         if (hozir && hozir->url != s.url) {
+            // B02: yangi navigatsiya, lekin son ham o'rin ham o'zgarmadi — dvigatel tarixi to'lgan
+            // bo'lib eng eski yozuvni tashlagan bo'lishi mumkin ([A,B2] → [B2,C]). Oldingi qo'shni
+            // dvigateldagidan farq qilsa ro'yxat qayta olinadi. Oddiy redirectda tez yo'l qoladi.
+            if (hint_ == NavHint::Yangi && s.joriy > 0 && dvigatelUrllari) {
+                const auto urls = dvigatelUrllari();
+                const auto oldingi = model_.oldingilar(1);
+                if (urls.size() == static_cast<std::size_t>(s.soni)
+                    && (oldingi.empty() || oldingi.front().url != urls[static_cast<std::size_t>(s.joriy) - 1])) {
+                    return qaytaTiklash(s, [urls] { return urls; });
+                }
+            }
             model_.joriyniAlmashtirish(s.url);
             natija = SyncNatija::Almashtirildi;
         }
@@ -82,6 +93,12 @@ SyncNatija HistorySync::qabul(const EngineSnapshot& s,
         }
         if (tarixBoylab) {
             model_.siljish(1);
+            // B03: oldinga o'tilgan sahifa boshqa manzilga yo'naltirgan bo'lsa joriy yozuv shu
+            // signalning o'zidayoq yangilanadi (ikkinchi signal kutilmaydi).
+            const Entry* hozir = model_.hozir();
+            if (hozir && hozir->url != s.url) {
+                model_.joriyniAlmashtirish(s.url);
+            }
             natija = SyncNatija::Siljidi;
         } else {
             model_.ochish(s.url);

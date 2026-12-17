@@ -345,9 +345,15 @@ void BrowserTab::setupPage(WebPage* p)
                                    }
                                }});
             });
-    connect(p, &QWebEnginePage::featurePermissionRequestCanceled, this, [this](const QUrl&, QWebEnginePage::Feature) {
-        permission_.reset();
-        emit permissionChanged();
+    connect(p, &QWebEnginePage::featurePermissionRequestCanceled, this, [this](const QUrl& origin, QWebEnginePage::Feature) {
+        // Sayt so'rovini o'zi qaytarib oldi — shu manbaning birinchi so'rovi navbatdan olinadi.
+        for (auto it = permissions_.begin(); it != permissions_.end(); ++it) {
+            if (it->origin == origin) {
+                permissions_.erase(it);
+                emit permissionChanged();
+                break;
+            }
+        }
     });
 #endif
 }
@@ -360,21 +366,37 @@ void BrowserTab::startCapture(const QUrl& origin)
 
 void BrowserTab::setPermission(PermissionRequest req)
 {
-    // Bir vaqtda bitta so'rov: oldingisi javobsiz qolgan bo'lsa — rad etiladi (standart).
-    if (permission_ && permission_->deny) {
-        permission_->deny();
+    // A08: so'rovlar navbatda turadi, ikkinchisi birinchisini rad etmaydi. Bir xil manba
+    // aynan shu ruxsatni qayta so'rasa — eskisi o'rniga yangisi turadi (eskisi rad).
+    for (auto it = permissions_.begin(); it != permissions_.end(); ++it) {
+        if (it->origin == req.origin && it->what == req.what) {
+            if (it->deny) {
+                it->deny();
+            }
+            *it = std::move(req);
+            emit permissionChanged();
+            return;
+        }
     }
-    permission_ = std::move(req);
+    if (static_cast<int>(permissions_.size()) >= kMaxPendingPermissions) {
+        // Sahifa juda ko'p so'rayapti: ortiqchasi darhol rad etiladi (xavfsiz tanlov).
+        if (req.deny) {
+            req.deny();
+        }
+        emit message(tr("Sayt juda ko'p ruxsat so'radi — ortiqchasi rad etildi."));
+        return;
+    }
+    permissions_.push_back(std::move(req));
     emit permissionChanged();
 }
 
 void BrowserTab::answerPermission(bool grant)
 {
-    if (!permission_) {
+    if (permissions_.empty()) {
         return;
     }
-    auto req = std::move(*permission_);
-    permission_.reset();
+    auto req = std::move(permissions_.front());
+    permissions_.pop_front();
     if (grant && req.grant) {
         req.grant();
     } else if (req.deny) {
@@ -383,10 +405,27 @@ void BrowserTab::answerPermission(bool grant)
     emit permissionChanged();
 }
 
+void BrowserTab::denyAllPermissions()
+{
+    if (permissions_.empty()) {
+        return;
+    }
+    auto eski = std::move(permissions_);
+    permissions_.clear();
+    for (auto& r : eski) {
+        if (r.deny) {
+            r.deny();
+        }
+    }
+    emit permissionChanged();
+}
+
 void BrowserTab::onLoading(const QWebEngineLoadingInfo& info)
 {
     switch (info.status()) {
     case QWebEngineLoadingInfo::LoadStartedStatus:
+        // A08: yangi hujjat yuklanmoqda — eski hujjatning javobsiz so'rovlari tugatiladi.
+        denyAllPermissions();
         loading_ = true;
         progress_ = 0;
         emit changed();
@@ -658,13 +697,7 @@ void BrowserTab::goToSleep()
         return;
     }
     const TabState st = state();
-    if (permission_) {
-        if (permission_->deny) {
-            permission_->deny();
-        }
-        permission_.reset();
-        emit permissionChanged();
-    }
+    denyAllPermissions();
     nav_.detach();
     dormantState_ = st;
     dormant_ = true;

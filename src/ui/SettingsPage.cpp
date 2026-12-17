@@ -1,5 +1,7 @@
 #include "SettingsPage.h"
 
+#include <QPointer>
+
 #include "Notice.h"
 
 #include "DesignPicker.h"
@@ -53,6 +55,9 @@ namespace {
 
 bool confirm(QWidget* parent, const QString& title, const QString& text, const QString& yes)
 {
+    if (bool javob = false; BrowserWindow::hookedConfirm(title, text, &javob)) {
+        return javob;
+    }
     QMessageBox mb(QMessageBox::Question, title, text, QMessageBox::NoButton, parent);
     QPushButton* y = mb.addButton(yes, QMessageBox::AcceptRole);
     QPushButton* n = mb.addButton(QObject::tr("Bekor qilish"), QMessageBox::RejectRole);
@@ -995,17 +1000,31 @@ void SettingsPage::buildPrivacy()
     card->addRow(tr("Telemetriya"), tr("Robin hech narsa yubormaydi. Sertifikat xatolari o'zi qabul qilinmaydi."),
                  makeBadge(tr("Yo'q"), card, QStringLiteral("green")));
 
+    if (maxfiy_) {
+        // A07: maxfiy oynada oddiy profilni tozalovchi tugmalar ko'rsatilmaydi — qaysi
+        // profilga tegishli ekani chalkashmasin. Oddiy profil o'z oynasidagi Sozlamalardan tozalanadi.
+        card->addNote(tr("Bu maxfiy oyna. Uning tarixi, keshi va cookie fayllari oyna yopilganda o'zi o'chadi. "
+                         "Oddiy profil ma'lumotlarini oddiy oynadagi Sozlamalar → Maxfiylik bo'limidan tozalang."));
+        return;
+    }
+
     auto* hist = makeButton(tr("Tozalash"), card, "Danger");
-    hist->setAccessibleName(tr("Tarixni tozalash"));
-    card->addRow(tr("Tarix"), tr("Butun tashriflar tarixi o'chadi."), hist);
+    hist->setObjectName(QStringLiteral("ClearHistory"));
+    hist->setAccessibleName(tr("Oddiy profil tarixini tozalash"));
+    card->addRow(tr("Tarix"), tr("Oddiy profilning butun tashriflar tarixi o'chadi."), hist);
     auto* cache = makeButton(tr("Tozalash"), card, "Danger");
-    cache->setAccessibleName(tr("Keshni tozalash"));
-    card->addRow(tr("Kesh"), tr("Saytlarning vaqtinchalik fayllari o'chadi."), cache);
+    cache->setObjectName(QStringLiteral("ClearCache"));
+    cache->setAccessibleName(tr("Oddiy profil keshini tozalash"));
+    card->addRow(tr("Kesh"), tr("Oddiy profilda saytlarning vaqtinchalik fayllari o'chadi."), cache);
     auto* cookie = makeButton(tr("O'chirish"), card, "Danger");
-    cookie->setAccessibleName(tr("Cookie fayllarni o'chirish"));
-    card->addRow(tr("Cookie fayllar"), tr("Barcha saytlardagi kirishlar (login) bekor bo'ladi."), cookie);
+    cookie->setObjectName(QStringLiteral("ClearCookies"));
+    cookie->setAccessibleName(tr("Oddiy profil cookie fayllarini o'chirish"));
+    card->addRow(tr("Cookie fayllar"), tr("Oddiy profilda barcha saytlardagi kirishlar (login) bekor bo'ladi."),
+                 cookie);
     connect(hist, &QPushButton::clicked, this, [this] {
-        if (confirm(this, tr("Tarixni tozalash"), tr("Butun tashriflar tarixi o'chiriladi."), tr("O'chirish"))) {
+        if (confirm(this, tr("Oddiy profil tarixini tozalash"),
+                    tr("Oddiy profilning butun tashriflar tarixi o'chiriladi. Maxfiy oynalarga ta'sir qilmaydi."),
+                    tr("O'chirish"))) {
             const int n = Storage::instance().clearVisits();
             if (n < 0) {
                 notice::failed(this, tr("Tarix tozalanmadi."), Storage::instance().lastError());
@@ -1015,22 +1034,33 @@ void SettingsPage::buildPrivacy()
         }
     });
     connect(cache, &QPushButton::clicked, this, [this] {
-        if (confirm(this, tr("Keshni tozalash"), tr("Saytlarning vaqtinchalik fayllari o'chiriladi."), tr("O'chirish"))) {
-            ProfileManager::instance().clearCache();
-            emit message(tr("Kesh tozalandi"));
+        if (confirm(this, tr("Oddiy profil keshini tozalash"),
+                    tr("Oddiy profilda saytlarning vaqtinchalik fayllari o'chiriladi."), tr("O'chirish"))) {
+            // J03: tugashini bilsak — tugaganda "tozalandi", bilmasak — "so'rov yuborildi".
+            QPointer<SettingsPage> self(this);
+            auto* pm = &ProfileManager::instance();
+            QObject* guard = new QObject(this);
+            connect(pm, &ProfileManager::cacheCleared, guard, [self, guard] {
+                if (self) {
+                    emit self->message(tr("Kesh tozalandi"));
+                }
+                guard->deleteLater();
+            });
+            if (pm->clearCache()) {
+                emit message(tr("Keshni tozalash boshlandi…"));
+            } else {
+                guard->deleteLater();
+                emit message(tr("Keshni tozalash so'rovi yuborildi"));
+            }
         }
     });
     connect(cookie, &QPushButton::clicked, this, [this] {
-        if (confirm(this, tr("Cookie fayllarni o'chirish"), tr("Barcha saytlardagi kirishlar (login) bekor bo'ladi."),
-                    tr("O'chirish"))) {
+        if (confirm(this, tr("Oddiy profil cookie fayllarini o'chirish"),
+                    tr("Oddiy profilda barcha saytlardagi kirishlar (login) bekor bo'ladi."), tr("O'chirish"))) {
             ProfileManager::instance().clearCookies();
-            emit message(tr("Cookie fayllar o'chirildi"));
+            emit message(tr("Cookie fayllarni o'chirish so'rovi yuborildi"));
         }
     });
-    if (maxfiy_) {
-        card->addNote(tr("Bu maxfiy oyna. Uning ma'lumotlari oyna yopilganda o'zi o'chadi; yuqoridagi tugmalar oddiy "
-                         "profilga tegishli."));
-    }
 }
 
 } // namespace robin

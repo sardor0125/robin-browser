@@ -40,9 +40,15 @@ public:
     bool hasPrivate() const { return maxfiy_ != nullptr; }
     int privateGeneration() const { return privateGen_; }
 
-    // Sozlamalar sahifasi uchun
-    void clearCache();
+    // Sozlamalar sahifasi uchun (faqat oddiy profil). J03: ikkalasi ham asinxron.
+    // clearCache() keshni tozalash tugashini aniqlay olsa true qaytaradi va tugaganda
+    // cacheCleared() chiqaradi (Qt 6.7+). Aks holda false — faqat so'rov yuborilgan.
+    // Cookie o'chirishning tugashini Qt bildirmaydi: clearCookies() faqat so'rov yuboradi.
+    bool clearCache();
     void clearCookies();
+
+signals:
+    void cacheCleared();
 
 private:
     ProfileManager();
