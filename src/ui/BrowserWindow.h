@@ -112,6 +112,7 @@ public:
     void restoreMemoryGroup(const MemoryGroup& group);
     // Guruhdagi varaqlarni ish guruhi sifatida saqlaydi. Qaytadi: saqlangan varaqlar soni (0 — saqlanmadi).
     int saveGroupToMemory(const QString& group);
+    int lastGroupSkipped() const { return lastGroupSkipped_; }   // oxirgi saqlashda chiqarib qo'yilganlar
     void setMemoryCaptureDelay(int ms) { memoryDelayMs_ = ms; }   // sinovlar uchun
 
     // Jonli bosh sahifa: joriy sahifada qiymat tanlash rejimini boshlaydi (keyin qo'shish oynasi).
@@ -172,6 +173,7 @@ private:
     void saveMemoryPlace(BrowserTab* t);
 
     bool maxfiy_;
+    int lastGroupSkipped_ = 0;
     QPointer<LivePicker> livePicker_;
     QPointer<SiteEditor> siteEditor_;
     SiteEditBar* editBar_ = nullptr;

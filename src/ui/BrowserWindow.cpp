@@ -1237,7 +1237,9 @@ void BrowserWindow::showTabMenu(int index, const QPoint& globalPos)
     } else if (saveGroup && a == saveGroup) {
         const int n = saveGroupToMemory(t->group());
         if (n > 0) {
-            showToast(tr("«%1» guruhi saqlandi: %2 ta varaq. Uni «Xotira» panelidan qayta ochasiz.").arg(t->group()).arg(n));
+            const QString qoldi = lastGroupSkipped_ > 0
+                ? tr(" %1 ta kirish yoki to'lov sahifasi saqlanmadi.").arg(lastGroupSkipped_) : QString();
+            showToast(tr("«%1» guruhi saqlandi: %2 ta varaq. Uni «Xotira» panelidan qayta ochasiz.").arg(t->group()).arg(n) + qoldi);
         }
     } else if (a == ungroup) {
         t->setGroup(QString());
@@ -2398,20 +2400,28 @@ BrowserTab* BrowserWindow::openMemoryTarget(const MemoryTarget& target, bool new
 void BrowserWindow::restoreMemoryGroup(const MemoryGroup& group)
 {
     BrowserTab* first = nullptr;
+    int opened = 0;
     for (const MemoryGroupTab& gt : group.tabs) {
         const QUrl u(gt.url);
-        if (!u.isValid()) {
-            continue;
+        const QString sx = u.scheme().toLower();
+        if (!u.isValid() || (sx != QLatin1String("http") && sx != QLatin1String("https") && sx != QLatin1String("file"))) {
+            continue;   // F07: buzuq yoki xavfli manzil ochilmaydi, soni pastda aytiladi
         }
+        ++opened;
         BrowserTab* t = addTab(u, false, false);
         t->setGroup(group.name);
         if (!first) {
             first = t;
         }
     }
+    const int skipped = int(group.tabs.size()) - opened;
     if (first) {
         setCurrent(tabs_.indexOf(first));
-        showToast(tr("«%1» guruhi ochildi: %2 ta varaq").arg(group.name).arg(group.tabs.size()));
+        showToast(skipped > 0 ? tr("«%1» guruhi ochildi: %2 ta varaq, %3 tasi ochilmadi (manzili yaroqsiz).")
+                                    .arg(group.name).arg(opened).arg(skipped)
+                              : tr("«%1» guruhi ochildi: %2 ta varaq").arg(group.name).arg(opened));
+    } else {
+        showToast(tr("«%1» guruhida ochiladigan varaq yo'q: %2 ta manzil yaroqsiz.").arg(group.name).arg(skipped));
     }
 }
 
@@ -2426,9 +2436,11 @@ int BrowserWindow::saveGroupToMemory(const QString& group)
     }
     MemoryStore& ms = MemoryStore::instance();
     if (!ms.isOpen() && !ms.open()) {
+        showToast(tr("Guruh saqlanmadi: xotira bazasini ochib bo'lmadi (%1).").arg(ms.lastError()));
         return 0;
     }
     QList<MemoryGroupTab> list;
+    int skipped = 0;
     for (BrowserTab* t : std::as_const(tabs_)) {
         if (t->group() != group || t->isNewTab()) {
             continue;
@@ -2436,15 +2448,22 @@ int BrowserWindow::saveGroupToMemory(const QString& group)
         const QUrl u = t->url();
         // Kirish/to'lov sahifalari va maxfiy parametrlar guruhga yozilmaydi.
         if (!u.isValid() || memtext::isSensitiveUrl(u)) {
+            ++skipped;
             continue;
         }
         list.append({memtext::cleanUrl(u).toString(), t->title()});
     }
+    lastGroupSkipped_ = skipped;
     if (list.isEmpty()) {
-        showToast(tr("Guruhda saqlanadigan sahifa yo'q."));
+        showToast(skipped > 0 ? tr("Guruhda saqlanadigan sahifa yo'q: %1 tasi kirish yoki to'lov sahifasi.").arg(skipped)
+                              : tr("Guruhda saqlanadigan sahifa yo'q."));
         return 0;
     }
-    return ms.saveGroup(group, list) > 0 ? int(list.size()) : 0;
+    if (ms.saveGroup(group, list) <= 0) {
+        showToast(tr("Guruh saqlanmadi: %1").arg(ms.lastError().isEmpty() ? tr("xotira bazasiga yozib bo'lmadi.") : ms.lastError()));
+        return 0;
+    }
+    return int(list.size());
 }
 
 } // namespace robin

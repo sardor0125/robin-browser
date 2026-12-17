@@ -1719,6 +1719,44 @@ private slots:
         QVERIFY(loaded(t, QStringLiteral("Forma yuborildi")) || loaded(t, QStringLiteral("Forma")));
         w->close();
     }
+
+    // F07: guruh saqlanganda chiqarib qo'yilgan kirish sahifalari va qayta ochishda ochilmagan
+    // manzillar soni aytiladi; faqat guruh qolgan xotira ham tozalanadi.
+    void f07_ishGuruhiSonlari()
+    {
+        MemoryStore& m = MemoryStore::instance();
+        if (!m.isOpen()) {
+            QVERIFY(m.open());
+        }
+        QVERIFY(m.clearAll());
+        Settings::instance().setMemoryEnabled(true);
+        auto* w = new BrowserWindow(false);
+        w->show();
+        BrowserTab* a = w->addTab(page(QStringLiteral("nav_a.html")));
+        BrowserTab* b = w->addTab(page(QStringLiteral("nav_b.html"), QStringLiteral("login.example.test")));
+        QVERIFY(loaded(a, QStringLiteral("Sahifa A")));
+        QVERIFY(loaded(b, QStringLiteral("Sahifa B")));
+        a->setGroup(QStringLiteral("Loyiha"));
+        b->setGroup(QStringLiteral("Loyiha"));
+        QCOMPARE(w->saveGroupToMemory(QStringLiteral("Loyiha")), 1);
+        QCOMPARE(w->lastGroupSkipped(), 1);
+
+        MemoryGroup g = m.groups().first();
+        g.tabs.append({QStringLiteral("javascript:alert(1)"), QStringLiteral("Yomon")});
+        const int oldin = w->tabCount();
+        w->restoreMemoryGroup(g);
+        QCOMPARE(w->tabCount(), oldin + 1);
+        auto* toast = w->findChild<Toast*>();
+        QVERIFY(toast);
+        QVERIFY2(toast->text().contains(QStringLiteral("1 tasi ochilmadi")), qPrintable(toast->text()));
+
+        // Faqat guruh qolgan (sahifasiz) xotira ham tozalanadi.
+        QCOMPARE(m.pageCount(), 0);
+        QVERIFY(m.hasAnyData());
+        QVERIFY(m.clearAll());
+        QVERIFY(!m.hasAnyData());
+        w->close();
+    }
 };
 
 int main(int argc, char* argv[])
