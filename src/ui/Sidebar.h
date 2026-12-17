@@ -43,9 +43,11 @@ public:
     QRect rowRect(int i) const;
     int rowAt(const QPoint& p) const;
     QSize sizeHint() const override;
+    int focusedRow() const { return focusRow_; }
 
 signals:
     void activated(int index);
+    void focusRowChanged(int index);   // klaviatura fokusi boshqa qatorga o'tdi (ko'rinadigan qilish uchun)
     void closeRequested(int index);
     void moveRequested(int from, int to);
     void contextMenuRequested(int index, const QPoint& globalPos);
@@ -67,6 +69,8 @@ private:
     QRect closeRect(int i) const;
     QRect audioRect(int i) const;
     int rowHeight() const;
+    void moveFocus(int row);         // fokusni qatorga o'tkazadi, ko'rinadigan qiladi, ekran o'quvchiga aytadi
+    void announceFocus();
 
     QList<TabRow> rows_;
     int current_ = -1;

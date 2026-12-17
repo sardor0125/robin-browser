@@ -19,6 +19,7 @@
 #include "SessionStore.h"
 #include "Settings.h"
 #include "SettingsPage.h"
+#include "Sidebar.h"
 #include "TestPages.h"
 #include "Theme.h"
 
@@ -36,6 +37,7 @@
 #include <QNetworkProxy>
 #include <QPointer>
 #include <QTest>
+#include <QScrollArea>
 #include <QSet>
 #include <QTreeWidget>
 #include <QWebEngineProfile>
@@ -461,6 +463,45 @@ private slots:
         QVERIFY(test::waitFor([&] { return fb->resultText() == QStringLiteral("Topilmadi"); }, 5000));
         QTest::qWait(400);
         QCOMPARE(fb->resultText(), QStringLiteral("Topilmadi"));
+    }
+
+    // C14: yon paneldagi uzun ro'yxatda strelka bilan yurilganda fokus doim ko'rinadi.
+    void c14_yonPanelFokusKorinadi()
+    {
+        BrowserWindow w(false);
+        w.resize(1000, 560);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        while (w.tabCount() < 40) {
+            w.addTab(QUrl(), false, false);
+        }
+        auto* list = w.findChild<TabList*>();
+        auto* scroll = w.findChild<QScrollArea*>(QStringLiteral("TabScroll"));
+        QVERIFY(list && scroll);
+        QVERIFY(test::waitFor([&] { return list->rowCount() == 40; }, 3000));
+        w.setCurrent(0);
+        list->setFocus(Qt::TabFocusReason);
+        QVERIFY(test::waitFor([&] { return list->hasFocus(); }, 2000));
+        auto korinadimi = [&](int i) {
+            QCoreApplication::processEvents();
+            const QRect r = list->rowRect(i);
+            const QPoint tl = list->mapTo(scroll->viewport(), r.topLeft());
+            return scroll->viewport()->rect().contains(QRect(tl, r.size()));
+        };
+        for (int i = 1; i < 40; ++i) {
+            QTest::keyClick(list, Qt::Key_Down);
+            QCOMPARE(list->focusedRow(), i);
+            QVERIFY2(korinadimi(i), qPrintable(QStringLiteral("qator %1 ko'rinmadi").arg(i)));
+        }
+        QVERIFY(list->accessibleDescription().contains(QStringLiteral("40 / 40")));
+        QTest::keyClick(list, Qt::Key_Home);
+        QCOMPARE(list->focusedRow(), 0);
+        QVERIFY(korinadimi(0));
+        QTest::keyClick(list, Qt::Key_End);
+        QVERIFY(korinadimi(39));
+        QTest::keyClick(list, Qt::Key_Up);
+        QTest::keyClick(list, Qt::Key_Return);
+        QVERIFY(test::waitFor([&] { return w.currentIndex() == 38; }, 2000));
     }
 
     void c07_havolalarHammaVaraqda()

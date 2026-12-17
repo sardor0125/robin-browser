@@ -3,6 +3,7 @@
 #include "Icons.h"
 #include "Theme.h"
 
+#include <QAccessible>
 #include <QApplication>
 #include <QContextMenuEvent>
 #include <QHBoxLayout>
@@ -14,6 +15,7 @@
 #include <QPainterPath>
 #include <QPropertyAnimation>
 #include <QTimer>
+#include <algorithm>
 #include <cmath>
 #include <QPushButton>
 #include <QScrollArea>
@@ -310,14 +312,25 @@ void TabList::keyPressEvent(QKeyEvent* e)
     if (focusRow_ < 0) {
         focusRow_ = std::max(0, current_);
     }
+    const int sahifa = std::max(1, (parentWidget() ? parentWidget()->height() : height()) / std::max(1, rowHeight()) - 1);
     switch (e->key()) {
     case Qt::Key_Up:
-        focusRow_ = std::max(0, focusRow_ - 1);
-        update();
+        moveFocus(focusRow_ - 1);
         return;
     case Qt::Key_Down:
-        focusRow_ = std::min(int(rows_.size()) - 1, focusRow_ + 1);
-        update();
+        moveFocus(focusRow_ + 1);
+        return;
+    case Qt::Key_Home:
+        moveFocus(0);
+        return;
+    case Qt::Key_End:
+        moveFocus(int(rows_.size()) - 1);
+        return;
+    case Qt::Key_PageUp:
+        moveFocus(focusRow_ - sahifa);
+        return;
+    case Qt::Key_PageDown:
+        moveFocus(focusRow_ + sahifa);
         return;
     case Qt::Key_Return:
     case Qt::Key_Enter:
@@ -363,6 +376,58 @@ void TabList::focusInEvent(QFocusEvent* e)
     }
     QWidget::focusInEvent(e);
     update();
+    if (focusRow_ >= 0 && focusRow_ < rows_.size()) {
+        emit focusRowChanged(focusRow_);
+        announceFocus();
+    }
+}
+
+void TabList::moveFocus(int row)
+{
+    if (rows_.isEmpty()) {
+        return;
+    }
+    const int yangi = std::clamp(row, 0, int(rows_.size()) - 1);
+    if (yangi == focusRow_) {
+        return;
+    }
+    focusRow_ = yangi;
+    update();
+    emit focusRowChanged(focusRow_);
+    announceFocus();
+}
+
+void TabList::announceFocus()
+{
+    if (focusRow_ < 0 || focusRow_ >= rows_.size()) {
+        return;
+    }
+    const TabRow& r = rows_[focusRow_];
+    QStringList holat;
+    if (focusRow_ == current_) {
+        holat << tr("ochiq");
+    }
+    if (r.pinned) {
+        holat << tr("mahkamlangan");
+    }
+    if (r.muted) {
+        holat << tr("ovozsiz");
+    } else if (r.audible) {
+        holat << tr("ovoz chiqaryapti");
+    }
+    if (r.dormant) {
+        holat << tr("uxlab turibdi");
+    }
+    if (!r.group.isEmpty()) {
+        holat << tr("«%1» guruhida").arg(r.group);
+    }
+    QString matn = tr("Varaq %1 / %2: %3").arg(focusRow_ + 1).arg(rows_.size()).arg(r.title.isEmpty() ? r.url : r.title);
+    if (!holat.isEmpty()) {
+        matn += QStringLiteral(" (") + holat.join(QStringLiteral(", ")) + QLatin1Char(')');
+    }
+    setAccessibleDescription(matn);
+    QAccessibleEvent ev(this, QAccessible::DescriptionChanged);
+    QAccessible::updateAccessibility(&ev);
 }
 
 void TabList::focusOutEvent(QFocusEvent* e)
@@ -433,6 +498,7 @@ Sidebar::Sidebar(bool maxfiy, QWidget* parent)
     hl->setContentsMargins(0, 0, 0, 0);
     hl->setSpacing(0);
     list_ = new TabList(holder);
+    connect(list_, &TabList::focusRowChanged, this, &Sidebar::ensureVisible);
     hl->addWidget(list_);
     hl->addStretch(1);
     scroll_->setWidget(holder);
