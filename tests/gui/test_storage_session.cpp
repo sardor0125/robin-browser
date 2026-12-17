@@ -125,6 +125,32 @@ private slots:
         QCOMPARE(SessionStore::label({w}), QStringLiteral("Dizayn"));
     }
 
+    // A05: ruxsat etilmagan varaq tashlansa, faol varaq indeksi yangi ro'yxatga moslanadi.
+    void sessiyaFaolVaraqSurilmaydi()
+    {
+        auto tab = [](const QString& u) {
+            TabState t;
+            t.url = u;
+            return t;
+        };
+        WindowState w;
+        w.tabs = {tab(QStringLiteral("https://a.uz/")), tab(QStringLiteral("javascript:alert(1)")),
+                  tab(QStringLiteral("https://c.uz/")), tab(QStringLiteral("https://d.uz/"))};
+        w.current = 2;   // c.uz
+        QList<WindowState> q = SessionStore::fromJson(SessionStore::toJson({w}));
+        QCOMPARE(q[0].tabs.size(), 3);
+        QCOMPARE(q[0].tabs[q[0].current].url, QStringLiteral("https://c.uz/"));
+        // Faol varaqning o'zi tashlansa — keyingi eng yaqin varaq faol bo'ladi.
+        w.current = 1;
+        q = SessionStore::fromJson(SessionStore::toJson({w}));
+        QCOMPARE(q[0].tabs[q[0].current].url, QStringLiteral("https://c.uz/"));
+        // Oxirgi varaq tashlansa — oldingisi.
+        w.tabs = {tab(QStringLiteral("https://a.uz/")), tab(QStringLiteral("data:text/html,x"))};
+        w.current = 1;
+        q = SessionStore::fromJson(SessionStore::toJson({w}));
+        QCOMPARE(q[0].tabs[q[0].current].url, QStringLiteral("https://a.uz/"));
+    }
+
     void buzilganSessiya()
     {
         QVERIFY(SessionStore::fromJson("bu json emas").isEmpty());

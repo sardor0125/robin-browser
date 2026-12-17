@@ -70,7 +70,15 @@ QList<WindowState> SessionStore::fromJson(const QByteArray& json)
     for (const QJsonValue& wv : root.value(QStringLiteral("windows")).toArray()) {
         const QJsonObject wo = wv.toObject();
         WindowState w;
+        // Saqlangan faol varaq indeksi asl ro'yxatga tegishli. Ba'zi varaqlar tashlab
+        // yuborilsa (ruxsat etilmagan sxema), indeks yangi ro'yxatga moslab o'tkaziladi.
+        const int savedCurrent = wo.value(QStringLiteral("current")).toInt();
+        int kept = -1;          // faol varaq saqlandimi (yangi indeksi)
+        int nearestBefore = -1; // faol varaqdan oldingi eng yaqin saqlangan varaq
+        int nearestAfter = -1;  // undan keyingi eng yaqin saqlangan varaq
+        int original = -1;
         for (const QJsonValue& tv : wo.value(QStringLiteral("tabs")).toArray()) {
+            ++original;
             const QJsonObject o = tv.toObject();
             TabState t;
             t.url = o.value(QStringLiteral("url")).toString();
@@ -96,9 +104,19 @@ QList<WindowState> SessionStore::fromJson(const QByteArray& json)
             if (t.current >= t.entries.size()) {
                 t.current = t.entries.size() - 1;
             }
+            const int idx = int(w.tabs.size());
+            if (original == savedCurrent) {
+                kept = idx;
+            } else if (original < savedCurrent) {
+                nearestBefore = idx;
+            } else if (nearestAfter < 0) {
+                nearestAfter = idx;
+            }
             w.tabs.append(t);
         }
-        w.current = std::clamp(wo.value(QStringLiteral("current")).toInt(), 0, std::max(0, int(w.tabs.size()) - 1));
+        // Faol varaq tashlangan bo'lsa — keyingi (bo'lmasa oldingi) eng yaqin varaq faol bo'ladi.
+        int cur = kept >= 0 ? kept : (nearestAfter >= 0 ? nearestAfter : nearestBefore);
+        w.current = std::clamp(cur, 0, std::max(0, int(w.tabs.size()) - 1));
         w.geometry = QByteArray::fromBase64(wo.value(QStringLiteral("geometry")).toString().toLatin1());
         if (!w.tabs.isEmpty()) {
             out.append(w);

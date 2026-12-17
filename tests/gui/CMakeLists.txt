@@ -27,6 +27,7 @@ robin_gui_test(test_palette)
 robin_gui_test(test_browser)
 robin_gui_test(test_memory)
 robin_gui_test(test_kids)
+robin_gui_test(test_tahlil)
 
 # Skrinshotlar uchun yordamchi dastur (ctest'ga kirmaydi)
 add_executable(robin_shots shots.cpp)

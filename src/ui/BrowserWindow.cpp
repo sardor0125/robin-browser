@@ -29,6 +29,7 @@
 #include "Panels.h"
 #include "ProcessStats.h"
 #include "ProfileManager.h"
+#include "SessionKeeper.h"
 #include "Settings.h"
 #include "Sidebar.h"
 #include "Storage.h"
@@ -53,6 +54,8 @@
 #include <QMenu>
 #include <QPointer>
 #include <QDateTime>
+#include <QEventLoop>
+#include <memory>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QMouseEvent>
@@ -86,7 +89,88 @@ QList<BrowserWindow*>& allWindows()
 
 constexpr int kResizeMargin = 6;
 
+std::function<bool(const QString&, const QString&)>& confirmHook()
+{
+    static std::function<bool(const QString&, const QString&)> h;
+    return h;
+}
+
 } // namespace
+
+void BrowserWindow::setConfirmHook(std::function<bool(const QString&, const QString&)> hook)
+{
+    confirmHook() = std::move(hook);
+}
+
+bool BrowserWindow::confirm(const QString& title, const QString& text, const QString& yes)
+{
+    if (confirmHook()) {
+        return confirmHook()(title, text);
+    }
+    QMessageBox mb(QMessageBox::Question, title, text, QMessageBox::NoButton, this);
+    QPushButton* ok = mb.addButton(yes, QMessageBox::AcceptRole);
+    QPushButton* no = mb.addButton(tr("Bekor qilish"), QMessageBox::RejectRole);
+    mb.setDefaultButton(no);
+    mb.exec();
+    return mb.clickedButton() == ok;
+}
+
+int BrowserWindow::unsavedTabCount(const QList<BrowserTab*>& tabs, int timeoutMs) const
+{
+    // Har varaqdan asinxron javob olinadi va qisqa kutiladi. Javob kelmagan varaq — ehtiyotdan «bor».
+    struct Holat {
+        int kutilmoqda = 0;
+        int bor = 0;
+    };
+    auto h = std::make_shared<Holat>();
+    QEventLoop loop;
+    QPointer<QEventLoop> lp(&loop);
+    for (BrowserTab* t : tabs) {
+        if (!t || t->isDormant() || t->isNewTab() || !t->page()) {
+            continue;
+        }
+        ++h->kutilmoqda;
+        t->hasUnsavedInput([h, lp](bool u) {
+            h->bor += u ? 1 : 0;
+            if (--h->kutilmoqda == 0 && lp) {
+                lp->quit();
+            }
+        });
+    }
+    if (h->kutilmoqda > 0) {
+        QTimer::singleShot(timeoutMs, &loop, &QEventLoop::quit);
+        loop.exec(QEventLoop::ExcludeUserInputEvents);
+    }
+    return h->bor + std::max(0, h->kutilmoqda);
+}
+
+bool BrowserWindow::requestCloseTabs(const QList<BrowserTab*>& tabs)
+{
+    QList<QPointer<BrowserTab>> list;
+    for (BrowserTab* t : tabs) {
+        if (t && tabs_.contains(t)) {
+            list.append(t);
+        }
+    }
+    if (list.isEmpty()) {
+        return false;
+    }
+    const int n = unsavedTabCount(tabs);
+    if (n > 0) {
+        const QString text = tabs.size() == 1
+            ? tr("Bu varaqda yozilgan, hali yuborilmagan matn bor. Varaq yopilsa, u yo'qoladi.")
+            : tr("%1 ta varaqda yozilgan, hali yuborilmagan matn bor. Varaqlar yopilsa, u yo'qoladi.").arg(n);
+        if (!confirm(tr("Yozilgan matn yo'qoladi"), text, tabs.size() == 1 ? tr("Varaqni yopish") : tr("Varaqlarni yopish"))) {
+            return false;
+        }
+    }
+    for (const QPointer<BrowserTab>& p : list) {
+        if (p && tabs_.contains(p.data())) {
+            closeTab(tabs_.indexOf(p.data()));
+        }
+    }
+    return true;
+}
 
 QList<BrowserWindow*> BrowserWindow::windows()
 {
@@ -176,6 +260,18 @@ BrowserWindow::~BrowserWindow()
         delete t;
     }
     tabs_.clear();
+    if (maxfiy_) {
+        // Oxirgi maxfiy oyna yopildi: maxfiy profil (cookie, kesh, yuklamalar) butunlay tashlanadi.
+        bool boshqaMaxfiy = false;
+        for (BrowserWindow* w : allWindows()) {
+            boshqaMaxfiy = boshqaMaxfiy || w->isPrivate();
+        }
+        if (!boshqaMaxfiy) {
+            ProfileManager::instance().releasePrivate();
+        }
+    } else {
+        SessionKeeper::instance().schedule();
+    }
 }
 
 // ------------------------------------------------------------------ qurilish
@@ -244,7 +340,11 @@ void BrowserWindow::buildUi()
     });
     TabList* list = sidebar_->tabs();
     connect(list, &TabList::activated, this, &BrowserWindow::setCurrent);
-    connect(list, &TabList::closeRequested, this, &BrowserWindow::closeTab);
+    connect(list, &TabList::closeRequested, this, [this](int i) {
+        if (BrowserTab* t = tabAt(i)) {
+            requestCloseTabs({t});
+        }
+    });
     connect(list, &TabList::moveRequested, this, &BrowserWindow::moveTab);
     connect(list, &TabList::contextMenuRequested, this, &BrowserWindow::showTabMenu);
     connect(list, &TabList::muteToggled, this, [this](int i) {
@@ -283,7 +383,7 @@ void BrowserWindow::buildUi()
     connect(toolbar_, &Toolbar::focusClicked, this, &BrowserWindow::toggleFocusMode);
     toolbar_->focusButton()->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(toolbar_->focusButton(), &QWidget::customContextMenuRequested, this, [this] {
-        if (auto* t = currentTab()) {
+        if (currentTab()) {
             showFocusPopup(toolbar_->focusButton());
         }
     });
@@ -378,7 +478,11 @@ void BrowserWindow::buildActions()
         return a;
     };
     add({QKeySequence(QStringLiteral("Ctrl+T"))}, [this] { addTab(); });
-    add({QKeySequence(QStringLiteral("Ctrl+W")), QKeySequence(QStringLiteral("Ctrl+F4"))}, [this] { closeTab(current_); });
+    add({QKeySequence(QStringLiteral("Ctrl+W")), QKeySequence(QStringLiteral("Ctrl+F4"))}, [this] {
+        if (BrowserTab* t = currentTab()) {
+            requestCloseTabs({t});
+        }
+    });
     add({QKeySequence(QStringLiteral("Ctrl+Shift+T"))}, [this] { reopenClosedTab(); });
     add({QKeySequence(QStringLiteral("Ctrl+Tab")), QKeySequence(QStringLiteral("Ctrl+PgDown"))}, [this] {
         if (!tabs_.isEmpty()) {
@@ -484,6 +588,8 @@ void BrowserWindow::buildActions()
     add({QKeySequence(QStringLiteral("F11"))}, [this] { toggleFullScreen(); });
     add({QKeySequence(QStringLiteral("Ctrl+Shift+F"))}, [this] { toggleFocusMode(); });
     add({QKeySequence(QStringLiteral("Ctrl+B"))}, [this] { sidebar_->setCollapsed(!sidebar_->isCollapsed()); });
+    // Butun Robin'dan chiqish: barcha oynalar birga saqlanadi, keyin yopiladi.
+    add({QKeySequence(QStringLiteral("Ctrl+Shift+Q"))}, [] { SessionKeeper::instance().quitAll(); });
 }
 
 void BrowserWindow::updateFrameMode()
@@ -509,6 +615,9 @@ BrowserTab* BrowserWindow::addTab(const QUrl& url, bool activate, bool afterCurr
     }
     tabs_.insert(pos, tab);
     stack_->addWidget(tab);
+    if (!maxfiy_) {
+        SessionKeeper::instance().schedule();
+    }
     if (pos <= current_) {
         ++current_;
     }
@@ -533,6 +642,9 @@ void BrowserWindow::connectTab(BrowserTab* tab)
     // Har biriga darhol butun panelni qayta chizmaymiz: bitta navbatdagi yangilashga yig'amiz.
     connect(tab, &BrowserTab::changed, this, [this, tab] {
         scheduleRefresh(tab == currentTab());
+        if (!maxfiy_) {
+            SessionKeeper::instance().schedule();
+        }
         // Yuklash tugagach chiziq so'nadi (oxirgi foiz xabari «hali yuklanmoqda» bilan keladi).
         if (tab == currentTab() && !tab->isLoading()) {
             loading_->setProgress(100, false);
@@ -589,14 +701,8 @@ void BrowserWindow::connectTab(BrowserTab* tab)
     });
     connect(tab, &BrowserTab::closeRequested, this, [this, tab] { closeTab(tabs_.indexOf(tab)); });
     connect(tab, &BrowserTab::tabSwitchRequested, this, &BrowserWindow::setCurrent);
-    connect(tab, &BrowserTab::ntpResumeDismissed, this, [] { NewTabPage::clearResumeInfo(); });
-    connect(tab, &BrowserTab::ntpResumeRequested, this, [this] {
-        const QList<WindowState> s = SessionStore::load();
-        NewTabPage::clearResumeInfo();
-        if (!s.isEmpty()) {
-            restoreSession(s.first());
-        }
-    });
+    connect(tab, &BrowserTab::ntpResumeDismissed, this, [] { SessionKeeper::instance().clearPending(); });
+    connect(tab, &BrowserTab::ntpResumeRequested, this, [this] { SessionKeeper::instance().resumeInto(this); });
     connect(tab, &BrowserTab::newWindowRequested, this, [this, tab](QWebEngineNewWindowRequest& req) {
         using D = QWebEngineNewWindowRequest::DestinationType;
         const bool background = req.destination() == D::InNewBackgroundTab;
@@ -800,6 +906,9 @@ void BrowserWindow::closeTab(int index)
     stack_->removeWidget(t);
     t->hide();
     t->deleteLater();
+    if (!maxfiy_) {
+        SessionKeeper::instance().schedule();
+    }
     if (current_ > idx || current_ >= tabs_.size()) {
         current_ = std::max(0, current_ - 1);
     } else if (current_ == idx) {
@@ -817,6 +926,9 @@ void BrowserWindow::moveTab(int from, int to)
     tabs_.move(from, to);
     current_ = tabs_.indexOf(cur);
     refreshTabs();
+    if (!maxfiy_) {
+        SessionKeeper::instance().schedule();
+    }
 }
 
 void BrowserWindow::reopenClosedTab()
@@ -1049,13 +1161,15 @@ void BrowserWindow::showTabMenu(int index, const QPoint& globalPos)
     } else if (a == ungroup) {
         t->setGroup(QString());
     } else if (a == close) {
-        closeTab(index);
+        requestCloseTabs({t});
     } else if (a == others) {
-        for (int i = tabs_.size() - 1; i >= 0; --i) {
-            if (tabs_[i] != t && !tabs_[i]->isPinned()) {
-                closeTab(i);
+        QList<BrowserTab*> boshqalar;
+        for (BrowserTab* x : std::as_const(tabs_)) {
+            if (x != t && !x->isPinned()) {
+                boshqalar.append(x);
             }
         }
+        requestCloseTabs(boshqalar);
     } else if (a == reopen) {
         reopenClosedTab();
     }
@@ -1175,6 +1289,9 @@ void BrowserWindow::showMoreMenu()
                               "Telemetriya yo'q. Ma'lumotlaringiz faqat shu kompyuterda saqlanadi.")
                                .arg(QString::fromLatin1(qVersion())));
     });
+    m.addSeparator();
+    m.addAction(tr("Robin'dan chiqish"), QKeySequence(QStringLiteral("Ctrl+Shift+Q")), this,
+                [] { SessionKeeper::instance().quitAll(); });
     QToolButton* b = toolbar_->moreButton();
     m.exec(b->mapToGlobal(QPoint(b->width() - m.sizeHint().width(), b->height() + 4)));
 }
@@ -1921,33 +2038,62 @@ void BrowserWindow::applyDarkCaption()
 
 void BrowserWindow::saveSessionIfLast()
 {
-    if (maxfiy_ || !Settings::instance().saveSession()) {
+    SessionKeeper& k = SessionKeeper::instance();
+    if (maxfiy_ || k.quitting() || !Settings::instance().saveSession()) {
+        // Butun ilova yopilayotganda hamma oynalar birga, oldinroq saqlangan.
         return;
     }
-    // Faqat oxirgi oddiy oyna yopilganda yoziladi.
     for (BrowserWindow* w : allWindows()) {
         if (w != this && !w->isPrivate() && !w->closing_) {
+            // Boshqa oddiy oynalar qoladi: ular (bu oynasiz) birozdan keyin saqlanadi.
+            k.schedule();
             return;
         }
     }
-    SessionStore::save({sessionState()});
+    // Oxirgi oddiy oyna: aynan uning holati saqlanadi.
+    const WindowState st = sessionState();
+    if (SessionStore::realTabCount({st}) == 0 && k.hasPending()) {
+        return;   // faqat bo'sh varaqlar — «Davom etish»ni kutayotgan eski seans o'chirilmaydi
+    }
+    if (!SessionStore::save({st})) {
+        qWarning("Robin: sessiyani saqlab bo'lmadi: %s", qPrintable(SessionStore::path()));
+    }
 }
 
 void BrowserWindow::closeEvent(QCloseEvent* e)
 {
-    if (!maxfiy_ && downloads_->activeCount() > 0) {
-        bool lastNormal = true;
+    if (closing_) {
+        QMainWindow::closeEvent(e);
+        return;
+    }
+    // 1) Yozilgan, hali yuborilmagan matn.
+    const int unsaved = unsavedTabCount(tabs_);
+    if (unsaved > 0) {
+        if (isHidden()) {
+            show();
+        }
+        if (!confirm(tr("Yozilgan matn yo'qoladi"),
+                     tr("%1 ta varaqda yozilgan, hali yuborilmagan matn bor. Oyna yopilsa, u yo'qoladi.").arg(unsaved),
+                     tr("Oynani yopish"))) {
+            e->ignore();
+            return;
+        }
+    }
+    // 2) Tugamagan yuklamalar — shu turdagi (oddiy yoki maxfiy) oxirgi oyna yopilganda to'xtaydi.
+    if (downloads_->activeCount() > 0) {
+        bool lastOfKind = true;
         for (BrowserWindow* w : allWindows()) {
-            if (w != this && !w->isPrivate()) {
-                lastNormal = false;
+            if (w != this && w->isPrivate() == maxfiy_ && !w->closing_) {
+                lastOfKind = false;
             }
         }
-        if (lastNormal) {
-            const auto r = QMessageBox::question(this, tr("Yuklamalar davom etmoqda"),
-                                                 tr("%1 ta yuklama hali tugamagan. Oyna yopilsa, ular to'xtaydi. Baribir yopilsinmi?")
-                                                     .arg(downloads_->activeCount()),
-                                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-            if (r != QMessageBox::Yes) {
+        if (lastOfKind) {
+            const QString text = maxfiy_
+                ? tr("%1 ta maxfiy yuklama hali tugamagan. Oxirgi maxfiy oyna yopilsa, ular to'xtaydi va "
+                     "tugamagan fayllar o'chiriladi. Baribir yopilsinmi?").arg(downloads_->activeCount())
+                : tr("%1 ta yuklama hali tugamagan. Oyna yopilsa, ular to'xtaydi. Baribir yopilsinmi?")
+                      .arg(downloads_->activeCount());
+            if (!confirm(tr("Yuklamalar davom etmoqda"), text, tr("Yopish"))) {
                 e->ignore();
                 return;
             }

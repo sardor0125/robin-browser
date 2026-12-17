@@ -1,6 +1,7 @@
 #include "KidsWindow.h"
 
 #include "BrowserWindow.h"
+#include "SessionKeeper.h"
 #include "Icons.h"
 #include "KidsHome.h"
 #include "KidsMode.h"
@@ -546,12 +547,8 @@ void KidsWindow::closeEvent(QCloseEvent* e)
     if (!leaving_) {
         // X bilan yopildi: butun dastur yopiladi, yashirin oddiy oynalar ham (seans saqlanadi).
         // Bolalar bo'limi belgisi qoladi — keyingi ochilishda yana shu yerdan boshlanadi.
-        const QList<BrowserWindow*> ws = BrowserWindow::windows();
-        for (BrowserWindow* b : ws) {
-            if (b->isHidden() && !b->close()) {
-                b->show();   // masalan, yuklama tugamagani uchun foydalanuvchi yopishni bekor qildi
-            }
-        }
+        // Hamma oddiy oynalar birga saqlanadi (bir-birining sessiyasini ustidan yozmaydi).
+        SessionKeeper::instance().quitAll();
     }
     QWidget::closeEvent(e);
 }

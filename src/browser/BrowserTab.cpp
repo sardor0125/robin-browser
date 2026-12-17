@@ -520,9 +520,10 @@ void BrowserTab::load(const QUrl& url)
         wake();
     }
     createView();
+    // Sahifa hali «kelmagan» bo'lsa ham varaq manzili ma'lum bo'lsin (sessiya saqlanganda yo'qolmasin).
+    pendingUrl_ = url;
     if (isNewTab() || errorShown_) {
         // Yangi varaqdan birinchi yuklash: ko'rinishni darhol veb-sahifaga o'tkazamiz.
-        pendingUrl_ = url;
         stack_->setCurrentWidget(view_);
         errorShown_ = false;
         if (ntp_) {

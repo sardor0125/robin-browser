@@ -7,6 +7,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QTimer>
 #include <QWebEngineCookieStore>
 #include <QWebEngineProfile>
 #include <QWebEngineSettings>
@@ -61,6 +62,7 @@ QWebEngineProfile* ProfileManager::profile(bool maxfiy)
             // Nomsiz profil — off-the-record: hech narsa diskka yozilmaydi.
             maxfiy_ = new QWebEngineProfile(this);
             configure(maxfiy_, true);
+            ++privateGen_;
         }
         return maxfiy_;
     }
@@ -111,6 +113,34 @@ void ProfileManager::clearCache()
 void ProfileManager::clearCookies()
 {
     profile(false)->cookieStore()->deleteAllCookies();
+}
+
+void ProfileManager::releasePrivate()
+{
+    if (!maxfiy_) {
+        return;
+    }
+    if (dlMaxfiy_) {
+        dlMaxfiy_->cancelActive();
+    }
+    // Off-the-record profil diskka yozmaydi, lekin xotiradagi holatni ham darhol tashlaymiz.
+    maxfiy_->clearHttpCache();
+    maxfiy_->cookieStore()->deleteAllCookies();
+    maxfiy_->clearAllVisitedLinks();
+    QObject* eski[] = {focusMaxfiy_, dlMaxfiy_, siteMaxfiy_};
+    QWebEngineProfile* p = maxfiy_;
+    maxfiy_ = nullptr;
+    focusMaxfiy_ = nullptr;
+    dlMaxfiy_ = nullptr;
+    siteMaxfiy_ = nullptr;
+    for (QObject* o : eski) {
+        if (o) {
+            o->deleteLater();
+        }
+    }
+    // Profil sahifalardan keyin o'chishi kerak: o'chirilishi kutilayotgan sahifalar
+    // (deleteLater) avval ketsin, keyin profil.
+    QTimer::singleShot(0, p, [p] { p->deleteLater(); });
 }
 
 void ProfileManager::shutdown()

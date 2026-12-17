@@ -2,8 +2,9 @@
 //
 //   * Doimiy profil "Robin": cookie, kesh va sayt ma'lumotlari profil papkasida.
 //   * Maxfiy (off-the-record) profil: hamma narsa xotirada, diskka yozilmaydi.
-//     U maxfiy oynalardagi sahifalardan UZOQROQ yashaydi (ilova yopilguncha),
-//     chunki Qt profil sahifalardan oldin o'chirilsa ogohlantiradi va buziladi.
+//     U maxfiy oynalardagi sahifalardan UZOQROQ yashaydi: oxirgi maxfiy oyna yopilganda
+//     (sahifalar o'chgandan keyin) releasePrivate() uni tozalab tashlaydi. Keyingi maxfiy
+//     oyna butunlay yangi, toza profil oladi (cookie, kesh, yuklamalar ro'yxati — bo'sh).
 //
 // Har profil o'zining FocusController (Robin Focus) va DownloadManager'iga ega.
 #pragma once
@@ -31,6 +32,14 @@ public:
     // Ilova yopilishidan oldin: maxfiy ma'lumotlarni darhol tashlab yuborish.
     void shutdown();
 
+    // Oxirgi maxfiy oyna yopildi: maxfiy yuklamalar bekor qilinadi, cookie/kesh/tashrif
+    // belgilari tozalanadi va profil (boshqaruvchilari bilan) o'chiriladi. Sahifalar
+    // allaqachon o'chirilgan bo'lishi kerak. Maxfiy profil bo'lmasa — hech narsa qilmaydi.
+    void releasePrivate();
+    // Hozir maxfiy profil bormi va u nechanchi marta yaratilgan (sinovlar uchun).
+    bool hasPrivate() const { return maxfiy_ != nullptr; }
+    int privateGeneration() const { return privateGen_; }
+
     // Sozlamalar sahifasi uchun
     void clearCache();
     void clearCookies();
@@ -47,6 +56,7 @@ private:
     DownloadManager* dlMaxfiy_ = nullptr;
     SiteStyleController* siteDoimiy_ = nullptr;
     SiteStyleController* siteMaxfiy_ = nullptr;
+    int privateGen_ = 0;
 };
 
 } // namespace robin

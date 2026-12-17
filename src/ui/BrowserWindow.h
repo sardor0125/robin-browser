@@ -52,7 +52,19 @@ public:
 
     // Varaqlar
     BrowserTab* addTab(const QUrl& url = {}, bool activate = true, bool afterCurrent = true);
+    // Darhol yopadi (tekshiruvsiz). Foydalanuvchi yopganda requestCloseTabs() ishlatiladi.
     void closeTab(int index);
+    // Foydalanuvchi yopmoqchi: varaqlarda yozilgan, yuborilmagan matn bo'lsa — bir marta so'raladi.
+    // Bekor qilinsa hech biri yopilmaydi. Qaytadi: varaqlar yopildimi.
+    bool requestCloseTabs(const QList<BrowserTab*>& tabs);
+    int indexOfTab(const BrowserTab* t) const { return tabs_.indexOf(const_cast<BrowserTab*>(t)); }
+    bool isClosing() const { return closing_; }
+    // Yozilgan, hali yuborilmagan matni bor varaqlar soni (javob kutiladi, ko'pi bilan timeoutMs).
+    int unsavedTabCount(const QList<BrowserTab*>& tabs, int timeoutMs = 1500) const;
+    // Sinovlar uchun: tasdiqlash oynasi o'rniga shu funksiya javob beradi (bo'sh — oddiy oyna).
+    static void setConfirmHook(std::function<bool(const QString& title, const QString& text)> hook);
+    // Foydalanuvchidan «ha/yo'q» so'rash (sinovlarda — hook orqali).
+    bool confirm(const QString& title, const QString& text, const QString& yes);
     void setCurrent(int index);
     int currentIndex() const { return current_; }
     int tabCount() const { return tabs_.size(); }
