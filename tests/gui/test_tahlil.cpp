@@ -391,6 +391,53 @@ private slots:
         QCOMPARE(Settings::instance().design(), eski);
     }
 
+    // C10: mahkamlangan varaqlar ko'chirish va qaytarishda ham boshida, yonma-yon qoladi.
+    void c10_mahkamlanganlarBirga()
+    {
+        BrowserWindow w(false);
+        w.resize(1000, 700);
+        w.show();
+        BrowserTab* a = w.addTab(page(QStringLiteral("nav_a.html")));
+        BrowserTab* b = w.addTab(page(QStringLiteral("nav_b.html")));
+        BrowserTab* c = w.addTab(page(QStringLiteral("nav_c.html")));
+        QVERIFY(loaded(a, QStringLiteral("Sahifa A")));
+        QVERIFY(loaded(b, QStringLiteral("Sahifa B")));
+        QVERIFY(loaded(c, QStringLiteral("Sahifa C")));
+        while (w.tabCount() > 3) {
+            for (int i = 0; i < w.tabCount(); ++i) {
+                if (w.tabAt(i) != a && w.tabAt(i) != b && w.tabAt(i) != c) {
+                    w.closeTab(i);
+                    break;
+                }
+            }
+        }
+        QCOMPARE(w.indexOfTab(a), 0);
+        a->setPinned(true);
+        b->setPinned(true);
+        // Oddiy varaq mahkamlanganlar orasiga kira olmaydi, mahkamlangan — oddiylar orasiga.
+        w.moveTab(2, 0);
+        QCOMPARE(w.indexOfTab(c), 2);
+        w.moveTab(0, 2);
+        QCOMPARE(w.indexOfTab(a), 1);
+        QCOMPARE(w.indexOfTab(c), 2);
+        w.moveTab(1, 0);
+        QCOMPARE(w.indexOfTab(a), 0);
+        // A yopilib, Ctrl+Shift+T bilan qaytsa — yana birinchi va mahkamlangan.
+        w.closeTab(0);
+        w.reopenClosedTab();
+        QCOMPARE(w.tabCount(), 3);
+        QVERIFY(w.tabAt(0)->isPinned());
+        QVERIFY(w.tabAt(1)->isPinned());
+        QVERIFY(!w.tabAt(2)->isPinned());
+        QCOMPARE(w.tabAt(1), b);
+        QCOMPARE(w.tabAt(2), c);
+        // Oddiy varaq ham avvalgi o'rniga (oxiriga) qaytadi.
+        w.closeTab(2);
+        w.reopenClosedTab();
+        QVERIFY(!w.tabAt(2)->isPinned());
+        QVERIFY(test::waitFor([&] { return w.tabAt(2)->url().toString().contains(QStringLiteral("nav_c")); }, 5000));
+    }
+
     void c07_havolalarHammaVaraqda()
     {
         Settings::instance().setNtpShowLinks(true);

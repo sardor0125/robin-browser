@@ -75,6 +75,9 @@ public:
     BrowserTab* currentTab() const { return tabs_.value(current_); }
     void moveTab(int from, int to);
     void reopenClosedTab();
+    // Joylashuv qoidasi: mahkamlangan varaqlar doim boshida, qolganlari ulardan keyin.
+    // Varaq qo'yilishi mumkin bo'lgan eng yaqin o'rinni qaytaradi.
+    int allowedIndex(const BrowserTab* t, int want) const;
     void restoreSession(const WindowState& st);
     WindowState sessionState() const;
 
@@ -179,6 +182,7 @@ private:
     QList<BrowserTab*> tabs_;
     int current_ = -1;
     QList<TabState> closed_;
+    QList<int> closedAt_;   // har bir yopilgan varaqning avvalgi o'rni (closed_ bilan parallel)
 
     QWidget* root_ = nullptr;
     Sidebar* sidebar_ = nullptr;

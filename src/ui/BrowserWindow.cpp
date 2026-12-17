@@ -40,6 +40,8 @@
 #include "WebPage.h"
 #include "WebView.h"
 
+#include <algorithm>
+
 #include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
@@ -932,8 +934,10 @@ void BrowserWindow::closeTab(int index)
     const TabState st = t->state();
     if (!st.url.isEmpty() || !st.entries.isEmpty()) {
         closed_.append(st);
+        closedAt_.append(index);
         if (closed_.size() > 25) {
             closed_.removeFirst();
+            closedAt_.removeFirst();
         }
     }
     if (tabs_.size() == 1) {
@@ -956,9 +960,28 @@ void BrowserWindow::closeTab(int index)
     setCurrent(current_);
 }
 
+int BrowserWindow::allowedIndex(const BrowserTab* t, int want) const
+{
+    int pinned = 0;
+    for (const BrowserTab* x : tabs_) {
+        if (x != t && x->isPinned()) {
+            ++pinned;
+        }
+    }
+    const int last = int(tabs_.size()) - 1;
+    if (t && t->isPinned()) {
+        return std::clamp(want, 0, std::min(pinned, last));
+    }
+    return std::clamp(want, std::min(pinned, last), last);
+}
+
 void BrowserWindow::moveTab(int from, int to)
 {
-    if (from < 0 || from >= tabs_.size() || to < 0 || to >= tabs_.size() || from == to) {
+    if (from < 0 || from >= tabs_.size() || to < 0 || to >= tabs_.size()) {
+        return;
+    }
+    to = allowedIndex(tabs_[from], to);
+    if (from == to) {
         return;
     }
     BrowserTab* cur = currentTab();
@@ -977,8 +1000,11 @@ void BrowserWindow::reopenClosedTab()
         return;
     }
     const TabState st = closed_.takeLast();
+    const int edi = closedAt_.isEmpty() ? int(tabs_.size()) : closedAt_.takeLast();
     BrowserTab* t = addTab({}, false, false);
     t->restore(st, true);
+    // Avvalgi o'rniga qaytadi (mahkamlanganlar boshida qolishi sharti bilan).
+    moveTab(tabs_.indexOf(t), std::min(edi, int(tabs_.size()) - 1));
     setCurrent(tabs_.indexOf(t));
 }
 
@@ -995,6 +1021,9 @@ void BrowserWindow::restoreSession(const WindowState& st)
         t->restore(ts, true);   // hammasi «uxlab» turadi
         created.append(t);
     }
+    // Eski sessiyada mahkamlanganlar tarqalgan bo'lsa ham — ular boshga yig'iladi (tartib saqlanadi).
+    std::stable_partition(tabs_.begin(), tabs_.end(), [](const BrowserTab* x) { return x->isPinned(); });
+    refreshTabs();
     const int active = std::clamp(st.current, 0, int(created.size()) - 1);
     // Avval faol varaq uyg'otiladi (setCurrent ichida).
     setCurrent(tabs_.indexOf(created[active]));
