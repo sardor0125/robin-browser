@@ -1,0 +1,117 @@
+# Robin Browser — Windows yig'ish (GitHub Actions, MSVC 2022 x64 + Qt 6.8).
+# Natija: Robin-Windows-x64.zip — ochib, Robin.exe ni bosib ishlatiladi (hech narsa o'rnatilmaydi).
+name: windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    env:
+      QT_VERSION: "6.8.3"
+      BUILD_TYPE: Release
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Qt o'rnatish (MSVC 2022 x64 + WebEngine)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtwebengine qtwebchannel qtpositioning
+          cache: true
+
+      - name: MSVC muhiti
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: CMake sozlash
+        shell: cmd
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=%BUILD_TYPE% -DROBIN_BUILD_TESTS=ON -DROBIN_GUI_TEST_PLATFORM=windows
+
+      - name: Yig'ish
+        shell: cmd
+        run: cmake --build build --parallel
+
+      - name: Sinovlar (yadro)
+        shell: cmd
+        run: ctest --test-dir build -L core --output-on-failure
+
+      - name: Sinovlar (oyna, WebEngine)
+        continue-on-error: true
+        shell: cmd
+        run: ctest --test-dir build -R "^test_" --output-on-failure --timeout 300
+
+      - name: Paket yig'ish (windeployqt + MSVC runtime)
+        shell: pwsh
+        run: |
+          $dist = "dist\Robin"
+          New-Item -ItemType Directory -Force $dist | Out-Null
+          Copy-Item build\src\Robin.exe $dist
+          & windeployqt --release --no-compiler-runtime --no-system-d3d-compiler --no-opengl-sw $dist\Robin.exe
+          if ($LASTEXITCODE -ne 0) { throw "windeployqt xato" }
+          $crt = Get-ChildItem "$env:VCToolsRedistDir\x64" -Directory -Filter "Microsoft.VC*.CRT" | Select-Object -First 1
+          if (-not $crt) { throw "MSVC runtime topilmadi" }
+          Copy-Item "$($crt.FullName)\*.dll" $dist
+          Copy-Item README_UZ.md $dist -ErrorAction SilentlyContinue
+          @"
+          Robin Browser $(git describe --always)
+
+          Ishga tushirish: Robin.exe ni ikki marta bosing. Hech narsa o'rnatish shart emas.
+          Windows "Windows protected your PC" desa: "More info" -> "Run anyway".
+          "@ | Set-Content -Encoding utf8 "$dist\OQING.txt"
+          Compress-Archive -Path dist\Robin -DestinationPath Robin-Windows-x64.zip -Force
+          Get-Item Robin-Windows-x64.zip | Format-List Name,Length
+
+      - name: Tekshiruv - toza papkada Robin.exe ochiladimi
+        shell: pwsh
+        run: |
+          $t = Join-Path $env:RUNNER_TEMP "smoke"
+          Remove-Item -Recurse -Force $t -ErrorAction SilentlyContinue
+          Expand-Archive Robin-Windows-x64.zip $t
+          $prof = Join-Path $env:RUNNER_TEMP "robin-profile"
+          New-Item -ItemType Directory -Force $prof | Out-Null
+          # Qt va MSVC yo'llarini PATH'dan olib tashlaymiz: paket o'zi yetarli bo'lishi kerak.
+          $env:PATH = "C:\Windows\system32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0"
+          Remove-Item Env:QT_PLUGIN_PATH -ErrorAction SilentlyContinue
+          Remove-Item Env:QML2_IMPORT_PATH -ErrorAction SilentlyContinue
+          $env:ROBIN_PROFILE_DIR = $prof
+          $p = Start-Process -FilePath "$t\Robin\Robin.exe" -ArgumentList "https://example.com" -PassThru
+          Start-Sleep -Seconds 30
+          $alive = -not $p.HasExited
+          $web = @(Get-Process QtWebEngineProcess -ErrorAction SilentlyContinue).Count
+          Write-Host "Robin ishlayapti: $alive; QtWebEngineProcess soni: $web"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("smoke.png")
+          if ($alive) { Stop-Process -Id $p.Id -Force } else { Write-Host "ExitCode: $($p.ExitCode)" }
+          Get-Process QtWebEngineProcess -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (-not $alive) { throw "Robin.exe darhol yopildi" }
+          if ($web -lt 1) { throw "WebEngine jarayoni ishga tushmadi" }
+
+      - name: Paketni yuklash
+        uses: actions/upload-artifact@v4
+        with:
+          name: Robin-Windows-x64
+          path: Robin-Windows-x64.zip
+          retention-days: 30
+
+      - name: Skrinshot va loglar
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tekshiruv
+          path: |
+            smoke.png
+            build/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
