@@ -866,6 +866,64 @@ private slots:
         BrowserWindow::setConfirmHook({});
     }
 
+    // D04: haqiqiy oynada uxlatish — veb-muharrirga (contenteditable) yozilgan varaq uyg'oq qoladi,
+    // bo'sh faol bo'lmagan varaq uxlaydi, uyg'onganda orqaga ham, oldinga ham yo'l saqlanadi.
+    void d04_uxlatishHaqiqiyHolat()
+    {
+        BrowserWindow w(false);
+        w.resize(1200, 800);
+        w.show();
+        BrowserTab* n = w.addTab(page(QStringLiteral("nav_a.html")));
+        QVERIFY(loaded(n, QStringLiteral("Sahifa A")));
+        n->load(page(QStringLiteral("nav_b.html")));
+        QVERIFY(loaded(n, QStringLiteral("Sahifa B")));
+        n->load(page(QStringLiteral("nav_c.html")));
+        QVERIFY(loaded(n, QStringLiteral("Sahifa C")));
+        n->back();
+        QVERIFY(loaded(n, QStringLiteral("Sahifa B")));
+        QVERIFY(n->nav()->canForward());
+
+        BrowserTab* e = w.addTab(page(QStringLiteral("muharrir.html")));
+        QVERIFY(loaded(e, QStringLiteral("Muharrir")));
+        w.setCurrent(w.indexOfTab(e));
+        js(e, QStringLiteral("document.getElementById('ed').focus(); true"));
+        QTest::qWait(100);
+        QWidget* fp = e->view()->focusProxy() ? e->view()->focusProxy() : e->view();
+        QTest::keyClicks(fp, QStringLiteral("xat"));
+        QVERIFY(test::waitFor([&] {
+            return js(e, QStringLiteral("document.getElementById('ed').textContent")).toString() == QLatin1String("xat");
+        }));
+        BrowserTab* joriy = w.addTab(page(QStringLiteral("page2.html")));
+        QVERIFY(test::waitFor([&] { return !joriy->isLoading(); }));
+        w.setCurrent(w.indexOfTab(joriy));
+
+        const qint64 kelajak = QDateTime::currentMSecsSinceEpoch() + 3LL * 3600 * 1000;
+        w.sleepIdleTabs(kelajak, true);
+        QVERIFY(test::waitFor([&] { return n->isDormant(); }, 5000));
+        QTest::qWait(300);
+        QVERIFY(!e->isDormant());       // muharrirdagi yozuv saqlanmagan
+        QVERIFY(!joriy->isDormant());
+        bool keldi = false;
+        SleepVerdict hukm = SleepVerdict::Mumkin;
+        w.sleepTab(e, true, kelajak, [&](SleepVerdict v) { keldi = true; hukm = v; });
+        QVERIFY(test::waitFor([&] { return keldi; }, 5000));
+        QCOMPARE(int(hukm), int(SleepVerdict::SaqlanmaganMatn));
+        QCOMPARE(js(e, QStringLiteral("document.getElementById('ed').textContent")).toString(), QStringLiteral("xat"));
+
+        // Uyg'otish: o'sha joy (B), orqaga A va oldinga C yo'llari saqlangan.
+        w.setCurrent(w.indexOfTab(n));
+        QVERIFY(!n->isDormant());
+        QVERIFY(loaded(n, QStringLiteral("Sahifa B")));
+        QVERIFY(n->nav()->canBack());
+        QVERIFY(n->nav()->canForward());
+        n->forward();
+        QVERIFY(loaded(n, QStringLiteral("Sahifa C")));
+        n->back();
+        QVERIFY(loaded(n, QStringLiteral("Sahifa B")));
+        n->back();
+        QVERIFY(loaded(n, QStringLiteral("Sahifa A")));
+    }
+
     void h08_rangKasrliMasshtab()
     {
         const QColor ranglar[4] = {QColor(220, 40, 40), QColor(30, 160, 60), QColor(40, 80, 220), QColor(240, 200, 20)};

@@ -18,6 +18,7 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <random>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -483,6 +484,118 @@ void siljish_va_qoshnilar()
     TEKSHIR(!m.siljish(4));
     TEKSHIR(m.siljish(3));
     TENG(m.hozir()->url, std::string("e"));
+}
+
+// B01: tasodifiy 100 000 amal (boshlang'ich qiymat 1037) oddiy vektor etaloni bilan qiyoslanadi.
+// Har qadamda qaytgan qiymat, uzunlik, joriy o'rin, joriy manzil va sarlavha; har 97 qadamda
+// va oxirida butun ro'yxat (id, manzil, sarlavha) solishtiriladi.
+void tasodifiy_etalon()
+{
+    std::mt19937 rng(1037);
+    auto son = [&](int a, int b) { return std::uniform_int_distribution<int>(a, b)(rng); };
+    HistoryModel m;
+    std::vector<Entry> e;   // etalon
+    std::size_t ej = 0;
+    std::uint64_t eId = 1;
+    int farq = 0;
+    int joriyQadam = 0;
+    int joriyAmal = 0;
+    auto hisob = [&](bool shart) {
+        if (!shart) {
+            if (farq < 5) {
+                std::cerr << "  farq qadam " << joriyQadam << " amal " << joriyAmal << " hajm " << e.size() << " ej " << ej << "\n";
+            }
+            ++farq;
+        }
+    };
+    auto toliq = [&] {
+        const auto t = m.tarix();
+        hisob(t.size() == e.size());
+        for (std::size_t i = 0; i < std::min(t.size(), e.size()); ++i) {
+            hisob(t[i].id == e[i].id && t[i].url == e[i].url && t[i].title == e[i].title);
+        }
+    };
+    for (int qadam = 0; qadam < 100000; ++qadam) {
+        joriyQadam = qadam;
+        const int amal = son(0, 99);
+        joriyAmal = amal;
+        if (amal < 30) {
+            const std::string url = "https://s" + std::to_string(son(0, 40)) + ".test/";
+            const std::string sarlavha = "S" + std::to_string(qadam);
+            const auto id = m.ochish(url, sarlavha);
+            if (!e.empty()) {
+                e.erase(e.begin() + std::ptrdiff_t(ej) + 1, e.end());
+            }
+            e.push_back({eId, url, sarlavha});
+            hisob(id == eId);
+            ++eId;
+            ej = e.size() - 1;
+        } else if (amal < 48) {
+            const bool k = !e.empty() && ej > 0;
+            hisob(m.orqaga() == k);
+            if (k) {
+                --ej;
+            }
+        } else if (amal < 64) {
+            const bool k = !e.empty() && ej + 1 < e.size();
+            hisob(m.oldinga() == k);
+            if (k) {
+                ++ej;
+            }
+        } else if (amal < 76) {
+            const long long q = son(-6, 6);
+            const long long yangi = (long long)ej + q;
+            // Nol qadam bo'sh tarixda ham bajarilgan hisoblanadi (hech narsa o'zgarmaydi).
+            const bool k = q == 0 || (!e.empty() && yangi >= 0 && yangi < (long long)e.size());
+            hisob(m.siljish(q) == k);
+            if (k) {
+                ej = std::size_t(yangi);
+            }
+        } else if (amal < 82) {
+            const std::string url = "https://r" + std::to_string(son(0, 9)) + ".test/yangi";
+            hisob(m.joriyniAlmashtirish(url) == !e.empty());
+            if (!e.empty()) {
+                e[ej].url = url;
+            }
+        } else if (amal < 88) {
+            const std::string sarlavha = "T" + std::to_string(qadam);
+            hisob(m.sarlavhaQoy(sarlavha) == !e.empty());
+            if (!e.empty()) {
+                e[ej].title = sarlavha;
+            }
+        } else if (amal < 99) {
+            // Mavjud yozuvga yoki mavjud bo'lmagan ID ga o'tish.
+            std::uint64_t id = eId + 5;
+            std::size_t topildi = e.size();
+            if (!e.empty() && son(0, 3) > 0) {
+                topildi = std::size_t(son(0, int(e.size()) - 1));
+                id = e[topildi].id;
+            }
+            const bool k = topildi < e.size();
+            hisob(m.otish(id) == k);
+            if (k) {
+                ej = topildi;
+            }
+        } else if (son(0, 9) == 0) {
+            m.tozalash();
+            e.clear();
+            ej = 0;
+        }
+        hisob(m.hajm() == e.size());
+        hisob(m.bosh() == e.empty());
+        if (e.empty()) {
+            hisob(m.hozir() == nullptr && !m.joriyIndeks());
+        } else {
+            hisob(m.joriyIndeks() && *m.joriyIndeks() == ej);
+            hisob(m.hozir() && m.hozir()->url == e[ej].url && m.hozir()->title == e[ej].title && m.hozir()->id == e[ej].id);
+            hisob(m.canBack() == (ej > 0) && m.canForward() == (ej + 1 < e.size()));
+        }
+        if (qadam % 97 == 0) {
+            toliq();
+        }
+    }
+    toliq();
+    TENG(farq, 0);
 }
 
 void sarlavha_va_tiklash()
@@ -970,6 +1083,7 @@ const std::map<std::string, std::function<void()>>& sinovlar()
         {"iterator_umri", iterator_umri},
         {"siljish_va_qoshnilar", siljish_va_qoshnilar},
         {"sarlavha_va_tiklash", sarlavha_va_tiklash},
+        {"tasodifiy_etalon", tasodifiy_etalon},
         {"uxlatish_qoidasi", uxlatish_qoidasi},
         {"jonli_son_ajratish", jonli_son_ajratish},
         {"jonli_chegara_va_oraliq", jonli_chegara_va_oraliq},

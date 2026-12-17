@@ -4,12 +4,15 @@
 // Server har bir so'rovni (to'liq manzil va sarlavhalari bilan) yozib boradi.
 
 #include "AppInit.h"
+#include "BrowserTab.h"
 #include "BrowserWindow.h"
 #include "KidsHome.h"
 #include "KidsMode.h"
 #include "KidsSettings.h"
 #include "KidsTheme.h"
 #include "KidsWindow.h"
+#include "ProfileManager.h"
+#include "Storage.h"
 #include "Settings.h"
 #include "TestSupport.h"
 
@@ -377,6 +380,48 @@ private slots:
         QVERIFY(time->isHidden());
         KidsWindow::leave();
         QVERIFY(test::waitFor([] { return KidsWindow::current() == nullptr; }));
+    }
+
+    // I01: Robin Kids tarixi oddiy profil tarixidan ajralgan: bolalar ochgan sahifa oddiy tarixga
+    // yozilmaydi, oddiy oynada ochilgan sahifa esa Robin Kids tarixida ko'rinmaydi; profil ham alohida.
+    void tarixAlohida()
+    {
+        KidsMode& km = KidsMode::instance();
+        km.setLimitMinutes(0);
+        km.clearHistory();
+        Storage::instance().clearVisits();
+        QVERIFY(km.profile() != ProfileManager::instance().profile(false));
+        QVERIFY(km.profile() != ProfileManager::instance().profile(true));
+
+        KidsWindow* k = KidsWindow::enter();
+        k->openUrl(QUrl(QStringLiteral("http://kids-ok.test/nav_a.html")));
+        QVERIFY(webTitle(k, QStringLiteral("Sahifa A")));
+        QVERIFY(test::waitFor([&] {
+            for (const KidsVisit& v : km.history()) {
+                if (v.url.toString().contains(QStringLiteral("nav_a"))) {
+                    return true;
+                }
+            }
+            return false;
+        }, 5000));
+        QTest::qWait(300);
+        QCOMPARE(Storage::instance().visitCount(), 0);
+        KidsWindow::leave();
+        QVERIFY(test::waitFor([] { return KidsWindow::current() == nullptr; }));
+
+        const int kidsSoni = int(km.history().size());
+        {
+            BrowserWindow w(false);
+            w.show();
+            BrowserTab* t = w.addTab(QUrl(QStringLiteral("http://kids-ok.test/nav_b.html")));
+            QVERIFY(test::waitFor([&] { return t->title() == QStringLiteral("Sahifa B"); }, 8000));
+            QVERIFY(test::waitFor([] { return Storage::instance().visitCount() > 0; }, 5000));
+        }
+        QCOMPARE(int(km.history().size()), kidsSoni);
+        for (const KidsVisit& v : km.history()) {
+            QVERIFY(!v.url.toString().contains(QStringLiteral("nav_b")));
+        }
+        km.clearHistory();
     }
 
     void kattalarSozlamasi()
