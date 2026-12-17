@@ -10,13 +10,13 @@ Har bir talab bo‘yicha holat va dalillar: [STATUS.md](STATUS.md).
 
 ## 0. Eng qisqa yo‘l
 
-Kompyuter allaqachon sozlangan bo‘lsa (1-bo‘lim), PowerShell oynasida:
+Kompyuter allaqachon sozlangan bo‘lsa (1-bo‘lim), oddiy **cmd** oynasida:
 
-```powershell
-cd C:\Dev\RobinBrowser
-powershell -ExecutionPolicy Bypass -File .\build.ps1 -QtDir "C:\Qt\6.8.3\msvc2022_64"
-powershell -ExecutionPolicy Bypass -File .\test.ps1
-powershell -ExecutionPolicy Bypass -File .\build.ps1 -Run
+```bat
+cd /d C:\Dev\RobinBrowser
+build.cmd /qt "C:\Qt\6.8.3\msvc2022_64"
+test.cmd
+run.cmd
 ```
 
 `6.8.3` o‘rniga o‘zingizda o‘rnatilgan Qt versiyasini yozing (`C:\Qt` papkasini oching va qarang).
@@ -100,8 +100,8 @@ Tavsiya: papka yo‘lida kirill harflar va juda uzun nomlar bo‘lmasin. Bo‘sh
 
 Arxiv ichida `.git` papkasi bor, ya’ni har bir ishlaydigan versiya saqlangan:
 
-```powershell
-cd C:\Dev\RobinBrowser
+```bat
+cd /d C:\Dev\RobinBrowser
 git log --oneline
 ```
 
@@ -109,28 +109,28 @@ git log --oneline
 
 ## 3. Yig‘ish va ishga tushirish
 
-### 3-A. PowerShell skriptlari bilan (eng oson)
+### 3-A. cmd skriptlari bilan (eng oson)
 
-Oddiy **PowerShell** oynasini oching (administrator shart emas):
+Oddiy **cmd** oynasini oching (Start → `cmd`, administrator shart emas):
 
-```powershell
-cd C:\Dev\RobinBrowser
+```bat
+cd /d C:\Dev\RobinBrowser
 
-# 1) Yig'ish (Debug). Birinchi marta bir necha daqiqa oladi.
-powershell -ExecutionPolicy Bypass -File .\build.ps1 -QtDir "C:\Qt\6.8.3\msvc2022_64"
+rem 1) Yig'ish (Debug). Birinchi marta bir necha daqiqa oladi.
+build.cmd /qt "C:\Qt\6.8.3\msvc2022_64"
 
-# 2) Sinovlar (29 ta)
-powershell -ExecutionPolicy Bypass -File .\test.ps1
+rem 2) Sinovlar (29 ta)
+test.cmd
 
-# 3) Ishga tushirish
-powershell -ExecutionPolicy Bypass -File .\build.ps1 -Run
+rem 3) Ishga tushirish
+run.cmd
 ```
 
-`-ExecutionPolicy Bypass` faqat shu bitta buyruq uchun skriptga ruxsat beradi. Tizim sozlamalari o‘zgarmaydi.
+Skriptlarni Explorer’da ikki marta bosib ham ochish mumkin. Xato bo‘lsa, oyna yopilmay turadi va xatoni o‘qiysiz.
 
-`build.ps1` nima qiladi:
+`build.cmd` nima qiladi:
 
-1. Qt papkasini topadi: `-QtDir` → `ROBIN_QT_DIR` muhit o‘zgaruvchisi → `Qt6_DIR` → `C:\Qt\6.*\msvc2022_64` ichidan eng yangisi.
+1. Qt papkasini topadi: `/qt` → `ROBIN_QT_DIR` muhit o‘zgaruvchisi → `Qt6_DIR` → `C:\Qt\6.*\msvc2022_64` ichidan eng yangisi.
 2. Qt WebEngine, Sql, Svg, Network modullari borligini tekshiradi. Yo‘q bo‘lsa, qaysi biri yo‘qligini va Maintenance Tool’da nimani belgilashni aytadi.
 3. Visual Studio 2022 C++ muhitini o‘zi yoqadi (`vswhere` va `vcvars64.bat` orqali).
 4. CMake va Ninja bilan `build-debug\` papkasiga yig‘adi.
@@ -140,28 +140,30 @@ Foydali parametrlar:
 
 | Buyruq | Ma’nosi |
 |---|---|
-| `.\build.ps1 -Clean` | `build-debug` ni o‘chirib, noldan yig‘ish |
-| `.\build.ps1 -Run` | Yig‘ib, darhol ishga tushirish |
-| `.\build.ps1 -NoTests` | Sinovlarsiz, tezroq yig‘ish |
-| `.\build.ps1 -GuiTestPlatform windows` | GUI sinovlari ko‘rinadigan oynalarda ishlasin (pastdagi «Muammolar»ga qarang) |
-| `.\test.ps1 -Label core` | Faqat tarix yadrosi sinovlari (25 ta, Qt’siz) |
-| `.\test.ps1 -Label gui` | Faqat brauzer sinovlari (4 ta sinov dasturi) |
-| `.\test.ps1 -Filter tarix_json` | Nomida shu so‘z bor sinovlar |
+| `build.cmd /clean` | `build-debug` ni o‘chirib, noldan yig‘ish |
+| `build.cmd /run` | Yig‘ib, darhol ishga tushirish |
+| `build.cmd /notests` | Sinovlarsiz, tezroq yig‘ish |
+| `build.cmd /guiwin` | GUI sinovlari ko‘rinadigan oynalarda ishlasin (pastdagi «Muammolar»ga qarang) |
+| `test.cmd /label core` | Faqat tarix yadrosi sinovlari (25 ta, Qt’siz) |
+| `test.cmd /label gui` | Faqat brauzer sinovlari (4 ta sinov dasturi) |
+| `test.cmd /filter tarix_json` | Nomida shu so‘z bor sinovlar |
 
 Qt yo‘lini har safar yozmaslik uchun (ixtiyoriy, faqat sizning foydalanuvchingiz uchun):
 
-```powershell
-[Environment]::SetEnvironmentVariable("ROBIN_QT_DIR", "C:\Qt\6.8.3\msvc2022_64", "User")
+```bat
+setx ROBIN_QT_DIR "C:\Qt\6.8.3\msvc2022_64"
 ```
 
-Yangi PowerShell oynasini ochganingizdan keyin `.\build.ps1` parametrsiz ishlaydi.
+Yangi cmd oynasini ochganingizdan keyin `build.cmd` parametrsiz ishlaydi.
 
 **Robin.exe ni qo‘lda ishga tushirish.** Debug versiya Qt DLL’larini Qt papkasidan oladi, shuning uchun avval `PATH` ga Qt qo‘shiladi:
 
-```powershell
-$env:PATH = "C:\Qt\6.8.3\msvc2022_64\bin;$env:PATH"
-& C:\Dev\RobinBrowser\build-debug\src\Robin.exe
+```bat
+set PATH=C:\Qt\6.8.3\msvc2022_64\bin;%PATH%
+C:\Dev\RobinBrowser\build-debug\src\Robin.exe
 ```
+
+`run.cmd` aynan shuni o‘zi qiladi.
 
 `build-debug\src\Robin.exe` ni Explorer’da ikki marta bossangiz, «Qt6Cored.dll topilmadi» xatosi chiqadi. Bu normal: DLL’larni yoniga ko‘chirish — paketlash ishi, u Release bosqichida, ruxsatingiz bilan qilinadi.
 
@@ -183,7 +185,7 @@ Qadam-baqadam tuzatish (debugger) uchun Windows SDK’dagi **Debugging Tools for
 
 ### 3-C. Release va paket
 
-Hozircha **yo‘q**. Release yig‘ish, `windeployqt` bilan paket (`Robin-Windows-x64.zip`) va installer siz A bosqichini tekshirib, ruxsat berganingizdan keyin qo‘shiladi. Shuning uchun `package.ps1` ham hozir loyihada yo‘q.
+Hozircha **yo‘q**. Release yig‘ish, `windeployqt` bilan paket (`Robin-Windows-x64.zip`) va installer siz A bosqichini tekshirib, ruxsat berganingizdan keyin qo‘shiladi. Shuning uchun paketlash skripti ham hozir loyihada yo‘q.
 
 ---
 
@@ -203,9 +205,9 @@ Hozircha **yo‘q**. Release yig‘ish, `windeployqt` bilan paket (`Robin-Window
 
 - Tekshirish paytida haqiqiy ma’lumotlaringiz aralashmasligi uchun alohida profil bilan ishga tushirish mumkin:
 
-  ```powershell
-  $env:ROBIN_PROFILE_DIR = "C:\Temp\robin-sinov"
-  powershell -ExecutionPolicy Bypass -File .\build.ps1 -Run
+  ```bat
+  set ROBIN_PROFILE_DIR=C:\Temp\robin-sinov
+  run.cmd
   ```
 
   Profilni tozalash uchun shu papkani o‘chirish kifoya.
@@ -245,7 +247,7 @@ Barchasi veb-sahifa fokusda turganda ham ishlaydi.
 ```
 RobinBrowser/
   CMakeLists.txt          asosiy CMake (ROBIN_BUILD_GUI=OFF bo'lsa faqat tarix yadrosi)
-  build.ps1, test.ps1     Windows skriptlari
+  build.cmd, test.cmd, run.cmd   Windows (cmd) skriptlari
   src/core/               tarix yadrosi — sof C++20, Qt'siz (HistoryModel, HistorySync)
   src/browser/            brauzer mantiqi: varaq, navigatsiya, profil, SQLite, sozlamalar,
                           yuklamalar, «Faqat keraklisi», manzil satri tahlili
@@ -308,14 +310,14 @@ Tanlovchilar faqat yashiriladi (`display: none`). Sahifadan hech narsa o‘chiri
 
 | Belgi | Sabab va yechim |
 |---|---|
-| `XATO: Qt topilmadi` | `-QtDir "C:\Qt\6.8.3\msvc2022_64"` ni bering. Papka nomida `msvc2022_64` bo‘lishi shart. |
+| `XATO: Qt topilmadi` | `build.cmd /qt "C:\Qt\6.8.3\msvc2022_64"` ni bering. Papka nomida `msvc2022_64` bo‘lishi shart. |
 | `Qt modullari topilmadi: Qt6WebEngineWidgets` | Maintenance Tool → Add or remove components → Qt 6.8.x → **Qt WebEngine** ni belgilang. |
 | `Visual Studio 2022 ... topilmadi` / `cl.exe topilmadi` | Visual Studio Installer → **Desktop development with C++** va **MSVC v143** ni o‘rnating. |
 | `Windows SDK topilmadi` | Visual Studio Installer → Modify → **Windows 11 SDK**. |
-| `boshqa generator bilan yaratilgan` | `.\build.ps1 -Clean` |
-| `Qt6Cored.dll topilmadi` | `.\build.ps1 -Run` orqali ishga tushiring yoki `PATH` ga Qt `bin` papkasini qo‘shing (3-A). |
-| Oyna ochiladi, lekin sayt joyi oq yoki qora | Video karta drayverini yangilang. Sinab ko‘rish uchun: `$env:QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu"` va qayta `-Run`. |
-| GUI sinovlari offscreen rejimda o‘tmaydi | `.\build.ps1 -GuiTestPlatform windows` va `.\test.ps1 -Label gui`. Bunda sinov oynalari ekranda bir zum ko‘rinadi. |
+| `boshqa generator bilan yaratilgan` | `build.cmd /clean` |
+| `Qt6Cored.dll topilmadi` | `run.cmd` orqali ishga tushiring yoki `PATH` ga Qt `bin` papkasini qo‘shing (3-A). |
+| Oyna ochiladi, lekin sayt joyi oq yoki qora | Video karta drayverini yangilang. Sinab ko‘rish uchun: `set QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu` va shu oynada qayta `run.cmd`. |
+| GUI sinovlari offscreen rejimda o‘tmaydi | `build.cmd /guiwin` va `test.cmd /label gui`. Bunda sinov oynalari ekranda bir zum ko‘rinadi. |
 | Saytlar ochilmaydi, hamma joyda «Sahifa ochilmadi» | Internet aloqasini, VPN va proksi sozlamalarini tekshiring. Xato sahifasidagi qisqa kod (masalan `ERR_NAME_NOT_RESOLVED`) sababni ko‘rsatadi. |
 
-Xato chiqsa, PowerShell oynasidagi birinchi qizil qatorni nusxalab yuboring — tez topib tuzataman.
+Xato chiqsa, cmd oynasidagi `XATO:` qatorini yoki birinchi `error` qatorini nusxalab yuboring — tez topib tuzataman.
