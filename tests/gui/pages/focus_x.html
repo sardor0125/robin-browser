@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><title>Focus sinovi: X</title></head><body>
+<main data-expect="keep"><article>Post matni</article><article>Ikkinchi post</article></main>
+<div data-testid="sidebarColumn">
+ <div class="search" data-expect="keep">Qidiruv</div>
+ <section role="region" data-expect="hide:trends">Nima bo'lyapti
+  <div data-testid="trend">Trend 1</div><div data-testid="trend">Trend 2</div>
+ </section>
+ <div aria-label="Timeline: Trending now" data-expect="hide:trends">Trending now</div>
+ <aside aria-label="Who to follow" data-expect="hide:whotofollow">Kimni kuzatish</aside>
+ <nav class="footer" data-expect="keep">Shartlar · Maxfiylik</nav>
+</div>
+</body></html>

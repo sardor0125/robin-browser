@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><title>Focus sinovi: Reddit</title></head><body>
+<main data-expect="keep">
+ <shreddit-post data-expect="keep">Post 1</shreddit-post>
+ <shreddit-ad-post data-expect="hide:promoted">Reklama posti</shreddit-ad-post>
+ <shreddit-post data-expect="keep">Post 2</shreddit-post>
+ <shreddit-comments-page-ad data-expect="hide:promoted">Izohlar orasidagi reklama</shreddit-comments-page-ad>
+</main>
+<div id="right-sidebar-container" data-expect="hide:sidebar">O'ng ustun <reddit-recent-pages>So'nggi postlar</reddit-recent-pages></div>
+<community-recommendation data-expect="hide:sidebar">Jamoa tavsiyasi</community-recommendation>
+<div class="left-nav" data-expect="keep">Chap menyu</div>
+</body></html>

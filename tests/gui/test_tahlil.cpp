@@ -2,6 +2,10 @@
 // Har sinov nomi tahlildagi band raqami bilan boshlanadi. Internetga chiqilmaydi.
 #include "AppInit.h"
 #include "DesignPicker.h"
+#include "BrowserWindow.h"
+#include "BrowserTab.h"
+#include "FocusPopup.h"
+#include "FocusController.h"
 #include "LiveChecker.h"
 #include "LiveDialog.h"
 #include "LivePicker.h"
@@ -1100,6 +1104,144 @@ private slots:
         QCOMPARE(panel.resultCount(), ms.search(QStringLiteral("behi"), 40).size());
         QVERIFY(ms.clearAll());
         ms.removeSite(QStringLiteral("arxiv.test"));
+    }
+
+
+    // G01: har sayt qoidasi uchun mahalliy nusxa — yashirilishi kerak bo'lganlar yashirinadi,
+    // qolishi kerak bo'lganlar ko'rinib turadi, o'chirilganda sahifa asliga qaytadi.
+    void g01_focusQoidalariNusxalarda()
+    {
+        FocusController* fc = ProfileManager::instance().focus(false);
+        struct Case {
+            QString site, host, file;
+        };
+        const QList<Case> cases = {
+            {QStringLiteral("youtube"), QStringLiteral("www.youtube.com"), QStringLiteral("focus_youtube_watch.html")},
+            {QStringLiteral("x"), QStringLiteral("x.com"), QStringLiteral("focus_x.html")},
+            {QStringLiteral("reddit"), QStringLiteral("www.reddit.com"), QStringLiteral("focus_reddit.html")},
+            {QStringLiteral("linkedin"), QStringLiteral("www.linkedin.com"), QStringLiteral("focus_linkedin.html")},
+            {QStringLiteral("instagram"), QStringLiteral("www.instagram.com"), QStringLiteral("focus_instagram.html")},
+        };
+        const QString expected = QStringLiteral(
+            "(function(){var has=CSS.supports('selector(:has(a))');var r={};"
+            "document.querySelectorAll('[data-expect^=\"hide:\"]').forEach(function(e){"
+            "if(e.hasAttribute('data-has')&&!has)return;var k=e.getAttribute('data-expect').slice(5);"
+            "r[k]=(r[k]||0)+1;});return JSON.stringify(r);})()");
+        const QString wrongOn = QStringLiteral(
+            "(function(){var has=CSS.supports('selector(:has(a))');var bad=[];"
+            "document.querySelectorAll('[data-expect]').forEach(function(e){var x=e.getAttribute('data-expect');"
+            "var vis=e.getClientRects().length>0;if(x==='keep'&&!vis)bad.push('qolishi kerak: '+e.textContent.trim());"
+            "if(x.indexOf('hide:')===0&&!(e.hasAttribute('data-has')&&!has)&&vis)bad.push('yashirilmadi: '+e.textContent.trim());"
+            "});return bad.join(' | ');})()");
+        const QString wrongOff = QStringLiteral(
+            "(function(){var bad=[];document.querySelectorAll('[data-expect]').forEach(function(e){"
+            "if(e.getClientRects().length===0)bad.push(e.textContent.trim());});return bad.join(' | ');})()");
+        for (const Case& c : cases) {
+            fc->resetAll();
+            const FocusSite* site = nullptr;
+            for (const FocusSite& s : fc->sites()) {
+                if (s.id == c.site) {
+                    site = &s;
+                }
+            }
+            QVERIFY2(site, qPrintable(c.site));
+            for (const FocusOption& o : site->options) {
+                if (o.available) {
+                    fc->setOption(c.site, o.key, true);
+                }
+            }
+            BrowserWindow w(false);
+            w.show();
+            BrowserTab* t = w.addTab(page(c.file, c.host));
+            QVERIFY2(test::waitFor([&] { return !t->isLoading() && t->view()->page()->title().startsWith(QStringLiteral("Focus sinovi")); }),
+                     qPrintable(c.file));
+            QVERIFY2(js(t, wrongOff).toString().isEmpty(), qPrintable(c.file));   // hali hammasi ko'rinadi
+
+            // Sanash har variant bo'yicha kutilgan elementlar soniga teng.
+            QHash<QString, int> got;
+            bool ready = false;
+            fc->countBlocks(t->page(), c.site, [&](const QHash<QString, int>& r) {
+                got = r;
+                ready = true;
+            });
+            QVERIFY(test::waitFor([&] { return ready; }, 5000));
+            const QJsonObject exp = QJsonDocument::fromJson(js(t, expected).toString().toUtf8()).object();
+            for (const FocusOption& o : site->options) {
+                if (!o.available) {
+                    continue;
+                }
+                QVERIFY2(exp.value(o.key).toInt() > 0, qPrintable(c.site + QLatin1Char('/') + o.key + QStringLiteral(": nusxada blok yo'q")));
+                QVERIFY2(got.value(o.key) == exp.value(o.key).toInt(),
+                         qPrintable(QStringLiteral("%1/%2: sanaldi %3, kutildi %4").arg(c.site, o.key)
+                                        .arg(got.value(o.key)).arg(exp.value(o.key).toInt())));
+            }
+
+            w.toggleFocusMode();
+            QVERIFY(fc->isEnabled(t->url()));
+            QVERIFY2(test::waitFor([&] { return js(t, wrongOn).toString().isEmpty(); }, 5000),
+                     qPrintable(c.file + QStringLiteral(": ") + js(t, wrongOn).toString()));
+            w.toggleFocusMode();
+            QVERIFY2(test::waitFor([&] { return js(t, wrongOff).toString().isEmpty(); }, 5000),
+                     qPrintable(c.file + QStringLiteral(" o'chirilgandan keyin: ") + js(t, wrongOff).toString()));
+            QCOMPARE(t->nav()->entries().size(), 1);   // sahifa qayta yuklanmagan
+        }
+        fc->resetAll();
+    }
+
+    // G01: qoidasi bor saytda mos blok topilmasa, oynacha buni tushunarli aytadi.
+    void g01_mosBlokYoqHolati()
+    {
+        FocusController* fc = ProfileManager::instance().focus(false);
+        fc->resetAll();
+        BrowserWindow w(false);
+        w.resize(1100, 760);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("focus_empty.html"), QStringLiteral("www.reddit.com")));
+        QVERIFY(loaded(t, QStringLiteral("Focus sinovi: bo'sh")));
+        fc->setEnabled(t->url(), true);
+        FocusPopup* p = w.showFocusPopup();
+        QVERIFY(p);
+        auto* holat = p->findChild<QLabel*>(QStringLiteral("FocusStatus"));
+        QVERIFY(holat);
+        QVERIFY(test::waitFor([&] { return holat->text().contains(QStringLiteral("mos blok topilmadi")); }, 5000));
+        QVERIFY(holat->text().contains(QStringLiteral("tuzilishini o'zgartirgan")));
+        p->close();
+        fc->resetAll();
+    }
+
+    // G02: sayt <head> ni almashtirsa, Focus uslubi yangi head'ga qaytadi va keyin ham kuzatiladi; bitta nusxa.
+    void g02_headAlmashsaUslubQaytadi()
+    {
+        FocusController* fc = ProfileManager::instance().focus(false);
+        fc->resetAll();
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("focus_reddit.html"), QStringLiteral("www.reddit.com")));
+        QVERIFY(loaded(t, QStringLiteral("Focus sinovi: Reddit")));
+        w.toggleFocusMode();
+        const QString count = QStringLiteral("document.querySelectorAll('#robin-focus-style').length");
+        const QString inHead = QStringLiteral("!!(document.head && document.head.querySelector('#robin-focus-style'))");
+        const QString hidden = QStringLiteral(
+            "document.getElementById('right-sidebar-container').getClientRects().length===0");
+        QVERIFY(test::waitFor([&] { return js(t, hidden).toBool(); }, 5000));
+        // 1) head butunlay almashtiriladi — uslub yangi head'ga qaytadi.
+        js(t, QStringLiteral("var h=document.createElement('head');h.innerHTML='<title>Yangi head</title>';"
+                             "document.documentElement.replaceChild(h, document.head);true"));
+        QVERIFY(test::waitFor([&] { return js(t, inHead).toBool(); }, 3000));
+        QCOMPARE(js(t, count).toInt(), 1);
+        // 2) yangi head ichidan uslub olib tashlanadi — kuzatuv yangi head'da ishlaydi, uslub yana qaytadi.
+        js(t, QStringLiteral("document.getElementById('robin-focus-style').remove();true"));
+        QVERIFY(test::waitFor([&] { return js(t, inHead).toBool(); }, 3000));
+        QCOMPARE(js(t, count).toInt(), 1);
+        QVERIFY(js(t, hidden).toBool());
+        // 3) o'chirilganda kuzatuv uziladi: uslub qaytib kelmaydi.
+        w.toggleFocusMode();
+        QVERIFY(test::waitFor([&] { return js(t, count).toInt() == 0; }, 3000));
+        js(t, QStringLiteral("document.head.appendChild(document.createElement('meta'));true"));
+        QTest::qWait(300);
+        QCOMPARE(js(t, count).toInt(), 0);
+        QVERIFY(!js(t, hidden).toBool());
+        fc->resetAll();
     }
 
 };

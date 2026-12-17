@@ -328,8 +328,9 @@ void FocusPopup::refresh()
                   : tr("O'chiq: sayt odatdagidek ko'rinadi.");
     } else if (on) {
         text = total > 0 ? tr("Shu sahifada %n ta chalg'ituvchi blok yashirildi.", nullptr, total)
-                         : tr("Shu sahifada hozir yashiradigan blok yo'q. Sayt yangi bloklar qo'shsa, "
-                              "ular ham darhol yashiriladi.");
+                         : tr("Shu sahifada qoidalarga mos blok topilmadi. Chalg'ituvchi bloklar baribir ko'rinib "
+                              "tursa, sayt o'z tuzilishini o'zgartirgan bo'lishi mumkin — bu qoidalar keyingi "
+                              "yangilanishda tuzatiladi. Sayt yangi bloklar qo'shsa, ular darhol yashiriladi.");
     } else {
         text = total > 0 ? tr("O'chiq. Yoqsangiz, shu sahifada %n ta blok yashiriladi.", nullptr, total)
                          : tr("O'chiq: sayt odatdagidek ko'rinadi.");

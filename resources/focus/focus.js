@@ -7,7 +7,7 @@
     var ID = 'robin-focus-style';
     var RF = window.__robinFocus;
     if (!RF) {
-        RF = window.__robinFocus = { css: null, obs: null };
+        RF = window.__robinFocus = { css: null, obs: null, head: null };
         RF.root = function (cb) {
             if (document.documentElement) { cb(); return; }
             var o = new MutationObserver(function () {
@@ -26,12 +26,20 @@
         };
         RF.watch = function () {
             if (RF.obs) { return; }
-            // Sayt <head> ni qayta qurgan bo'lsa, uslubni qayta qo'yamiz (yengil kuzatuv).
+            // Sayt <head> ni qayta qurgan yoki butunlay almashtirgan bo'lsa, uslubni qayta qo'yamiz.
+            // Kuzatuv har doim hozirgi <head> ga ulanadi: eski head bilan birga uzilib qolmaydi (G02).
             RF.obs = new MutationObserver(function () {
+                if (document.head !== RF.head) { RF.bind(); }
                 if (RF.css && !document.getElementById(ID)) { RF.attach(); }
             });
+            RF.bind();
+        };
+        RF.bind = function () {
+            if (!RF.obs) { return; }
+            RF.obs.disconnect();
+            RF.head = document.head || null;
             RF.obs.observe(document.documentElement, { childList: true });
-            if (document.head) { RF.obs.observe(document.head, { childList: true }); }
+            if (RF.head) { RF.obs.observe(RF.head, { childList: true }); }
         };
         RF.apply = function (css) {
             RF.css = css;
@@ -40,6 +48,7 @@
         RF.off = function () {
             RF.css = null;
             if (RF.obs) { RF.obs.disconnect(); RF.obs = null; }
+            RF.head = null;
             var el = document.getElementById(ID);
             if (el) { el.remove(); }
         };

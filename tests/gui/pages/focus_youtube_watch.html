@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><title>Focus sinovi: YouTube video</title></head><body>
+<!-- Robin Focus qoidalari uchun mahalliy nusxa. data-expect="hide:<variant>" — yashirilishi kerak,
+     data-expect="keep" — qolishi kerak, data-has — faqat :has() ni tushunadigan dvigatelda. -->
+<ytd-watch-flexy>
+ <div id="primary" data-expect="keep">
+  <div class="player">Video pleyer</div>
+  <h1>Video sarlavhasi</h1>
+  <ytd-video-renderer data-expect="keep"><a href="/watch?v=1">Oddiy video havolasi</a></ytd-video-renderer>
+  <ytd-video-renderer data-expect="hide:shorts" data-has><a href="/shorts/abc">Shorts video</a></ytd-video-renderer>
+  <ytd-reel-shelf-renderer data-expect="hide:shorts">Shorts javoni</ytd-reel-shelf-renderer>
+  <ytd-comments id="comments" data-expect="hide:comments">Izohlar bo'limi</ytd-comments>
+  <div class="description" data-expect="keep">Video tavsifi</div>
+ </div>
+ <div id="secondary">
+  <div id="related" data-expect="hide:recommendations">Yon tavsiyalar</div>
+  <div class="chat" data-expect="keep">Jonli chat</div>
+ </div>
+</ytd-watch-flexy>
+<div class="ytp-endscreen-content" data-expect="hide:recommendations">Oxiridagi tavsiyalar</div>
+<div class="ytp-ce-element" data-expect="hide:recommendations">Video ichidagi kartochka</div>
+<ytd-mini-guide-entry-renderer aria-label="Shorts" data-expect="hide:shorts">Shorts (kichik menyu)</ytd-mini-guide-entry-renderer>
+<ytd-mini-guide-entry-renderer aria-label="Obunalar" data-expect="keep">Obunalar (kichik menyu)</ytd-mini-guide-entry-renderer>
+</body></html>
