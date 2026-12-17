@@ -492,7 +492,8 @@ void KidsWindow::updateClock()
     if (rem < 0) {
         time_->hide();
     } else {
-        time_->setText(tr("Qoldi: %1").arg(QString::fromStdString(kids::remainingText(rem))));
+        time_->setText(rem == 0 ? tr("Vaqt tugadi")
+                                : tr("Qoldi: %1").arg(QString::fromStdString(kids::remainingText(rem))));
         time_->setAccessibleName(time_->text());
         const bool low = rem <= 5 * 60;
         if (time_->property("low").toBool() != low) {

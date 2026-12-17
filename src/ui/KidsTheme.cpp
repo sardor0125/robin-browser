@@ -70,25 +70,25 @@ QWidget#KidsBar { background: %2; border-bottom: 1px solid %3; }
 QLabel { color: %4; background: transparent; }
 QLabel[muted="true"] { color: %5; }
 QToolButton#KidsNav {
-    background: %6; border: none; border-radius: 24px; min-width: 48px; min-height: 48px;
+    background: %6; border: 3px solid transparent; border-radius: 24px; min-width: 48px; min-height: 48px;
     max-width: 48px; max-height: 48px;
 }
 QToolButton#KidsNav:hover { background: %7; }
 QToolButton#KidsNav:disabled { background: #F1F4F8; }
 QToolButton#KidsNav:focus { border: 3px solid %8; }
 QPushButton#KidsExit {
-    background: %9; color: %10; border: none; border-radius: 22px; padding: 10px 20px;
+    background: %9; color: %10; border: 3px solid transparent; border-radius: 22px; padding: 7px 17px;
     font-weight: 600;
 }
 QPushButton#KidsExit:hover { background: #9C360A; }
 QPushButton#KidsExit:focus { border: 3px solid #16243B; }
 QPushButton#KidsPrimary {
-    background: %8; color: %11; border: none; border-radius: 22px; padding: 12px 26px; font-weight: 600;
+    background: %8; color: %11; border: 3px solid transparent; border-radius: 22px; padding: 9px 23px; font-weight: 600;
 }
 QPushButton#KidsPrimary:hover { background: #1246B0; }
 QPushButton#KidsPrimary:focus { border: 3px solid #16243B; }
 QPushButton#KidsSecondary {
-    background: %6; color: %12; border: none; border-radius: 22px; padding: 12px 26px; font-weight: 600;
+    background: %6; color: %12; border: 3px solid transparent; border-radius: 22px; padding: 9px 23px; font-weight: 600;
 }
 QPushButton#KidsSecondary:hover { background: %7; }
 QPushButton#KidsSecondary:focus { border: 3px solid %8; }

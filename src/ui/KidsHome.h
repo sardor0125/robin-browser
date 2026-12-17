@@ -55,9 +55,11 @@ signals:
 
 protected:
     void paintEvent(QPaintEvent*) override;
+    void resizeEvent(QResizeEvent* e) override;
 
 private:
     void rebuild();
+    void fitGrid();
 
     QLineEdit* search_ = nullptr;
     QWidget* grid_ = nullptr;

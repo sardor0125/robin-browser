@@ -1,6 +1,8 @@
 #include "KidsHome.h"
 
 #include "FlowLayout.h"
+
+#include <algorithm>
 #include "Icons.h"
 #include "KidsMode.h"
 #include "KidsRules.h"
@@ -178,12 +180,35 @@ KidsHome::KidsHome(QWidget* parent)
     flow_ = new FlowLayout(grid_);
     flow_->setSpacing(18);
     auto* gridRow = new QHBoxLayout();
-    gridRow->addWidget(grid_, 1);
+    gridRow->addStretch(1);
+    gridRow->addWidget(grid_);
+    gridRow->addStretch(1);
     l->addLayout(gridRow);
     l->addStretch(1);
 
     rebuild();
     connect(&KidsMode::instance(), &KidsMode::changed, this, &KidsHome::rebuild);
+}
+
+void KidsHome::resizeEvent(QResizeEvent* e)
+{
+    QWidget::resizeEvent(e);
+    fitGrid();
+}
+
+// Plitkalar markazda tursin: kenglikni to'liq ustunlar soniga moslaymiz.
+void KidsHome::fitGrid()
+{
+    const QList<KidsTile*> all = tiles();
+    if (all.isEmpty()) {
+        return;
+    }
+    const int sp = flow_->spacing();
+    const int tw = all.first()->width();
+    const int avail = width() - 2 * 40 - 24;
+    int cols = std::max(1, (avail + sp) / (tw + sp));
+    cols = std::min<int>(cols, all.size());
+    grid_->setFixedWidth(cols * (tw + sp) - sp);
 }
 
 QUrl KidsHome::searchUrl(const QString& text)
@@ -208,6 +233,8 @@ void KidsHome::rebuild()
 {
     for (KidsTile* t : tiles()) {
         flow_->removeWidget(t);
+        t->hide();
+        t->setParent(nullptr);
         t->deleteLater();
     }
     const QStringList sites = KidsMode::instance().allowedSites();
@@ -231,6 +258,7 @@ void KidsHome::rebuild()
         flow_->addWidget(t);
     }
     search_->setVisible(searchUrl(QStringLiteral("x")).isValid());
+    fitGrid();
 }
 
 void KidsHome::paintEvent(QPaintEvent*)

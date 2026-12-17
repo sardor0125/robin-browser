@@ -288,6 +288,7 @@ private slots:
         k->advanceClock(5 * 60);
         QCOMPARE(k->screen(), KidsWindow::Screen::Notice);
         QCOMPARE(k->notice()->kind(), KidsNotice::Kind::TimeUp);
+        QCOMPARE(time->text(), QStringLiteral("Vaqt tugadi"));
         k->openUrl(QUrl(QStringLiteral("http://kids-ok.test/nav_b.html")));
         QCOMPARE(k->screen(), KidsWindow::Screen::Notice);   // vaqt tugagach hech narsa ochilmaydi
         // Kattalar vaqtni uzaytirsa — bosh sahifa qaytadi

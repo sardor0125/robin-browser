@@ -19,6 +19,9 @@ public:
 signals:
     void message(const QString& text);
 
+protected:
+    void showEvent(QShowEvent* e) override;
+
 private:
     void fillSites();
     void fillHistory();

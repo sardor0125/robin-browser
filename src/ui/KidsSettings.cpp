@@ -10,6 +10,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace robin {
@@ -51,24 +52,27 @@ KidsSettings::KidsSettings(QWidget* parent)
     sites_->setObjectName(QStringLiteral("KidsSites"));
     sites_->setAccessibleName(tr("Bolalar uchun ruxsat etilgan saytlar"));
     sites_->setMaximumHeight(170);
+    sites_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    sites_->setTextElideMode(Qt::ElideRight);
+    sites_->setWordWrap(false);
     l->addWidget(sites_);
     auto* addRow = new QHBoxLayout();
     input_ = new QLineEdit(this);
     input_->setObjectName(QStringLiteral("KidsSiteInput"));
     input_->setPlaceholderText(tr("masalan: scratch.mit.edu"));
     input_->setAccessibleName(tr("Qo'shiladigan sayt manzili"));
+    input_->setMinimumWidth(80);
     auto* add = new QPushButton(tr("Qo'shish"), this);
     add->setObjectName(QStringLiteral("KidsSiteAdd"));
     addRow->addWidget(input_, 1);
     addRow->addWidget(add);
     l->addLayout(addRow);
-    auto* siteBtns = new QHBoxLayout();
+    auto* siteBtns = new QVBoxLayout();
     auto* remove = new QPushButton(tr("Tanlanganni olib tashlash"), this);
     remove->setObjectName(QStringLiteral("KidsSiteRemove"));
     auto* reset = new QPushButton(tr("Boshlang'ich ro'yxat"), this);
     siteBtns->addWidget(remove);
     siteBtns->addWidget(reset);
-    siteBtns->addStretch();
     l->addLayout(siteBtns);
 
     auto doAdd = [this] {
@@ -108,15 +112,24 @@ KidsSettings::KidsSettings(QWidget* parent)
     connect(limit_, &QComboBox::currentIndexChanged, this,
             [this] { KidsMode::instance().setLimitMinutes(limit_->currentData().toInt()); });
 
-    auto* usageRow = new QHBoxLayout();
+    auto* usageRow = new QVBoxLayout();
     usage_ = new QLabel(this);
     usage_->setObjectName(QStringLiteral("Muted"));
     usage_->setWordWrap(true);
     auto* resetDay = new QPushButton(tr("Bugungini nollash"), this);
-    usageRow->addWidget(usage_, 1);
-    usageRow->addWidget(resetDay, 0, Qt::AlignTop);
+    usageRow->addWidget(usage_);
+    usageRow->addWidget(resetDay);
     l->addLayout(usageRow);
     connect(resetDay, &QPushButton::clicked, this, [] { KidsMode::instance().resetToday(); });
+    // Bola hozir bo'limda bo'lsa, sarflangan vaqt yangilanib tursin.
+    auto* usageTimer = new QTimer(this);
+    usageTimer->setInterval(15 * 1000);
+    connect(usageTimer, &QTimer::timeout, this, [this] {
+        if (isVisible()) {
+            fillUsage();
+        }
+    });
+    usageTimer->start();
     muted(tr("Vaqt tugashidan 5 daqiqa oldin ogohlantiriladi; tugaganda sahifa yopilib, «Bugungi vaqt tugadi» "
              "ko'rsatiladi. Ertasi kuni hisob noldan boshlanadi."));
 
@@ -126,6 +139,9 @@ KidsSettings::KidsSettings(QWidget* parent)
     history_->setObjectName(QStringLiteral("KidsHistory"));
     history_->setAccessibleName(tr("Bolalar bo'limida oxirgi ochilgan sahifalar"));
     history_->setMaximumHeight(170);
+    history_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    history_->setTextElideMode(Qt::ElideRight);
+    history_->setWordWrap(false);
     l->addWidget(history_);
     auto* clear = new QPushButton(tr("Ro'yxatni tozalash"), this);
     clear->setObjectName(QStringLiteral("Danger"));
@@ -175,6 +191,12 @@ void KidsSettings::fillHistory()
         auto* it = new QListWidgetItem(tr("Hozircha bo'sh"), history_);
         it->setFlags(Qt::NoItemFlags);
     }
+}
+
+void KidsSettings::showEvent(QShowEvent* e)
+{
+    QWidget::showEvent(e);
+    fillUsage();
 }
 
 void KidsSettings::fillUsage()
