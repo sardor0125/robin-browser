@@ -43,6 +43,27 @@ const char* kHelpers = R"JS(
     }
     return '';
   }
+  // Yozuvni solishtirish kaliti: ichidagi raqamlar (vaqt, sana) o'zgarsa ham yozuv o'sha deb olinadi.
+  // Jadval yozuvidagi ustun raqami («#1») o'zgarmaydi.
+  function labelKey(l) {
+    l = l || '';
+    var col = '', k = l.lastIndexOf('#');
+    if (l.indexOf('row:') === 0 && k > 0) { col = l.slice(k); l = l.slice(0, k); }
+    return l.replace(/[0-9]+/g, '#') + col;
+  }
+  // Birlik: qiymatning o'zidagi raqam bo'lmagan qism ($, %, so'm) va ota elementda undan keyin
+  // turgan birinchi so'z. Faqat raqamli qiymatlar uchun; aks holda null.
+  function unitOf(el, text) {
+    if (!/[0-9]/.test(text || '')) return null;
+    var own = norm(text.replace(/[0-9\s.,'\u2019+\-\u2212]/g, '')).toLowerCase();
+    var after = '';
+    var par = el && el.parentElement;
+    if (par) {
+      var t = norm(par.innerText), k = text ? t.indexOf(text) : -1;
+      if (k >= 0) after = (t.slice(k + text.length).trim().split(' ')[0] || '').replace(/[0-9.,:;()]/g, '').toLowerCase();
+    }
+    return own + '|' + after;
+  }
   function rowsOf(table) {
     var out = [];
     for (var r = 0; r < table.rows.length && out.length < 20; r++) {
@@ -97,8 +118,11 @@ QString pickerInstall()
     var why = unsafe(el);
     if (why) { window.__robinLive = JSON.stringify({ error: why }); return; }
     var table = el.tagName === 'TABLE' ? el : (el.closest ? el.closest('table') : null);
+    var txt = norm(el.innerText).slice(0, 300);
     var res = { path: pathOf(el), tag: el.tagName.toLowerCase(), label: labelOf(el),
-                text: norm(el.innerText).slice(0, 300), title: document.title };
+                text: txt, title: document.title };
+    var u = unitOf(el, txt);
+    if (u !== null && el !== table) res.unit = u;
     if (table) { res.tablePath = pathOf(table); res.rows = rowsOf(table); res.wholeTable = el === table; }
     window.__robinLive = JSON.stringify(res);
   }
@@ -149,11 +173,16 @@ QString extract(const QString& selectorJson, bool table)
   try { el = path ? document.querySelector(path) : null; } catch (e) { el = null; }
   // Yo'l bo'yicha topilgan element boshqa yozuv yonida bo'lsa — sayt tuzilishi o'zgargan bo'lishi
   // mumkin: avval o'sha yozuv yonidagi elementni qidiramiz, topilmasa yo'ldagisini olamiz.
+  // E04: yozuv bor-u, u hech qayerda topilmasa — yo'ldagi element boshqa qiymat bo'lishi mumkin,
+  // shuning uchun begona qiymat olinmaydi («moved»): eski qiymat saqlanadi, qayta tanlash taklif qilinadi.
   var byPath = el;
-  if (el && !wantTable && s.label && labelOf(el) !== s.label) el = null;
+  // Yagona id bilan topilgan element ishonchli: sayt id'ni odatda o'zgartirmaydi (birlik baribir tekshiriladi).
+  var byId = /^#[A-Za-z][\w-]*$/.test(path || '');
+  if (el && !wantTable && !byId && s.label && labelKey(labelOf(el)) !== labelKey(s.label)) el = null;
   if (!el && !wantTable && s.label && s.tag) {
     var all = document.getElementsByTagName(s.tag);
-    for (var i = 0; i < all.length; i++) { if (labelOf(all[i]) === s.label) { el = all[i]; break; } }
+    for (var i = 0; i < all.length; i++) { if (labelKey(labelOf(all[i])) === labelKey(s.label)) { el = all[i]; break; } }
+    if (!el && byPath) return JSON.stringify({ ok: false, why: 'moved' });
   }
   if (!el) el = byPath;
   if (!el) return JSON.stringify({ ok: false, why: 'notfound' });
@@ -167,6 +196,11 @@ QString extract(const QString& selectorJson, bool table)
   }
   var text = norm(el.innerText).slice(0, 300);
   if (!text) return JSON.stringify({ ok: false, why: 'empty' });
+  // Birlik o'zgargan bo'lsa (so'm o'rniga $, yoki raqam o'rniga matn) — boshqa qiymat bo'lishi mumkin.
+  if (typeof s.unit === 'string') {
+    var u = unitOf(el, text);
+    if (u === null || u !== s.unit) return JSON.stringify({ ok: false, why: 'unit' });
+  }
   return JSON.stringify({ ok: true, text: text });
 })()
 )JS").arg(QLatin1String(kHelpers), sel, table ? QStringLiteral("true") : QStringLiteral("false"));

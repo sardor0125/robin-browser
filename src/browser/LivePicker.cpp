@@ -119,7 +119,7 @@ void LivePicker::poll()
         p.wholeTable = o.value(QStringLiteral("wholeTable")).toBool();
         p.rows = o.value(QStringLiteral("rows")).toArray();
         QJsonObject sel;
-        for (const char* k : {"path", "tag", "label", "tablePath"}) {
+        for (const char* k : {"path", "tag", "label", "tablePath", "unit"}) {
             if (o.contains(QLatin1String(k))) {
                 sel.insert(QLatin1String(k), o.value(QLatin1String(k)));
             }

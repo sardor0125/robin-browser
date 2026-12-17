@@ -4,6 +4,8 @@
 #include "DesignPicker.h"
 #include "LiveChecker.h"
 #include "LiveDialog.h"
+#include "LivePicker.h"
+#include "LiveScript.h"
 #include "LiveStore.h"
 #include "MemoryCapture.h"
 #include "MemoryStore.h"
@@ -30,6 +32,8 @@
 #include <QPushButton>
 #include <QFile>
 #include <QFrame>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSignalSpy>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -904,6 +908,62 @@ private slots:
         setLiveDecimalMark(p, live::DecimalMark::Comma);   // «1,299» = 1.299 < 1000 → xabar
         QCOMPARE(liveDecimalMark(p), live::DecimalMark::Comma);
         QVERIFY(!LiveChecker::apply(p, r, QDateTime::currentDateTime()).isEmpty());
+    }
+
+    // E04: tanlangan qiymat yonidagi yozuv va birlik ham tekshiriladi. Ustunlar joyi almashsa to'g'ri
+    // qiymat topiladi; yozuv yo'qolsa yoki birlik o'zgarsa begona qiymat qabul qilinmaydi.
+    void e04_jonliYozuvVaBirlik()
+    {
+        g_server->addFile(QStringLiteral("/e04.html"),
+            "<!doctype html><meta charset=utf-8><title>Kurs</title><body>"
+            "<p>Dollar kursi</p><p id=q><span id=a>12 650,50</span> so'm</p>"
+            "<table id=t><tr><td>Oltin</td><td>950</td></tr><tr><td>Kumush</td><td>12</td></tr></table></body>");
+        BrowserWindow w(false);
+        w.show();
+        BrowserTab* t = w.addTab(page(QStringLiteral("e04.html")));
+        QVERIFY(loaded(t, QStringLiteral("Kurs")));
+        auto pick = [&](const QString& clickJs) -> LivePick {
+            LivePicker picker(t);
+            LivePick out;
+            bool got = false;
+            QObject::connect(&picker, &LivePicker::picked, &picker, [&](const LivePick& p) {
+                out = p;
+                got = true;
+            });
+            picker.start();
+            QTest::qWait(300);
+            js(t, clickJs);
+            test::waitFor([&] { return got; }, 5000);
+            return out;
+        };
+        auto extract = [&](const QString& sel) {
+            return QJsonDocument::fromJson(js(t, livescript::extract(sel, false)).toString().toUtf8()).object();
+        };
+        const LivePick a = pick(QStringLiteral("document.getElementById('a').click(); true"));
+        QCOMPARE(a.text, QStringLiteral("12 650,50"));
+        QVERIFY2(a.selector.contains(QStringLiteral("\"unit\":\"|so'm\"")), qPrintable(a.selector));
+        QCOMPARE(extract(a.selector).value(QStringLiteral("text")).toString(), QStringLiteral("12 650,50"));
+        // Qiymat kech chiqadi (bo'sh) — «bo'sh», keyin qaytadi.
+        js(t, QStringLiteral("document.getElementById('a').textContent=''; true"));
+        QCOMPARE(extract(a.selector).value(QStringLiteral("why")).toString(), QStringLiteral("empty"));
+        js(t, QStringLiteral("document.getElementById('a').textContent='12 700,00'; true"));
+        QCOMPARE(extract(a.selector).value(QStringLiteral("text")).toString(), QStringLiteral("12 700,00"));
+        // Birlik o'zgardi: so'm o'rniga dollar — qabul qilinmaydi.
+        js(t, QStringLiteral("document.getElementById('q').lastChild.textContent=' $'; true"));
+        QCOMPARE(extract(a.selector).value(QStringLiteral("why")).toString(), QStringLiteral("unit"));
+
+        const LivePick g = pick(QStringLiteral("document.querySelector('#t tr td:nth-child(2)').click(); true"));
+        QCOMPARE(g.text, QStringLiteral("950"));
+        QVERIFY2(g.selector.contains(QStringLiteral("row:Oltin#1")), qPrintable(g.selector));
+        // Qatorlar joyi almashdi — yozuv bo'yicha to'g'ri qiymat olinadi.
+        js(t, QStringLiteral("var tb=document.querySelector('#t tbody'); tb.appendChild(tb.firstElementChild); true"));
+        QCOMPARE(extract(g.selector).value(QStringLiteral("text")).toString(), QStringLiteral("950"));
+        // Oltin qatori olib tashlandi: avvalgi joyda Kumush (12) turibdi, lekin u qabul qilinmaydi.
+        js(t, QStringLiteral("var r=document.querySelector('#t tr:last-child'); r.parentNode.removeChild(r); true"));
+        const QJsonObject moved = extract(g.selector);
+        QVERIFY(!moved.value(QStringLiteral("ok")).toBool());
+        QCOMPARE(moved.value(QStringLiteral("why")).toString(), QStringLiteral("moved"));
+        g_server->removeFile(QStringLiteral("/e04.html"));
     }
 
     // E03: saqlash xato bo'lsa tahrir oynasi yopilmaydi va soxta «saqlandi» chiqmaydi.

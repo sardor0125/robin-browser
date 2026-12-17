@@ -253,6 +253,12 @@ void LiveChecker::extractAll(int attempt)
                         r.error = tr("Sahifada endi parol yoki forma maydoni bor — qiymat olinmadi.");
                     } else if (why == QLatin1String("empty")) {
                         r.error = tr("Tanlangan joy bo'sh chiqdi.");
+                    } else if (why == QLatin1String("moved")) {
+                        r.error = tr("Qiymat yonidagi yozuv sahifada topilmadi, shuning uchun boshqa qiymat olinmadi. "
+                                     "Eski qiymat saqlandi: saytni ochib, qiymatni qayta tanlang.");
+                    } else if (why == QLatin1String("unit")) {
+                        r.error = tr("Qiymatning birligi o'zgardi (masalan, so'm o'rniga boshqa belgi), shuning uchun u "
+                                     "qabul qilinmadi. Eski qiymat saqlandi: saytni ochib, qiymatni qayta tanlang.");
                     } else {
                         r.error = tr("Tanlangan joy sahifada topilmadi — sayt tuzilishi o'zgargan bo'lishi mumkin.");
                     }
