@@ -7,6 +7,7 @@
 #include <QDialog>
 #include <QList>
 
+class QGridLayout;
 class QLabel;
 class QPushButton;
 
@@ -32,18 +33,26 @@ public:
 
     void reject() override;           // «Bekor qilish», Esc, yopish
 
+    // Berilgan kenglikka nechta karta sig'adi: 5 (bir qator), 3 (3+2) yoki 2 (2+2+1).
+    static int columnsFor(int availableWidth);
+    int columns() const { return columns_; }
+
 protected:
     void keyPressEvent(QKeyEvent* e) override;
+    void showEvent(QShowEvent* e) override;
 
 private:
     explicit DesignPicker(QWidget* parent);
     ~DesignPicker() override;
     void refresh();
+    void layoutCards();   // ekran/ota oyna kengligiga qarab kartalarni qatorlarga joylaydi
 
     QString saved_;      // oyna ochilgandagi saqlangan dizayn
     QString selected_;
     bool done_ = false;
     QList<DesignCard*> cards_;
+    QGridLayout* grid_ = nullptr;
+    int columns_ = 0;
     QLabel* about_;
     QPushButton* apply_;
     QPushButton* original_;

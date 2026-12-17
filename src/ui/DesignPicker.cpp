@@ -1,9 +1,13 @@
 #include "DesignPicker.h"
 
+#include <algorithm>
+
 #include "Settings.h"
 #include "Theme.h"
 
 #include <QAbstractButton>
+#include <QGridLayout>
+#include <QScreen>
 #include <QHBoxLayout>
 #include <QHash>
 #include <QKeyEvent>
@@ -203,15 +207,16 @@ DesignPicker::DesignPicker(QWidget* parent) : QDialog(parent)
     hint->setObjectName(QStringLiteral("SettingDesc"));
     v->addWidget(hint);
 
-    auto* row = new QHBoxLayout();
-    row->setSpacing(10);
+    grid_ = new QGridLayout();
+    grid_->setHorizontalSpacing(10);
+    grid_->setVerticalSpacing(10);
     for (const DesignInfo& info : Theme::designs()) {
         auto* c = new DesignCard(info, this);
         connect(c, &QAbstractButton::clicked, this, [this, id = info.id] { select(id); });
-        row->addWidget(c);
         cards_.append(c);
     }
-    v->addLayout(row);
+    v->addLayout(grid_);
+    layoutCards();
 
     about_ = new QLabel(this);
     about_->setObjectName(QStringLiteral("SettingDesc"));
@@ -254,6 +259,59 @@ DesignPicker::~DesignPicker()
     if (!done_) {
         Theme::instance().setDesign(Settings::instance().design());
     }
+}
+
+namespace {
+constexpr int kCardW = 168;
+constexpr int kCardGap = 10;
+constexpr int kSideMargins = 2 * 22 + 24;   // dialog chetlari va ramka uchun zaxira
+}
+
+int DesignPicker::columnsFor(int availableWidth)
+{
+    auto kerak = [](int n) { return n * kCardW + (n - 1) * kCardGap + kSideMargins; };
+    if (availableWidth >= kerak(5)) {
+        return 5;
+    }
+    if (availableWidth >= kerak(3)) {
+        return 3;   // 3 + 2
+    }
+    return 2;       // 2 + 2 + 1
+}
+
+void DesignPicker::layoutCards()
+{
+    int w = 0;
+    if (QWidget* p = parentWidget()) {
+        w = p->window()->width();
+    }
+    QScreen* sc = parentWidget() ? parentWidget()->screen() : screen();
+    if (sc) {
+        const int ekran = sc->availableGeometry().width();
+        w = w > 0 ? std::min(w, ekran) : ekran;
+    }
+    const int cols = columnsFor(w > 0 ? w : 1280);
+    if (cols == columns_) {
+        return;
+    }
+    columns_ = cols;
+    for (DesignCard* c : cards_) {
+        grid_->removeWidget(c);
+    }
+    for (int i = 0; i < cards_.size(); ++i) {
+        grid_->addWidget(cards_[i], i / cols, i % cols, Qt::AlignLeft | Qt::AlignTop);
+    }
+    // Tab tartibi ham qator bo'yicha.
+    for (int i = 1; i < cards_.size(); ++i) {
+        setTabOrder(cards_[i - 1], cards_[i]);
+    }
+    adjustSize();
+}
+
+void DesignPicker::showEvent(QShowEvent* e)
+{
+    layoutCards();
+    QDialog::showEvent(e);
 }
 
 void DesignPicker::select(const QString& id)
@@ -314,11 +372,22 @@ void DesignPicker::reject()
 
 void DesignPicker::keyPressEvent(QKeyEvent* e)
 {
+    // Chap/o'ng — ketma-ket (aylanadi); yuqori/past — qatorlar bo'yicha (bir qatorli joylashuvda
+    // avvalgidek ketma-ket).
+    const int cols = std::max(1, columns_);
+    const bool birQator = cols >= cards_.size();
     int step = 0;
-    if (e->key() == Qt::Key_Left || e->key() == Qt::Key_Up) {
+    bool qatorBoylab = false;
+    if (e->key() == Qt::Key_Left) {
         step = -1;
-    } else if (e->key() == Qt::Key_Right || e->key() == Qt::Key_Down) {
+    } else if (e->key() == Qt::Key_Right) {
         step = 1;
+    } else if (e->key() == Qt::Key_Up) {
+        step = birQator ? -1 : -cols;
+        qatorBoylab = !birQator;
+    } else if (e->key() == Qt::Key_Down) {
+        step = birQator ? 1 : cols;
+        qatorBoylab = !birQator;
     }
     if (step != 0 && !cards_.isEmpty()) {
         int i = 0;
@@ -327,7 +396,15 @@ void DesignPicker::keyPressEvent(QKeyEvent* e)
                 i = k;
             }
         }
-        i = (i + step + cards_.size()) % cards_.size();
+        if (qatorBoylab) {
+            const int j = i + step;
+            if (j < 0 || j >= cards_.size()) {
+                return;   // birinchi/oxirgi qatordan tashqariga chiqmaydi
+            }
+            i = j;
+        } else {
+            i = (i + step + static_cast<int>(cards_.size())) % static_cast<int>(cards_.size());
+        }
         select(cards_[i]->id());
         cards_[i]->setFocus(Qt::TabFocusReason);
         return;

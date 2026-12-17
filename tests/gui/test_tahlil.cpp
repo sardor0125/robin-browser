@@ -1,6 +1,7 @@
 // Robin_Tahlil.md bo'yicha tuzatishlar sinovlari (A01–J06).
 // Har sinov nomi tahlildagi band raqami bilan boshlanadi. Internetga chiqilmaydi.
 #include "AppInit.h"
+#include "DesignPicker.h"
 #include "LiveChecker.h"
 #include "LiveDialog.h"
 #include "LiveStore.h"
@@ -18,6 +19,7 @@
 #include "Settings.h"
 #include "SettingsPage.h"
 #include "TestPages.h"
+#include "Theme.h"
 
 #include <QApplication>
 #include <QComboBox>
@@ -360,6 +362,35 @@ private slots:
     }
 
     // C07: havolalarni yashirish Settings orqali — boshqa ochiq yangi varaqlar ham yangilanadi.
+    // C01: dizayn kartalari tor oynada qatorlarga bo'linadi, tugmalar ko'rinib turadi.
+    void c01_dizaynKartalariQatorlarda()
+    {
+        QCOMPARE(DesignPicker::columnsFor(1366), 5);
+        QCOMPARE(DesignPicker::columnsFor(1093), 5);   // 1366 px, 125%
+        QCOMPARE(DesignPicker::columnsFor(911), 3);    // 1366 px, 150%
+        QCOMPARE(DesignPicker::columnsFor(560), 2);
+        const QString eski = Settings::instance().design();
+        BrowserWindow w(false);
+        w.resize(820, 700);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        DesignPicker* d = DesignPicker::open(&w);
+        QVERIFY(d);
+        QVERIFY(test::waitFor([&] { return d->isVisible(); }, 3000));
+        QVERIFY(d->columns() <= 3);
+        QVERIFY(d->width() <= 820);
+        QVERIFY(d->applyButton()->isVisible());
+        const QRect ichki = d->rect();
+        QVERIFY(ichki.contains(QRect(d->applyButton()->mapTo(d, QPoint(0, 0)), d->applyButton()->size())));
+        // Pastga strelka keyingi qatordagi kartaga o'tadi.
+        d->select(QStringLiteral("original"));
+        QTest::keyClick(d, Qt::Key_Down);
+        QCOMPARE(d->selected(), Theme::designs().at(d->columns()).id);
+        QTest::keyClick(d, Qt::Key_Escape);
+        QVERIFY(test::waitFor([] { return DesignPicker::current() == nullptr; }, 2000));
+        QCOMPARE(Settings::instance().design(), eski);
+    }
+
     void c07_havolalarHammaVaraqda()
     {
         Settings::instance().setNtpShowLinks(true);
