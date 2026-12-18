@@ -219,6 +219,9 @@ private slots:
         QCOMPARE(b->accessibleName(), QStringLiteral("Robin Kids"));
         QVERIFY(!b->toolTip().isEmpty());
         QVERIFY(!b->icon().isNull());
+        // Keng asboblar qatorida yozuv ham ko'rinadi. CI ekrani kichik bo'lishi mumkin
+        // (oyna 1400 px gacha kengaymaydi), shuning uchun keng holat to'g'ridan-to'g'ri tekshiriladi.
+        w->toolbar()->resize(1000, w->toolbar()->height());
         QCOMPARE(b->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
         // Focus va «…» tugmalari orasida
         QVERIFY(b->x() > w->toolbar()->focusButton()->x());
@@ -239,7 +242,8 @@ private slots:
         w->toolbar()->resize(640, w->toolbar()->height());
         QVERIFY(test::waitFor([b] { return !b->isVisible(); }));
         w->resize(1400, 860);
-        QVERIFY(test::waitFor([b, w] { return w->toolbar()->width() >= 880 && b->isVisible(); }));
+        // Oyna qayta kengaygach tugma yana ko'rinadi (asboblar qatori 680 px dan keng bo'lsa).
+        QVERIFY(test::waitFor([b, w] { return b->isVisible() == (w->toolbar()->width() >= 680); }));
 
         // Sozlama: o'chirilsa ko'rinmaydi, boshqa oynalarda ham
         auto* w2 = new BrowserWindow(false);
