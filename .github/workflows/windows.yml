@@ -7,6 +7,9 @@ on:
     branches: [main]
     # v bilan boshlanadigan teg (masalan v0.2.0) yuborilsa, paket GitHub Release'ga ham qo'shiladi.
     tags: ['v*']
+  # GitHub sahifasida «Publish release» bosilganda ham paket shu reliz'ga qo'shiladi.
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
