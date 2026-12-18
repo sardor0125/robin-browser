@@ -2,7 +2,7 @@
 
 Robin — C++20 va Qt 6 WebEngine asosidagi brauzer. Hozir A va B bosqichlari, Robin Kids va 5 ta dizayn tayyor: haqiqiy saytlarni ochish, varaqlar, tarix, Robin Focus, Lug'at, panellar va sinovlar.
 
-Loyiha faqat **Debug (ishlab chiqish)** rejimida yig‘iladi. Release paket, `windeployqt` va installer siz ruxsat berguningizcha tayyorlanmaydi.
+Bu fayl Robin’ni manba koddan o‘zingiz yig‘ish uchun. Tayyor dasturni yuklab olish uchun asosiy [README.md](README.md) dagi «Yuklab olish» bo‘limiga qarang. Installer yo‘q.
 
 Har bir talab bo‘yicha holat va dalillar: [STATUS.md](STATUS.md).
 
@@ -149,7 +149,7 @@ Qadam-baqadam tuzatish (debugger) uchun Windows SDK’dagi **Debugging Tools for
 
 ### 3-C. Release va paket
 
-Hozircha **yo‘q**. Release yig‘ish, `windeployqt` bilan paket (`Robin-Windows-x64.zip`) va installer siz A bosqichini tekshirib, ruxsat berganingizdan keyin qo‘shiladi. Shuning uchun paketlash skripti ham hozir loyihada yo‘q.
+Tayyor paket (`Robin-Windows-x64.zip`) GitHub Actions’da yig‘iladi (`.github/workflows/windows.yml`): MSVC 2022 + Qt 6.8.3, `windeployqt` va MSVC runtime bilan. `v` bilan boshlanadigan teg (masalan `v0.2.0`) yuborilsa, paket avtomatik ravishda GitHub Release’ga qo‘shiladi. Installer yo‘q.
 
 ---
 

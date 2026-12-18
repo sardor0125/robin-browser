@@ -5,7 +5,12 @@ name: windows
 on:
   push:
     branches: [main]
+    # v bilan boshlanadigan teg (masalan v0.2.0) yuborilsa, paket GitHub Release'ga ham qo'shiladi.
+    tags: ['v*']
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -110,6 +115,15 @@ jobs:
             "Sinovlar (shu yig'ishda):"
           ) + $sum
           $info | Set-Content -Encoding utf8 "$root\VERSIYA.txt"
+
+          # Uchinchi tomon litsenziyalari (Qt — LGPL-3.0): eslatma va litsenziya matnlari paket ichida.
+          Copy-Item UCHINCHI_TOMON.md $root
+          $lic = "$root\litsenziyalar"
+          New-Item -ItemType Directory -Force $lic | Out-Null
+          foreach ($l in @("lgpl-3.0", "gpl-3.0")) {
+            try { Invoke-WebRequest -UseBasicParsing "https://www.gnu.org/licenses/$l.txt" -OutFile "$lic\$($l.ToUpper()).txt" }
+            catch { Write-Host "$l matni yuklanmadi: $_"; "https://www.gnu.org/licenses/$l.txt" | Set-Content -Encoding utf8 "$lic\$($l.ToUpper()).txt" }
+          }
           Get-Content "$root\VERSIYA.txt" | Write-Host
 
           Write-Host "===== Paket tarkibi ====="
@@ -160,6 +174,23 @@ jobs:
           Get-Process QtWebEngineProcess -ErrorAction SilentlyContinue | Stop-Process -Force
           if (-not $alive) { throw "Robin.exe darhol yopildi" }
           if ($web -lt 1) { throw "WebEngine jarayoni ishga tushmadi" }
+
+      - name: GitHub Release (faqat v* tegida)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $notes = ".github\release-notes\$tag.md"
+          if (-not (Test-Path $notes)) { "Robin $tag" | Set-Content -Encoding utf8 $notes }
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag Robin-Windows-x64.zip --clobber --repo $env:GITHUB_REPOSITORY
+          } else {
+            gh release create $tag Robin-Windows-x64.zip --title "Robin $($tag.TrimStart('v'))" --notes-file $notes --repo $env:GITHUB_REPOSITORY
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Release yaratilmadi" }
 
       - name: Video karta holati (chrome://gpu, Robin va oddiy Qt oynasi)
         continue-on-error: true
