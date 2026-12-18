@@ -134,6 +134,22 @@ Toolbar::Toolbar(bool maxfiy, QWidget* parent)
     focus_->setAccessibleName(QStringLiteral("Robin Focus"));
     connect(focus_, &QToolButton::clicked, this, &Toolbar::focusClicked);
     lay->addWidget(focus_);
+    lay->addSpacing(4);
+
+    // Robin Kids — bolalar uchun alohida oynaga bir bosishda o'tish.
+    kids_ = new QToolButton(this);
+    kids_->setObjectName(QStringLiteral("KidsButton"));
+    kids_->setText(QStringLiteral("Kids"));
+    kids_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    kids_->setIconSize(QSize(18, 18));
+    kids_->setFixedHeight(38);
+    kids_->setCursor(Qt::PointingHandCursor);
+    kids_->setFocusPolicy(Qt::TabFocus);
+    kids_->setAccessibleName(QStringLiteral("Robin Kids"));
+    kids_->setToolTip(tr("Robin Kids — bolalar uchun xavfsiz oyna\n"
+                         "Faqat ruxsat etilgan saytlar, reklamasiz, kunlik vaqt chegarasi bilan"));
+    connect(kids_, &QToolButton::clicked, this, &Toolbar::kidsClicked);
+    lay->addWidget(kids_);
     lay->addSpacing(2);
 
     more_ = makeButton(QStringLiteral("MoreButton"), tr("Ko'proq"));
@@ -193,6 +209,7 @@ void Toolbar::restyle()
     set(min_, Ic::Minimize);
     set(max_, maximized_ ? Ic::Restore : Ic::Maximize);
     set(close_, Ic::Close);
+    kids_->setIcon(Icons::get(Ic::Kids, pal.iliq));
     star_->setIcon(bookmarked_ ? Icons::get(Ic::StarFilled, pal.urgu) : Icons::get(Ic::Star, pal.yordamchiMatn, pal.matn));
     Ic siteIc = Ic::Globe;
     QColor siteCol = pal.yordamchiMatn;
@@ -345,6 +362,15 @@ void Toolbar::setWindowControlsVisible(bool on)
     close_->setVisible(on);
 }
 
+void Toolbar::setKidsEnabled(bool on)
+{
+    if (on == kidsEnabled_) {
+        return;
+    }
+    kidsEnabled_ = on;
+    applyWidth();
+}
+
 void Toolbar::updateMaximizeIcon(bool maximized)
 {
     maximized_ = maximized;
@@ -389,12 +415,17 @@ void Toolbar::resizeEvent(QResizeEvent* e)
 void Toolbar::applyWidth()
 {
     const int w = width();
-    // Tor oyna: avval «RF» yozuvi yashiriladi, keyin tugma menyuga o'tadi.
-    focus_->setToolButtonStyle(w < 880 ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
-    focus_->setMinimumWidth(w < 880 ? 38 : 0);
-    focus_->setMaximumWidth(w < 880 ? 38 : QWIDGETSIZE_MAX);
+    // Tor oyna: avval «RF» va «Kids» yozuvlari yashiriladi, keyin tugmalar menyuga o'tadi
+    // («Kids» birinchi bo'lib ketadi — u «…» menyusida doim bor).
+    const bool ixcham = w < 880;
+    for (QToolButton* b : {focus_, kids_}) {
+        b->setToolButtonStyle(ixcham ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+        b->setMinimumWidth(ixcham ? 38 : 0);
+        b->setMaximumWidth(ixcham ? 38 : QWIDGETSIZE_MAX);
+    }
     focusInMenu_ = w < 620;
     focus_->setVisible(!focusInMenu_);
+    kids_->setVisible(kidsEnabled_ && w >= 680);
     forward_->setVisible(w >= 520);
 }
 

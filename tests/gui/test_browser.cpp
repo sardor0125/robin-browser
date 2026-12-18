@@ -433,6 +433,34 @@ private slots:
         QVERIFY(w.tabAt(0)->isNewTab());
     }
 
+    // Varaq guruhlari ro'yxatda rangli chiziq bilan ko'rinadi: rang nomdan barqaror, guruhsiz varaqda chiziq yo'q.
+    void guruhRangliChiziq()
+    {
+        QCOMPARE(TabList::groupColor(QStringLiteral("Ish")), TabList::groupColor(QStringLiteral("Ish")));
+        QVERIFY(TabList::groupColor(QStringLiteral("Ish")).isValid());
+        BrowserWindow w(false);
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        BrowserTab* a = w.addTab(page(QStringLiteral("nav_a.html")));
+        QVERIFY(loaded(a, QStringLiteral("Sahifa A")));
+        BrowserTab* b = w.addTab(page(QStringLiteral("nav_b.html")));
+        QVERIFY(loaded(b, QStringLiteral("Sahifa B")));
+        a->setGroup(QStringLiteral("Ish"));
+        TabList* list = w.sidebar()->tabs();
+        const QColor rang = TabList::groupColor(QStringLiteral("Ish"));
+        auto piksel = [&](int row) {
+            const QImage img = list->grab().toImage();
+            const qreal dpr = img.devicePixelRatio();
+            const QRect r = list->rowRect(row);
+            return img.pixelColor(int(4 * dpr), int(r.center().y() * dpr));
+        };
+        QVERIFY(test::waitFor([&] { return piksel(indexOf(w, a)) == rang; }));
+        QVERIFY(piksel(indexOf(w, b)) != rang);
+        a->setGroup(QString());
+        QVERIFY(test::waitFor([&] { return piksel(indexOf(w, a)) != rang; }));
+    }
+
     void xatoSahifasi()
     {
         BrowserWindow w(false);

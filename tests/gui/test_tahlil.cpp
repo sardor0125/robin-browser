@@ -1074,6 +1074,41 @@ private slots:
             QVERIFY2(j.xato.contains(QStringLiteral("ochib bo'lmadi")), qPrintable(j.xato));
         }
         QVERIFY(!m.search(QStringLiteral("olmalar")).isEmpty());
+
+        // Jarayon foizi: oxirida «500 / 500» albatta keladi.
+        {
+            const QString key = memtext::cleanUrl(QUrl::fromLocalFile(katta)).toString();
+            QSignalSpy spy(&mc, &MemoryCapture::pdfProgress);
+            auto [darhol, j] = ishla(katta);
+            QVERIFY(j.keldi && j.n > 0);
+            QVERIFY(spy.count() >= 1);
+            const QList<QVariant> oxirgi = spy.last();
+            QCOMPARE(oxirgi.at(0).toString(), key);
+            QCOMPARE(oxirgi.at(1).toInt(), 500);
+            QCOMPARE(oxirgi.at(2).toInt(), 500);
+            QVERIFY(!mc.pdfRunning(key));
+        }
+        // «Bekor qilish»: hech narsa saqlanmaydi, tushunarli xabar, keyin qayta ishga tushirish mumkin.
+        {
+            const QString yangi = pdf(QStringLiteral("bekor.pdf"), 40, true);
+            const QString key = memtext::cleanUrl(QUrl::fromLocalFile(yangi)).toString();
+            auto j = std::make_shared<Javob>();
+            mc.indexPdfForTest(yangi, [j](int n, const QString& e) {
+                j->keldi = true;
+                j->n = n;
+                j->xato = e;
+            });
+            QVERIFY(mc.pdfRunning(key));
+            mc.cancelPdf(key);
+            QVERIFY(test::waitFor([&] { return j->keldi; }, 60000));
+            QCOMPARE(j->n, 0);
+            QVERIFY2(j->xato.contains(QStringLiteral("bekor qilindi")), qPrintable(j->xato));
+            QVERIFY(!mc.pdfRunning(key));
+            QVERIFY(!m.hasPage(key));
+            auto [d2, j2] = ishla(yangi);
+            QVERIFY(j2.n > 0);
+            QVERIFY(m.hasPage(key));
+        }
     }
 
     void d04_uxlatishHaqiqiyHolat()

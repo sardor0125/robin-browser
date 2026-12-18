@@ -336,12 +336,35 @@ void MemoryCapture::capture(BrowserTab* tab, bool force, Done done)
     });
 }
 
+MemoryCapture::~MemoryCapture()
+{
+    cancelPdf();
+}
+
+void MemoryCapture::cancelPdf(const QString& cleanUrl)
+{
+    for (auto it = pdfJobs_.cbegin(); it != pdfJobs_.cend(); ++it) {
+        if (cleanUrl.isEmpty() || it.key() == cleanUrl) {
+            it.value()->cancel = true;
+        }
+    }
+}
+
 void MemoryCapture::capturePdf(QPointer<BrowserTab> tab, const QUrl& url, const QString& title, quint64 gen,
                                bool force, Done done)
 {
     Q_UNUSED(tab)
     const QString clean = memtext::cleanUrl(url).toString();
     const QString name = title.isEmpty() ? url.fileName() : title;
+    if (pdfJobs_.contains(clean)) {
+        // Shu PDF allaqachon o'qilmoqda — ikkinchi nusxa ishga tushirilmaydi.
+        if (done) {
+            done(0, tr("Bu PDF hozir o'qilmoqda."));
+        }
+        return;
+    }
+    auto job = std::make_shared<PdfJob>();
+    pdfJobs_.insert(clean, job);
     if (url.isLocalFile()) {
         indexPdfFile(url.toLocalFile(), clean, name, gen, force, done, nullptr);
         return;
@@ -353,18 +376,37 @@ void MemoryCapture::capturePdf(QPointer<BrowserTab> tab, const QUrl& url, const 
     QNetworkReply* reply = net()->get(req);
     auto* tmp = new QTemporaryFile(reply);
     tmp->open();
-    connect(reply, &QNetworkReply::readyRead, reply, [reply, tmp] {
+    auto tooBig = std::make_shared<bool>(false);
+    connect(reply, &QNetworkReply::readyRead, reply, [reply, tmp, job, tooBig] {
+        if (job->cancel) {
+            reply->abort();
+            return;
+        }
         if (tmp->size() + reply->bytesAvailable() > kMaxPdfBytes) {
+            *tooBig = true;
             reply->abort();
             return;
         }
         tmp->write(reply->readAll());
     });
+    // Yuklab olish paytida ham «Bekor qilish» darhol ishlasin.
+    auto* poll = new QTimer(reply);
+    connect(poll, &QTimer::timeout, reply, [this, reply, job, clean] {
+        if (job->cancel) {
+            reply->abort();
+        } else {
+            emit pdfProgress(clean, 0, 0);
+        }
+    });
+    poll->start(250);
     connect(reply, &QNetworkReply::finished, this, [=, this] {
         reply->deleteLater();
-        if (reply->error() != QNetworkReply::NoError) {
+        if (job->cancel || *tooBig || reply->error() != QNetworkReply::NoError) {
+            pdfJobs_.remove(clean);
             if (done) {
-                done(0, tr("PDF faylini olib bo'lmadi (%1).").arg(reply->errorString()));
+                done(0, job->cancel ? tr("PDF o'qish bekor qilindi.")
+                         : *tooBig  ? tr("PDF juda katta (%1 MB dan ortiq) — eslab qolinmadi.").arg(kMaxPdfBytes / (1024 * 1024))
+                                    : tr("PDF faylini olib bo'lmadi (%1).").arg(reply->errorString()));
             }
             return;
         }
@@ -381,12 +423,18 @@ void MemoryCapture::indexPdfFile(const QString& path, const QString& url, const 
     // Betlardan matn olish alohida oqimda: katta PDF interfeysni qotirmaydi.
     struct Result {
         bool opened = false;
+        bool cancelled = false;
         QList<MemoryChunk> chunks;
         QString title;
         int total = 0;
     };
     auto result = std::make_shared<Result>();
-    QThread* worker = QThread::create([path, result] {
+    std::shared_ptr<PdfJob> job = pdfJobs_.value(url);
+    if (!job) {
+        job = std::make_shared<PdfJob>();
+        pdfJobs_.insert(url, job);
+    }
+    QThread* worker = QThread::create([path, result, job] {
         QPdfDocument doc;
         if (doc.load(path) != QPdfDocument::Error::None) {
             return;
@@ -394,28 +442,52 @@ void MemoryCapture::indexPdfFile(const QString& path, const QString& url, const 
         result->opened = true;
         result->total = doc.pageCount();
         const int pages = std::min(doc.pageCount(), kMaxPdfPages);
+        job->total = pages;
         for (int i = 0; i < pages; ++i) {
+            if (job->cancel) {
+                result->cancelled = true;
+                return;
+            }
             const QString text = doc.getAllText(i).text();
             for (const QString& part : memtext::chunk(text)) {
                 if (part.size() >= 3) {
                     result->chunks.append({part, i + 1});
                 }
             }
+            job->page = i + 1;
         }
         result->title = doc.metaData(QPdfDocument::MetaDataField::Title).toString();
     });
+    // Jarayon foizi: ishchi oqim faqat sonlarni yozadi, xabar asosiy oqimdan chiqadi.
+    auto* poll = new QTimer(worker);
     QPointer<MemoryCapture> me(this);
-    connect(worker, &QThread::finished, this, [me, worker, result, url, title, gen, force, done, tmp] {
+    connect(poll, &QTimer::timeout, this, [me, job, url] {
+        if (me && job->total > 0) {
+            emit me->pdfProgress(url, job->page, job->total);
+        }
+    });
+    poll->start(250);
+    connect(worker, &QThread::finished, this, [me, worker, result, url, title, gen, force, done, tmp, job] {
         worker->deleteLater();
         delete tmp;
         if (!me) {
             return;
+        }
+        if (me->pdfJobs_.value(url) == job) {
+            me->pdfJobs_.remove(url);
         }
         auto reply = [done](int n, const QString& e) {
             if (done) {
                 done(n, e);
             }
         };
+        if (result->cancelled || job->cancel) {
+            reply(0, tr("PDF o'qish bekor qilindi."));
+            return;
+        }
+        if (job->total > 0) {
+            emit me->pdfProgress(url, job->page, job->total);   // oxirgi holat (100%) har doim chiqadi
+        }
         if (!result->opened) {
             reply(0, tr("PDF faylini ochib bo'lmadi."));
             return;

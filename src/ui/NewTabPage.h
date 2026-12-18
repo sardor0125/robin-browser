@@ -31,6 +31,7 @@ class NewTabPage : public QWidget {
     Q_OBJECT
 public:
     explicit NewTabPage(bool maxfiy, QWidget* parent = nullptr);
+    ~NewTabPage() override;
 
     void focusSearch();
     QLineEdit* searchEdit() const { return edit_; }
@@ -76,6 +77,7 @@ protected:
     void wheelEvent(QWheelEvent* e) override;
 
 private:
+    QMetaObject::Connection focusConn_;
     void rebuildLinks();
     void restyle();
     void layoutOverlays();

@@ -37,6 +37,9 @@ class TabList : public QWidget {
 public:
     explicit TabList(QWidget* parent = nullptr);
 
+    // Guruh rangi: nomdan barqaror tanlanadi (har ishga tushishda bir xil), 6 ta rangdan biri.
+    static QColor groupColor(const QString& group);
+
     void setRows(const QList<TabRow>& rows, int current);
     void setCollapsed(bool on);
     int rowCount() const { return rows_.size(); }

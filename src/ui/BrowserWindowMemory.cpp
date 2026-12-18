@@ -13,6 +13,8 @@
 #include <QPointer>
 #include <QTimer>
 
+#include <memory>
+
 namespace robin {
 
 void BrowserWindow::onMemoryLoad(BrowserTab* t, const QUrl& url)
@@ -77,7 +79,27 @@ void BrowserWindow::captureForMemory(BrowserTab* t, bool force, bool announce)
     }
     QPointer<BrowserWindow> self(this);
     QPointer<BrowserTab> tab(t);
-    memory_->capture(t, force, [self, tab, announce](int chunks, const QString& error) {
+    // F05: foydalanuvchi o'zi so'ragan katta PDF — jarayon foizi va «Bekor qilish».
+    QMetaObject::Connection progress;
+    if (announce && MemoryCapture::isPdfUrl(t->url())) {
+        const QString key = memtext::cleanUrl(t->url()).toString();
+        auto last = std::make_shared<int>(-1);
+        progress = connect(memory_, &MemoryCapture::pdfProgress, this, [this, key, last](const QString& u, int page, int total) {
+            if (u != key) {
+                return;
+            }
+            const int pct = total > 0 ? page * 100 / total : -1;
+            if (pct == *last) {
+                return;
+            }
+            *last = pct;
+            const QString text = total > 0 ? tr("PDF o'qilmoqda: %1 / %2 bet (%3%)").arg(page).arg(total).arg(pct)
+                                           : tr("PDF yuklab olinmoqda…");
+            toast_->show(text, tr("Bekor qilish"), [this, key] { memory_->cancelPdf(key); }, 60000);
+        });
+    }
+    memory_->capture(t, force, [self, tab, announce, progress](int chunks, const QString& error) {
+        QObject::disconnect(progress);
         if (!self) {
             return;
         }

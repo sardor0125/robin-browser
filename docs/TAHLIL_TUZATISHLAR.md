@@ -8,7 +8,7 @@
 - **Tuzatildi · PC** — sinov sahifalarida o'tdi, lekin haqiqiy saytlar, video karta yoki 125–150% masshtabda sizning kompyuteringizda ko'rish kerak.
 - **Qisman** — asosiy muammo tuzatildi, tavsiyaning bir qismi qolgan (izohda yozilgan).
 
-**Jami:** 58 — Tuzatildi, 13 — Tuzatildi · PC, 1 — Qisman.
+**Jami:** 59 — Tuzatildi, 13 — Tuzatildi · PC.
 
 | Band | Nomi | Tahlildagi turi | Holat | Sinov | Commit | Izoh |
 |---|---|---|---|---|---|---|
@@ -59,7 +59,7 @@
 | F02 | «Xotira tozalandi» xabarining aniqligi | Birinchi navbat | Tuzatildi | test_tahlil: f01_f03_xotira | 9bc2e2a |  |
 | F03 | Sahifalarni saqlash muddati | Keyingi tuzatish | Tuzatildi | test_tahlil: f01_f03_xotira | 9bc2e2a |  |
 | F04 | O‘qilgan joyga qaytish | Keyingi tuzatish | Tuzatildi | test_tahlil: f04_tiklashFaqatOshaYuklash | 8508fba |  |
-| F05 | PDFni matnga aylantirish | Keyingi tuzatish | Qisman | test_tahlil: f05_pdfFondaVaChegara | 9bc2e2a, 515cc38 | Qisman: jarayon foizi va «Bekor qilish» tugmasi yo'q |
+| F05 | PDFni matnga aylantirish | Keyingi tuzatish | Tuzatildi | test_tahlil: f05_pdfFondaVaChegara | 9bc2e2a, 515cc38, 2026-12-18 | Jarayon foizi («PDF o'qilmoqda: 120 / 480 bet») va «Bekor qilish» qo'shildi |
 | F06 | Xotirada qidirish va natijalar | Keyingi tuzatish | Tuzatildi | test_tahlil: f06_xotiraQidiruviFonda | e0c7ad2 |  |
 | F07 | Ish guruhlari va ruxsatli saytlar | Keyingi tuzatish | Tuzatildi | test_tahlil: f07_ishGuruhiSonlari | db9af47 |  |
 | G01 | «Faqat keraklisi» va sayt qoidalari | Keyingi tuzatish | Tuzatildi · PC | test_tahlil: g01_focusQoidalariNusxalarda, g01_mosBlokYoqHolati | d3a1d1c | Mahalliy sinov sahifalarida; haqiqiy saytlar PC'da |

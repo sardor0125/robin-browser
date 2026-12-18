@@ -1090,6 +1090,13 @@ void SettingsPage::buildKids()
 {
     SettingsCard* card = addCard(QStringLiteral("kids"), Ic::Kids, tr("Robin Kids"),
                                  tr("Bolalar uchun alohida, xavfsiz oyna"), QStringLiteral("warm"));
+    card->addToggle(tr("Asboblar qatorida «Kids» tugmasi"),
+                    tr("O'chirilsa, Robin Kids «…» menyusi va Ctrl+K orqali ochiladi."), [&] {
+        auto* t = makeToggle(card, Settings::instance().kidsButton(), "KidsToolbarButton");
+        connect(t, &QCheckBox::toggled, this, [](bool on) { Settings::instance().setKidsButton(on); });
+        syncOnChange(t, [t] { setToggle(t, Settings::instance().kidsButton()); });
+        return t;
+    }());
     auto* kids = new KidsSettings(card);
     connect(kids, &KidsSettings::message, this, &SettingsPage::message);
     card->addWidget(kids);

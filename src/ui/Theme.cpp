@@ -274,11 +274,6 @@ NtpLook ntpFor(const QString& design, const Palette& p)
     return n;
 }
 
-QString rgba(const QColor& c)
-{
-    return QStringLiteral("rgba(%1,%2,%3,%4)").arg(c.red()).arg(c.green()).arg(c.blue()).arg(c.alpha());
-}
-
 QColor mix(const QColor& a, const QColor& b, double t)
 {
     return QColor::fromRgbF(a.redF() * (1 - t) + b.redF() * t, a.greenF() * (1 - t) + b.greenF() * t,
@@ -520,6 +515,12 @@ QToolButton#FocusButton { border: 1px solid %urguChegara%; border-radius: 10px; 
 QToolButton#FocusButton:hover { background: %sirt3%; }
 QToolButton#FocusButton[active="true"] { background: %urguYumshoq%; border: 2px solid %urgu%; color: %matn%; font-weight: 600; }
 QToolButton#FocusButton:focus { border: 2px solid %urgu%; }
+
+/* Robin Kids — Robin ko'ksidagi iliq rangda, Focus tugmasidan ajralib turadi */
+QToolButton#KidsButton { border: 1px solid %iliqChegara%; border-radius: 10px; padding: 6px 12px; font-size: 14px; font-weight: 600; color: %matn%; }
+QToolButton#KidsButton:hover { background: %iliqYumshoq%; }
+QToolButton#KidsButton:pressed { background: %iliqChegara%; }
+QToolButton#KidsButton:focus { border: 2px solid %iliq%; }
 
 /* Yangi varaq sahifasi */
 QFrame#NtpSearch { background: rgba(%qidiruvRgb%); border: 1px solid %ntpChegara%; border-radius: 28px; }

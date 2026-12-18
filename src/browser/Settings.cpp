@@ -104,6 +104,8 @@ QString Settings::ntpBackground() const { return s_.value(QStringLiteral("ui/ntp
 void Settings::setNtpBackground(const QString& v) { set(QStringLiteral("ui/ntpBackground"), v); }
 bool Settings::ntpShowLinks() const { return s_.value(QStringLiteral("ntp/showLinks"), true).toBool(); }
 void Settings::setNtpShowLinks(bool on) { set(QStringLiteral("ntp/showLinks"), on); }
+bool Settings::kidsButton() const { return s_.value(QStringLiteral("toolbar/kidsButton"), true).toBool(); }
+void Settings::setKidsButton(bool on) { set(QStringLiteral("toolbar/kidsButton"), on); }
 
 QString Settings::graphicsMode() const { return s_.value(QStringLiteral("graphics/mode"), QStringLiteral("auto")).toString(); }
 void Settings::setGraphicsMode(const QString& v)

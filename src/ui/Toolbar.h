@@ -1,7 +1,7 @@
 // Toolbar — yuqori asboblar qatori: orqaga / oldinga / yangilash-to'xtatish,
-// sayt ma'lumoti, keng manzil satri, yulduzcha, Robin Focus («RF»), «Ko'proq»
-// menyusi va (faqat ixcham sarlavha rejimida) oyna tugmalari.
-// Tor oynada «RF» yozuvi yashiriladi, yanada torda menyuga o'tadi.
+// sayt ma'lumoti, keng manzil satri, yulduzcha, Robin Focus («RF»), Robin Kids
+// («Kids»), «Ko'proq» menyusi va (faqat ixcham sarlavha rejimida) oyna tugmalari.
+// Tor oynada «RF» va «Kids» yozuvlari yashiriladi, yanada torda ikkalasi menyuga o'tadi.
 #pragma once
 
 #include <QUrl>
@@ -28,6 +28,7 @@ public:
     QLineEdit* addressEdit() const { return edit_; }
     Suggestions* suggestions() const { return suggestions_; }
     QToolButton* focusButton() const { return focus_; }
+    QToolButton* kidsButton() const { return kids_; }
     QToolButton* backButton() const { return back_; }
     QToolButton* forwardButton() const { return forward_; }
     QToolButton* moreButton() const { return more_; }
@@ -44,6 +45,8 @@ public:
     void setFocusState(FocusState s);
     void focusAddress();
     void setWindowControlsVisible(bool on);
+    // Sozlamada o'chirilsa tugma butunlay yashiriladi (Robin Kids «…» menyusida qoladi).
+    void setKidsEnabled(bool on);
     void updateMaximizeIcon(bool maximized);
     bool focusInMenu() const { return focusInMenu_; }
 
@@ -55,6 +58,7 @@ signals:
     void siteInfoClicked();
     void starClicked();
     void focusClicked();
+    void kidsClicked();
     void moreClicked();
     void zoomClicked();
     void historyMenuAboutToShow(QMenu* menu, bool forward);
@@ -85,6 +89,7 @@ private:
     QToolButton* zoom_;
     QToolButton* star_;
     QToolButton* focus_;
+    QToolButton* kids_;
     QToolButton* more_;
     QToolButton* min_;
     QToolButton* max_;
@@ -102,6 +107,7 @@ private:
     bool bookmarked_ = false;
     bool maximized_ = false;
     bool focusInMenu_ = false;
+    bool kidsEnabled_ = true;
 };
 
 } // namespace robin

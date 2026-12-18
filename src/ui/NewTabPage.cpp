@@ -586,7 +586,7 @@ NewTabPage::NewTabPage(bool maxfiy, QWidget* parent)
     group_ = new QWidget(this);
     group_->installEventFilter(this);
     // C02: Tab bilan ko'rinmay qolgan havola yoki kartaga o'tilsa, guruh shu joyga aylanadi.
-    connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* now) { ensureVisibleInGroup(now); });
+    focusConn_ = connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* now) { ensureVisibleInGroup(now); });
     group_->setObjectName(QStringLiteral("NtpGroup"));
     groupLayout_ = new QVBoxLayout(group_);
     groupLayout_->setContentsMargins(0, 0, 0, 0);
@@ -754,6 +754,13 @@ void NewTabPage::placeGroup()
         group_->clearMask();
     }
     update();
+}
+
+NewTabPage::~NewTabPage()
+{
+    // Varaq yopilayotganda ichidagi maydon fokusni yo'qotadi va focusChanged chiqadi. Bu paytda
+    // sahifa yarim o'chirilgan bo'ladi (guruh vidjetlari allaqachon yo'q) — ulanish oldinroq uziladi.
+    disconnect(focusConn_);
 }
 
 void NewTabPage::ensureVisibleInGroup(QWidget* w)

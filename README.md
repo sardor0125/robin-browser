@@ -23,7 +23,7 @@ Dastur raqamli imzolanmagan, shuning uchun Windows birinchi marta «Windows prot
 - **Brauzer xotirasi:** siz ruxsat bergan sahifalardagi matnni kompyuterning o‘zida qidirish.
 - **Jonli bosh sahifa:** tanlangan saytlardagi o‘zgarishlarni yangi varaqda ko‘rsatadi.
 - **Hududdan olish (Alt+C):** ekrandagi jadval, matn yoki kodni belgilab nusxalash.
-- **Robin Kids:** bolalar uchun alohida oyna, faqat ruxsat etilgan saytlar va kunlik vaqt chegarasi.
+- **Robin Kids:** bolalar uchun alohida oyna, faqat ruxsat etilgan saytlar va kunlik vaqt chegarasi. Asboblar qatoridagi «Kids» tugmasi bilan bir bosishda ochiladi.
 - **5 ta dizayn:** Original, Aurora, Pearl, Eclipse, Samarqand.
 - **Tejamkorlik:** uzoq ishlatilmagan varaqlar xotirani bo‘shatish uchun «uxlaydi».
 

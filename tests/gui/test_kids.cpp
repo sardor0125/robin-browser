@@ -15,6 +15,7 @@
 #include "Storage.h"
 #include "Settings.h"
 #include "TestSupport.h"
+#include "Toolbar.h"
 
 #include <QApplication>
 #include <QComboBox>
@@ -27,6 +28,7 @@
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QToolButton>
 #include <QWebEngineView>
 #include <QtTest>
 
@@ -196,6 +198,60 @@ private slots:
         QVERIFY(test::waitFor([] { return KidsWindow::current() == nullptr; }));
         QVERIFY(w->isVisible());
         QVERIFY(!KidsMode::instance().active());
+        delete w;
+    }
+
+    // Asboblar qatoridagi «Kids» tugmasi: bir bosishda Robin Kids, tor oynada faqat belgi,
+    // juda torda yashirinadi, sozlamada o'chirilsa ko'rinmaydi.
+    void asboblarQatoridagiTugma()
+    {
+        Settings::instance().setKidsButton(true);
+        auto* w = new BrowserWindow(false);
+        w->addTab();
+        w->resize(1400, 860);
+        w->show();
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QToolButton* b = w->toolbar()->kidsButton();
+        QVERIFY(b);
+        QCOMPARE(b->objectName(), QStringLiteral("KidsButton"));
+        QVERIFY(test::waitFor([b] { return b->isVisible(); }));
+        QCOMPARE(b->text(), QStringLiteral("Kids"));
+        QCOMPARE(b->accessibleName(), QStringLiteral("Robin Kids"));
+        QVERIFY(!b->toolTip().isEmpty());
+        QVERIFY(!b->icon().isNull());
+        QCOMPARE(b->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+        // Focus va «…» tugmalari orasida
+        QVERIFY(b->x() > w->toolbar()->focusButton()->x());
+        QVERIFY(b->x() < w->toolbar()->moreButton()->x());
+
+        b->click();
+        QVERIFY(test::waitFor([] { return KidsWindow::current() && KidsWindow::current()->isVisible(); }));
+        QVERIFY(w->isHidden());
+        QVERIFY(KidsMode::instance().active());
+        KidsWindow::leave();
+        QVERIFY(test::waitFor([] { return KidsWindow::current() == nullptr; }));
+        QVERIFY(w->isVisible());
+
+        // Tor oyna: faqat belgi; juda tor: yashirinadi (Robin Kids «…» menyusida qoladi)
+        w->toolbar()->resize(820, w->toolbar()->height());
+        QVERIFY(test::waitFor([b] { return b->toolButtonStyle() == Qt::ToolButtonIconOnly; }));
+        QVERIFY(b->isVisible());
+        w->toolbar()->resize(640, w->toolbar()->height());
+        QVERIFY(test::waitFor([b] { return !b->isVisible(); }));
+        w->resize(1400, 860);
+        QVERIFY(test::waitFor([b, w] { return w->toolbar()->width() >= 880 && b->isVisible(); }));
+
+        // Sozlama: o'chirilsa ko'rinmaydi, boshqa oynalarda ham
+        auto* w2 = new BrowserWindow(false);
+        w2->addTab();
+        w2->resize(1400, 860);
+        w2->show();
+        QVERIFY(QTest::qWaitForWindowExposed(w2));
+        Settings::instance().setKidsButton(false);
+        QVERIFY(test::waitFor([b, w2] { return !b->isVisible() && !w2->toolbar()->kidsButton()->isVisible(); }));
+        Settings::instance().setKidsButton(true);
+        QVERIFY(test::waitFor([b, w2] { return b->isVisible() && w2->toolbar()->kidsButton()->isVisible(); }));
+        delete w2;
         delete w;
     }
 

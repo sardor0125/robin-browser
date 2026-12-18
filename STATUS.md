@@ -1,8 +1,8 @@
 # Robin Browser — holat
 
-**Versiya:** 0.2.0 · **Yangilangan:** 2026-12-18 · **Yig‘ish:** Debug (uyda) va Release paket (GitHub Actions, ruxsatingiz bilan).
+**Versiya:** 0.2.1 · **Yangilangan:** 2026-12-18 (kechki yangilanish: 1f-bo‘lim) · **Yig‘ish:** Debug (uyda) va Release paket (GitHub Actions, ruxsatingiz bilan).
 
-Har bir yig‘ish o‘z belgisini oladi: `Robin 0.2.0 · <commit> · <sana>`. Bu qator Sozlamalar oynasining eng pastida, Windows paketidagi `VERSIYA.txt` faylida (shu yig‘ishdagi sinov natijasi bilan birga) va CI yig‘ish sahifasida bir xil ko‘rinadi. Xato haqida yozganda shu qatorni yuboring.
+Har bir yig‘ish o‘z belgisini oladi: `Robin 0.2.1 · <commit> · <sana>`. Bu qator Sozlamalar oynasining eng pastida, Windows paketidagi `VERSIYA.txt` faylida (shu yig‘ishdagi sinov natijasi bilan birga) va CI yig‘ish sahifasida bir xil ko‘rinadi. Xato haqida yozganda shu qatorni yuboring.
 
 **Bosqichlar:** A tasdiqlangan. B, Robin Kids, Sozlamalar/Robin Focus/Lug‘at/5 dizayn va texnik tahlil bo‘yicha tuzatishlar topshirildi, sizning tekshiruvingizni kutmoqda. C bosqichi va installer faqat ruxsatingiz bilan.
 
@@ -26,6 +26,8 @@ Uch alohida belgi: **Yozildi** — kod bor. **Avtomatik sinov** — sinov dastur
 | 5 dizayn: Original, Aurora, Pearl, Eclipse, Samarqand | ✓ | ✓ (`test_browser`, `test_tahlil`) | kutilmoqda |
 | Sahifa aylantirish tezligi (video karta rejimi) | ✓ | qisman: CI’da video karta yo‘q | kutilmoqda (sekinlik haqida aytgansiz) |
 | Texnik tahlil (72 band) bo‘yicha tuzatishlar | ✓ | ✓ (`test_tahlil` va boshqalar) | kutilmoqda — ro‘yxat: `docs/TAHLIL_TUZATISHLAR.md` |
+| Asboblar qatorida «Kids» tugmasi (2026-12-18) | ✓ | ✓ (`test_kids`: `asboblarQatoridagiTugma`) | kutilmoqda |
+| Varaq guruhlari rangli chizig‘i (2026-12-18) | ✓ | ✓ (`test_browser`: `guruhRangliChiziq`) | kutilmoqda |
 | C bosqichi, installer | — | — | ruxsatingizni kutadi |
 
 ---
@@ -57,6 +59,20 @@ tools/make_screenshots.sh /tmp/build-gui docs/screenshots        # 20 ta skrinsh
 `QTWEBENGINE_DISABLE_SANDBOX=1` faqat konteynerda kerak (u yerda hamma narsa root nomidan ishlaydi). Dastur kodida va CMake’da sandbox o‘chirilmaydi.
 
 Yadro AddressSanitizer bilan ham tekshirilgan: bitta xato topilib tuzatildi (commit `0febc04`).
+
+---
+
+## 1f. 2026-12-18 kechki yangilanish
+
+| Nima | Qanday |
+|---|---|
+| **«Kids» tugmasi asboblar qatorida** | Robin Focus («RF») va «…» orasida, Robin ko‘ksidagi iliq rangda. Bir bosishda Robin Kids ochiladi. Oyna torayganda (asboblar qatori < 880 px) faqat belgi qoladi, juda torda (< 680 px) yashirinadi — Robin Kids «…» menyusida va Ctrl+K’da doim bor. Sozlamalar → «ROBIN KIDS» → «Asboblar qatorida «Kids» tugmasi» bilan o‘chirib qo‘yish mumkin (barcha oynalarda darrov). Menyudagi Robin Kids belgisi yulduzchadan bolalar belgisiga almashtirildi |
+| **PDF → xotira: foiz va «Bekor qilish»** (tahlil F05, endi to‘liq) | «Bu sahifani eslab qolish» PDF’da bosilganda: «PDF yuklab olinmoqda…», keyin «PDF o‘qilmoqda: 120 / 480 bet (25%)» va «Bekor qilish» tugmasi. Bekor qilinsa hech narsa saqlanmaydi. 60 MB dan katta PDF uchun aniq xabar. Bitta PDF ikki marta parallel o‘qilmaydi. Oyna yopilsa orqa oqim to‘xtaydi |
+| **Varaq guruhlari ko‘rinadi** | Guruhdagi varaqlar chap chetida rangli chiziq; ketma-ket turgan bir guruh varaqlari bitta uzluksiz chiziq. Rang guruh nomidan barqaror tanlanadi (6 rangdan biri). Varaq ustiga kelganda «Guruh: …», o‘ng tugma menyusida guruh nomi yonida shu rangdagi nuqta |
+| **Xato tuzatildi: yangi varaq yopilishi** | AddressSanitizer + UBSan bilan butun GUI sinovlari ishga tushirildi. Topildi: yangi varaq sahifasi o‘chirilayotganda (fokus uning ichida bo‘lsa) fokus signali yarim o‘chirilgan obyektga kelardi — Windows’da kamdan-kam qulashga olib kelishi mumkin edi. Tuzatildi (`NewTabPage::~NewTabPage`). Qolgan sanitizer xabarlari faqat Qt WebEngine’ning o‘z ichida (Ubuntu Qt 6.4), Robin kodida emas |
+| Tozalik | Kompilyator ogohlantirishi (ishlatilmagan funksiya) olib tashlandi: `-Wall -Wextra -Wpedantic` bilan 0 ta. cppcheck: jiddiy topilma yo‘q |
+
+Sinovlar (Linux, Qt 6.4.2): oddiy yig‘ishda 49/49, ASan+UBSan yig‘ishda 49/49 o‘tdi. Windows’da va sizning kompyuteringizda hali tekshirilmagan.
 
 ---
 

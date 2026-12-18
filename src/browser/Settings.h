@@ -61,6 +61,9 @@ public:
     // C07: yangi varaqda tezkor havolalar. O'zgarsa changed("ntp/showLinks") — barcha oynalar yangilanadi.
     bool ntpShowLinks() const;
     void setNtpShowLinks(bool on);
+    // Asboblar qatoridagi «Kids» tugmasi. O'zgarsa changed("toolbar/kidsButton") — barcha oynalar yangilanadi.
+    bool kidsButton() const;
+    void setKidsButton(bool on);
 
     bool smoothScroll() const;      // silliq (animatsiyali) aylantirish; standart o'chiq — sekin kompyuterlarda qotiradi
     void setSmoothScroll(bool on);

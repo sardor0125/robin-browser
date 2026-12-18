@@ -55,6 +55,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPainter>
 #include <QPointer>
 #include <QDateTime>
 #include <QEventLoop>
@@ -336,6 +337,13 @@ void BrowserWindow::buildUi()
     connect(toolbar_->focusButton(), &QWidget::customContextMenuRequested, this, [this] {
         if (currentTab()) {
             showFocusPopup(toolbar_->focusButton());
+        }
+    });
+    connect(toolbar_, &Toolbar::kidsClicked, this, [] { KidsWindow::enter(); });
+    toolbar_->setKidsEnabled(Settings::instance().kidsButton());
+    connect(&Settings::instance(), &Settings::changed, toolbar_, [this](const QString& key) {
+        if (key == QLatin1String("toolbar/kidsButton")) {
+            toolbar_->setKidsEnabled(Settings::instance().kidsButton());
         }
     });
     connect(toolbar_, &Toolbar::moreClicked, this, &BrowserWindow::showMoreMenu);
@@ -1014,6 +1022,18 @@ void BrowserWindow::showTabMenu(int index, const QPoint& globalPos)
     QAction* mute = m.addAction(Icons::get(t->isMuted() ? Ic::Speaker : Ic::SpeakerMuted, pal.matn),
                                 t->isMuted() ? tr("Ovozni yoqish") : tr("Ovozni o'chirish"));
     QAction* group = m.addAction(t->group().isEmpty() ? tr("Guruhga qo'shish…") : tr("Guruh: %1 — o'zgartirish…").arg(t->group()));
+    if (!t->group().isEmpty()) {
+        // Ro'yxatdagi guruh chizig'i bilan bir xil rangli belgi.
+        QPixmap dot(32, 32);
+        dot.fill(Qt::transparent);
+        QPainter dp(&dot);
+        dp.setRenderHint(QPainter::Antialiasing);
+        dp.setPen(Qt::NoPen);
+        dp.setBrush(TabList::groupColor(t->group()));
+        dp.drawEllipse(QRectF(8, 8, 16, 16));
+        dp.end();
+        group->setIcon(QIcon(dot));
+    }
     QAction* ungroup = nullptr;
     if (!t->group().isEmpty()) {
         ungroup = m.addAction(tr("Guruhdan chiqarish"));
@@ -1134,7 +1154,7 @@ void BrowserWindow::showMoreMenu()
         w->addTab();
         w->show();
     });
-    m.addAction(Icons::get(Ic::Star, pal.iliq), tr("Robin Kids"), this, [] { KidsWindow::enter(); });
+    m.addAction(Icons::get(Ic::Kids, pal.iliq), tr("Robin Kids"), this, [] { KidsWindow::enter(); });
     m.addSeparator();
     if (toolbar_->focusInMenu() && t) {
         QAction* f = m.addAction(Icons::get(Ic::Filter, pal.matn), tr("Robin Focus"), this, &BrowserWindow::toggleFocusMode);
@@ -1415,7 +1435,7 @@ QList<PaletteItem> BrowserWindow::paletteItems()
         w->addTab();
         w->show();
     });
-    action(Ic::Star, tr("Robin Kids'ni ochish"), QString(), [] { KidsWindow::enter(); });
+    action(Ic::Kids, tr("Robin Kids'ni ochish"), QString(), [] { KidsWindow::enter(); });
     action(Ic::Reopen, tr("Yopilgan varaqni qayta ochish"), QStringLiteral("Ctrl+Shift+T"), [this] { reopenClosedTab(); });
     action(Ic::Filter, tr("Robin Focus: yoqish yoki o'chirish"), QStringLiteral("Ctrl+Shift+F"), [this] { toggleFocusMode(); });
     action(Ic::History, tr("Tarix"), QStringLiteral("Ctrl+H"), [this] { openPanel(QStringLiteral("history")); });

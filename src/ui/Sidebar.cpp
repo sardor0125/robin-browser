@@ -66,6 +66,17 @@ bool sameRow(const TabRow& a, const TabRow& b)
 }
 } // namespace
 
+QColor TabList::groupColor(const QString& group)
+{
+    static const QColor ranglar[] = {QColor("#4F8BFF"), QColor("#22B07D"), QColor("#F2A33A"),
+                                     QColor("#E0558A"), QColor("#9B6BFF"), QColor("#19A7B8")};
+    quint32 h = 0;
+    for (const QChar c : group) {
+        h = h * 31 + c.unicode();
+    }
+    return ranglar[h % 6];
+}
+
 void TabList::setRows(const QList<TabRow>& rows, int current)
 {
     // Yuklanish paytida bu juda tez-tez chaqiriladi: hech narsa o'zgarmagan bo'lsa qayta chizmaymiz.
@@ -158,6 +169,16 @@ void TabList::paintEvent(QPaintEvent*)
             p.setPen(Qt::NoPen);
             p.setBrush(pal.uchinchiSirt);
             p.drawRoundedRect(QRectF(r), 11, 11);
+        }
+        if (!row.group.isEmpty()) {
+            // Guruh chizig'i: qo'shni varaqlar bir guruhda bo'lsa, chiziq ular orasida uzilmaydi.
+            const bool oldingi = i > 0 && rows_[i - 1].group == row.group;
+            const bool keyingi = i + 1 < rows_.size() && rows_[i + 1].group == row.group;
+            const qreal top = oldingi ? r.top() - 4 : r.top() + 7;
+            const qreal bottom = keyingi ? r.bottom() + 5 : r.bottom() - 6;
+            p.setPen(Qt::NoPen);
+            p.setBrush(groupColor(row.group));
+            p.drawRoundedRect(QRectF(r.left() + 2, top, 3.5, bottom - top), 1.75, 1.75);
         }
         if (hasFocus() && i == focusRow_) {
             p.setPen(QPen(active ? pal.faolVaraqMatn : pal.urgu, 2));
@@ -354,6 +375,9 @@ bool TabList::event(QEvent* e)
             QString t = rows_[i].title;
             if (!rows_[i].url.isEmpty() && rows_[i].url != rows_[i].title) {
                 t += QLatin1Char('\n') + rows_[i].url;
+            }
+            if (!rows_[i].group.isEmpty()) {
+                t += QLatin1Char('\n') + tr("Guruh: %1").arg(rows_[i].group);
             }
             if (rows_[i].muted) {
                 t += QLatin1Char('\n') + tr("Ovoz o'chirilgan");
